@@ -581,3 +581,128 @@ def test_zwei_tueren_dicht_versetzt_bleiben_wie_geplant():
     teile, befund, park = plan(d, weg=weg, ziel=(3.3, 3.4))
     assert park is None and teile is None
     assert len(befund) == 2 and all(e['bleibt'] == ep.GRUND_DICHT for e in befund)
+
+
+# --- Paket Annäherung (KONZEPT 10.40): Drehform aus der gepolsterten Kontur ----------------
+
+def test_drehformen_haltebereich_und_kontur():
+    """Heute muss beim Drehen der Haltebereich des Kollisionsmonitors frei sein (vorn
+    0,43 m); im Paket Annäherung bremst der Monitor an der gepolsterten Kontur, also
+    zählt nur sie (vorn 0,31 + 0,02, hinten 0,11 + 0,02, je Seite 0,23 + 0,02)."""
+    hb, ko = ep.DREHFORM_HALTEBEREICH, ep.DREHFORM_KONTUR
+    assert (hb.vorn, hb.hinten, hb.halb) == (ep.DREH_VORN_M, ep.DREH_HINTEN_M, ep.DREH_HALB_M)
+    assert hb.radius == pytest.approx(ep.DREH_RADIUS_M)
+    assert ko.vorn == pytest.approx(0.33) and ep.KONTUR_VORN_M == pytest.approx(0.33)
+    assert ko.hinten == pytest.approx(0.13) and ko.halb == pytest.approx(0.25)
+    assert ko.halb == tw.KONTUR_HALB_M
+    assert ko.radius == pytest.approx(math.hypot(0.33, 0.25) + tw.LASER_RAUSCHEN_M)
+    assert ko.radius < hb.radius
+    assert hb.name != ko.name
+
+
+def test_kontur_prueft_nur_was_die_gepolsterte_kontur_ueberstreicht():
+    p = (2.0, 2.0)
+    d = freies_feld()
+    setze(d, 2.41, 2.44, 2.0, 2.05, 100)        # Pfosten 0,425 m vor ihm (Blick Ost)
+    g = karte(d)
+    neu = tw.neue_hindernisse(kosten(d), g)
+    assert not ep.rechteck_frei(g, neu, p, 0.0, ep.DREHFORM_HALTEBEREICH)    # bis 0,43 m
+    assert ep.rechteck_frei(g, neu, p, 0.0, ep.DREHFORM_KONTUR)              # bis 0,33 m
+    assert not ep.rechteck_frei(g, neu, p, [0.3, 0.0], ep.DREHFORM_HALTEBEREICH)
+    # ohne Laserrauschen (Punkt hinter der Tür) rückt der Rand näher an die Kontur
+    setze(d, 0.0, 4.0, 0.0, 4.0, 0)
+    setze(d, 2.36, 2.39, 1.96, 2.04, 100)      # Pfosten 0,375 m vor ihm
+    g = karte(d)
+    neu = tw.neue_hindernisse(kosten(d), g)
+    assert not ep.rechteck_frei(g, neu, p, 0.0, ep.DREHFORM_KONTUR)
+    assert ep.rechteck_frei(g, neu, p, 0.0, ep.DREHFORM_KONTUR, rauschen=0.0)
+    # Pfosten im Nordosten, 0,53 m weit: Beim Drehen von Ost nach Nord streicht der
+    # Haltebereich darüber, die gepolsterte Kontur nicht
+    d = freies_feld()
+    setze(d, 2.36, 2.39, 2.36, 2.39, 100)
+    g = karte(d)
+    neu = tw.neue_hindernisse(kosten(d), g)
+    assert not ep.drehung_frei(g, neu, p, 0.0, math.pi / 2)
+    assert ep.drehung_frei(g, neu, p, 0.0, math.pi / 2, ep.DREHFORM_KONTUR)
+    # der volle Kreis: 0,50 m bis zum Pfosten reichen der Kontur (0,44 m), dem
+    # Haltebereich (0,53 m) nicht
+    assert not ep.drehung_frei(g, neu, p, None, math.pi / 2)
+    assert ep.drehung_frei(g, neu, p, None, math.pi / 2, ep.DREHFORM_KONTUR)
+
+
+@pytest.mark.parametrize('breite, haltebereich, kontur', [
+    (0.65, False, False), (0.70, False, True), (0.80, False, True), (0.85, True, True)])
+def test_mit_der_kontur_dreht_er_im_schmaleren_flur(breite, haltebereich, kontur):
+    """Flur mit enger Tür nach Norden, Ankunft den Flur entlang: Mit dem Haltebereich
+    findet die Regel erst ab 0,85 m Flurbreite einen Parkpunkt, mit der gepolsterten
+    Kontur ab 0,70 m; darunter auch mit ihr nicht."""
+    d = flur(flur_von=2.1 - breite, flur_bis=2.1)
+    g = karte(d)
+    neu = tw.neue_hindernisse(kosten(d), g)
+    for form, erwartet in ((ep.DREHFORM_HALTEBEREICH, haltebereich),
+                           (ep.DREHFORM_KONTUR, kontur)):
+        park = ep.parkpunkt(g, neu, (TUER_X, 2.15), (0.0, 1.0), 0.05, gier_ankunft=0.0,
+                            form=form)
+        assert (park is not None) == erwartet, form.name
+        if park is not None:
+            assert ep.drehung_frei(g, neu, park, 0.0, math.pi / 2, form)
+
+
+def test_plan_mit_der_kontur_parkt_im_schmalen_flur():
+    d = flur(flur_von=1.35, flur_bis=2.1)
+    start = (0.5, 1.72)
+    weg = weg_um_die_ecke(start=start, flur_mitte=1.72)
+    _t, befund, park = plan(d, weg=weg, start=start, gier_ankunft=0.0)
+    tuer = [e for e in befund if e['breite_m'] == pytest.approx(0.70, abs=0.03)]
+    assert park is None and tuer[0]['bleibt'] == ep.GRUND_KEIN_PARKPUNKT
+    teile, befund, park = plan(d, weg=weg, start=start, gier_ankunft=0.0,
+                               form=ep.DREHFORM_KONTUR)
+    assert park is not None and teile == [('planer', None, park['park'])]
+    assert park['park'][0] == pytest.approx(TUER_X, abs=0.03)
+    assert park['hinter'][0] == pytest.approx(TUER_X, abs=0.03) and park['hinter'][1] > 2.2
+
+
+def test_punkt_dahinter_aus_der_kontur():
+    """Hinter der Tür genügt im Paket Annäherung ein Punkt, an dem die gepolsterte
+    Kontur frei steht und der Planer beginnen kann (Kosten unter „im Umkreis“, 99);
+    ohne das Paket muss er außerhalb der Aufblähung liegen (Kosten bis 60)."""
+    d = flur()
+    g = karte(d)
+    neu = tw.neue_hindernisse(kosten(d), g)
+    mitte, achse = (TUER_X, 2.15), (0.0, 1.0)
+    erwartet = (TUER_X, 2.15 + 0.05 + tw.VORLAUF_M)
+    assert ep.dahinter_kontur(kosten(d), g, neu, mitte, achse, 0.05) == pytest.approx(erwartet)
+    # teuer, aber nicht im Umkreis eines Hindernisses (80): nur mit der Kontur
+    k = d.copy()
+    setze(k, 2.8, 3.2, 2.25, 2.85, 80)
+    assert tw.vorlaufpunkt(kosten(k), g, mitte, achse, 1.0, 0.05) is None
+    assert ep.dahinter_kontur(kosten(k), g, neu, mitte, achse, 0.05) == pytest.approx(erwartet)
+    # im Umkreis (99): auch mit der Kontur nicht
+    k = d.copy()
+    setze(k, 2.8, 3.2, 2.25, 2.85, 99)
+    assert ep.dahinter_kontur(kosten(k), g, neu, mitte, achse, 0.05) is None
+    # über die ganze Regel: mit der Kontur parkt er vor dieser Tür, ohne sie nicht
+    teuer = np.where(k == 99, 80, k)
+    _t, befund, park = plan(d, teuer)
+    assert park is None and befund[0]['bleibt'] == ep.GRUND_DAHINTER
+    _t, _b, park = plan(d, teuer, form=ep.DREHFORM_KONTUR)
+    assert park is not None and park['hinter'][0] == pytest.approx(TUER_X, abs=0.03)
+    assert park['hinter'][1] >= 2.2 + tw.VORLAUF_MIN_M - 0.05
+
+
+def test_punkt_dahinter_rueckt_vor_eine_wand_quer():
+    # Wand quer 0,65 m hinter dem Rand der Tür: der Punkt rückt vor, bis die Kontur
+    # (vorn 0,33 m) vor ihr bleibt, aber nicht näher als VORLAUF_MIN_M an die Tür
+    d = flur()
+    setze(d, 0.0, 6.0, 2.85, 2.95, 100)
+    g = karte(d)
+    neu = tw.neue_hindernisse(kosten(d), g)
+    p = ep.dahinter_kontur(kosten(d), g, neu, (TUER_X, 2.15), (0.0, 1.0), 0.05)
+    assert p is not None and p[0] == pytest.approx(TUER_X)
+    assert 2.15 + 0.05 + tw.VORLAUF_MIN_M - 1e-9 <= p[1] < 2.85 - ep.KONTUR_VORN_M
+    # Wand noch näher: kein Punkt
+    d = flur()
+    setze(d, 0.0, 6.0, 2.60, 2.70, 100)
+    g = karte(d)
+    neu = tw.neue_hindernisse(kosten(d), g)
+    assert ep.dahinter_kontur(kosten(d), g, neu, (TUER_X, 2.15), (0.0, 1.0), 0.05) is None

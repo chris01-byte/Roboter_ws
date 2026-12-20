@@ -352,7 +352,7 @@ class AufrufTest(unittest.TestCase):
         text = (HIER / 'raumfahrt_pruefen.py').read_text(encoding='utf-8')
         self.assertIn("p.add_argument('--einparken', action='store_true'", text)
         self.assertIn('einparken=a.einparken', text)
-        self.assertIn('a.freikommen,\n                                     a.einparken)', text)
+        self.assertIn('a.freikommen,\n' + ' ' * 37 + 'a.einparken, a.annaeherung)', text)
 
 
 if __name__ == '__main__':

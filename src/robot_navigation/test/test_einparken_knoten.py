@@ -90,12 +90,13 @@ class PlanerNachgestellt(Node):
 
 class Anlage:
     def __init__(self, art='einparken', mit_tf=True, toleranz_xy=0.15, haltepunkte_ordner='',
-                 durchfahrten_ordner=''):
+                 durchfahrten_ordner='', annaeherung=None):
+        mehr = [] if annaeherung is None else [Parameter('annaeherung', value=annaeherung)]
         self.knoten = tp.TuerwegPlaner(parameter_overrides=[
             Parameter('art', value=art), Parameter('ziel_toleranz_xy', value=toleranz_xy),
             Parameter('ziel_toleranz_gier', value=0.15),
             Parameter('haltepunkte_ordner', value=haltepunkte_ordner),
-            Parameter('durchfahrten_ordner', value=durchfahrten_ordner)])
+            Parameter('durchfahrten_ordner', value=durchfahrten_ordner)] + mehr)
         self.planer = PlanerNachgestellt()
         self.hilfe = Node('pruefer')
         self.karte_pub = self.hilfe.create_publisher(OccupancyGrid, tp.KARTE_THEMA, FEST)
@@ -832,3 +833,125 @@ def test_durchfahrt_mit_laserbild_richtet_den_weg_nach_dem_laser(anlage):
         assert anlage.plane().status == GoalStatus.STATUS_SUCCEEDED
     finally:
         shutil.rmtree(DF_ORDNER, ignore_errors=True)
+
+
+# --- Paket Annäherung (KONZEPT 10.40, Parameter annaeherung) ---------------------------
+
+def test_annaeherung_vorgabe_aus_und_nur_wahr_oder_falsch():
+    rclpy.init()
+    try:
+        knoten = tp.TuerwegPlaner(parameter_overrides=[Parameter('art', value='einparken')])
+        assert knoten.annaeherung is False and knoten.drehform is ep.DREHFORM_HALTEBEREICH
+        knoten.destroy_node()
+        knoten = tp.TuerwegPlaner(parameter_overrides=[
+            Parameter('art', value='einparken'), Parameter('annaeherung', value=True)])
+        assert knoten.annaeherung is True and knoten.drehform is ep.DREHFORM_KONTUR
+        knoten.destroy_node()
+        with pytest.raises(Exception):
+            tp.TuerwegPlaner(parameter_overrides=[
+                Parameter('art', value='einparken'), Parameter('annaeherung', value='ja')])
+    finally:
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_nach_dem_parken_gerade_bis_hinter_die_tuer_mit_regler_gerade(anlage):
+    """Mit annaeherung endet die Etappe nach dem Parken hinter der Tür (nur die gerade
+    Strecke, Regler „Gerade“: dreht auf der Stelle zur Strecke statt im Bogen in die
+    Zarge); dahinter plant der Planer wie immer, mit FollowPath."""
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    assert anlage.knoten._etappe['park'] is not None
+    assert anlage.warte(lambda: anlage.regler and anlage.regler[-1] == tp.REGLER_NORMAL)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    antwort = anlage.plane(gier_ziel=0.7)
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    p = punkte(antwort)
+    assert p[0] == pytest.approx(park['park'], abs=0.01)
+    assert p[-1] == pytest.approx(park['hinter'], abs=1e-6)
+    assert all(abs(x - TUER_X) < 0.03 for x, _y in p)
+    # am Ende Blick entlang der Achse (nicht die Richtung des Ziels)
+    assert gier(antwort.result.path.poses[-1]) == pytest.approx(math.pi / 2, abs=1e-6)
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] is True and etappe['park'] is None
+    assert etappe['hindurch_von']['mitte'] == park['mitte']
+    assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_GERADE)
+    assert anlage.warte(lambda: anlage.stand[-1]['etappen_gerade'] == 1)
+    assert anlage.stand[-1]['letzter']['hindurch'] is True
+    # die gerade Strecke prüft die Regel selbst, nicht der Planer (Kreis zu breit)
+    pfad = antwort.result.path
+    vorher = anlage.planer.pruefungen
+    anlage.planer.gueltig = False
+    anlage.lage(TUER_X, 2.15, math.pi / 2)                 # mitten in der Tür
+    assert anlage.gueltig(pfad) is True
+    assert anlage.planer.pruefungen == vorher
+    # hinter der Tür (in der Zieltoleranz): erledigt; dann der Planer mit FollowPath
+    anlage.planer.gueltig = True
+    anlage.lage(park['hinter'][0], park['hinter'][1] - 0.1, math.pi / 2)
+    assert anlage.gueltig(pfad) is False
+    assert anlage.warte(lambda: anlage.knoten._zaehler['etappe_erledigt'] >= 1)
+    antwort = anlage.plane(gier_ziel=0.7)
+    assert punkte(antwort)[-1] == pytest.approx(ZIEL)
+    assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_NORMAL)
+    assert not (anlage.knoten._etappe or {}).get('gerade_ende')
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_gerade_strecke_mit_hindernis_ungueltig(anlage):
+    d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    pfad = anlage.plane().result.path
+    assert anlage.knoten._etappe['gerade_ende'] is True
+    k = d.copy()
+    setze(k, TUER_X - 0.05, TUER_X + 0.05, 2.3, 2.4, 100)      # Kiste in der Tür
+    anlage.karten(d, k)
+    anlage.lage(park['park'][0], park['park'][1] + 0.05, math.pi / 2)
+    assert anlage.gueltig(pfad) is False
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_neu_geplant_in_der_tuer_bleibt_die_gerade_etappe(anlage):
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    anlage.plane()
+    # 0,25 m weiter auf der Achse, der Planer findet von hier nicht durch die Tür
+    anlage.lage(park['park'][0] + 0.02, park['park'][1] + 0.25, math.pi / 2)
+    anlage.planer.versperrt = lambda start, ziel: start is None
+    antwort = anlage.plane()
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    p = punkte(antwort)
+    assert p[0] == pytest.approx((park['park'][0] + 0.02, park['park'][1] + 0.25), abs=0.01)
+    assert p[-1] == pytest.approx(park['hinter'], abs=1e-6)
+    assert anlage.knoten._etappe['gerade_ende'] is True
+    assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_GERADE)
+    assert anlage.warte(lambda: anlage.stand[-1]['etappen_gerade'] == 2)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_geparkt_an_einer_tuer_nicht_auf_dem_weg_keine_gerade_etappe(anlage):
+    """Liegt die Tür, an der er geparkt hat, nicht mehr auf dem Weg, beginnt die Regel
+    nicht mit 'gerade': dann keine gerade Etappe, sondern wie ohne den Schalter."""
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    etappe = anlage.knoten._etappe
+    anders = dict(etappe['park'], mitte=(5.0, 2.15))
+    anlage.knoten._etappe = dict(etappe, park=anders)
+    anlage.lage(etappe['park']['park'][0], etappe['park']['park'][1], math.pi / 2)
+    antwort = anlage.plane()
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    assert not (anlage.knoten._etappe or {}).get('gerade_ende')
+    assert anlage.knoten._zaehler['etappen_gerade'] == 0
+    assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_NORMAL)
+
+
+def test_ohne_annaeherung_bleibt_es_bei_gerade_hindurch_und_weiter(anlage):
+    """Gegenprobe (Vorgabe): nach dem Parken ein Weg bis zum Ziel, Regler FollowPath."""
+    _d, _a = _etappe_zum_parkpunkt(anlage)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], math.pi / 2)
+    antwort = anlage.plane()
+    assert punkte(antwort)[-1] == pytest.approx(ZIEL)
+    assert not anlage.knoten._etappe.get('gerade_ende')
+    assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_NORMAL)
+    assert anlage.knoten._zaehler['etappen_gerade'] == 0

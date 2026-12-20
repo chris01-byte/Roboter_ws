@@ -124,6 +124,17 @@
 #                 der Knoten prüft der Kern. Die Option geht auch an die
 #                 Vorprüfung (raumfahrt_pruefen.py --vor-start --einparken) und
 #                 in die Zeile zum Zustand.
+#  --annaeherung: Paket Annäherung (KONZEPT 10.40), nur zusammen mit
+#                 --einparken (sonst Abbruch, Rückgabe 3), als
+#                 annaeherung:=true an raumfahrt.launch.py; ohne die Option
+#                 wird das Argument nicht übergeben (Vorgabe false). Der
+#                 Kollisionsmonitor bremst vor Hindernissen an der gepolsterten
+#                 Kontur, statt 12 cm davor jede Bewegung anzuhalten (Drehen und
+#                 Zurückweichen bleiben möglich); Planer-Kreis und Einparken
+#                 rechnen mit der Kontur. Dateien und Stand der Knoten prüft der
+#                 Kern. Die Option geht auch an die Vorprüfung
+#                 (raumfahrt_pruefen.py --vor-start --annaeherung: Laserpunkte in
+#                 der Kontur) und in die Zeile zum Zustand.
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
@@ -210,7 +221,7 @@ PRUEFEN="$HIER/raumfahrt_pruefen.py"
 KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
 START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
 
-AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf] [--heck-bestaetigt] [--freikommen] [--einparken]   (-h: Hilfe)"
+AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf] [--heck-bestaetigt] [--freikommen] [--einparken] [--annaeherung]   (-h: Hilfe)"
 
 hilfe() {
     cat <<'TEXT'
@@ -256,6 +267,10 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       Amadeus auf der Türachse, dreht zur Tür und fährt gerade
                       hindurch; ohne Platz zum Drehen oder mit Hindernis
                       bleibt der Weg des Planers (KONZEPT 10.32).
+  --annaeherung       Annäherung, nur mit --einparken: Der Kollisionsmonitor
+                      bremst an der gepolsterten Kontur, statt 12 cm davor
+                      jede Bewegung anzuhalten; Drehen und Zurückweichen
+                      bleiben möglich (KONZEPT 10.40).
   -h, --hilfe         Diese Hilfe.
 
 Vor dem Start: Fassung prüfen (karte_ansehen_pruefen.py), dann
@@ -284,6 +299,7 @@ BEWEGUNG_SCHARF=false
 HECK_BESTAETIGT=false
 FREIKOMMEN=false
 EINPARKEN=false
+ANNAEHERUNG=false
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--hilfe|--help)
@@ -346,6 +362,14 @@ while [ $# -gt 0 ]; do
                 exit 3
             fi
             EINPARKEN=true ;;
+        --annaeherung)
+            # Paket Annäherung (raumfahrt_kern.launch.py, ANNAEHERUNG); zweimal
+            # ist ein Aufruffehler
+            if [ "$ANNAEHERUNG" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            ANNAEHERUNG=true ;;
         *)
             echo "ABBRUCH: unbekanntes Argument „$1“; nichts gestartet." >&2
             echo "$AUFRUF" >&2
@@ -428,6 +452,16 @@ fi
 # Einparken: ohne die Option kein Argument (Vorgabe false)
 if [ "$EINPARKEN" = "true" ]; then
     WIEDERFINDEN_ARG+=("einparken:=true")
+fi
+# Annäherung: nur mit --einparken (der Kern bricht sonst ab); ohne die Option kein
+# Argument (Vorgabe false)
+if [ "$ANNAEHERUNG" = "true" ]; then
+    if [ "$EINPARKEN" != "true" ]; then
+        echo "ABBRUCH: --annaeherung nur zusammen mit --einparken (Drehkreis, Punkt hinter" >&2
+        echo "der Tür und Regler „Gerade“ gehören zum Einparken); nichts gestartet." >&2
+        exit 3
+    fi
+    WIEDERFINDEN_ARG+=("annaeherung:=true")
 fi
 if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
@@ -554,6 +588,9 @@ fi
 if [ "$EINPARKEN" = "true" ]; then
     VOR_START+=(--einparken)
 fi
+if [ "$ANNAEHERUNG" = "true" ]; then
+    VOR_START+=(--annaeherung)
+fi
 set +e
 VOR_START_AUSGABE="$(python3 "$PRUEFEN" "${VOR_START[@]}")"
 RC=$?
@@ -609,6 +646,12 @@ if [ "$EINPARKEN" = "true" ]; then
     echo "auf der Türachse, dreht zur Tür und fährt gerade hindurch (sonst der Weg des Planers)."
     ZUSTAND="$ZUSTAND --einparken"
 fi
+if [ "$ANNAEHERUNG" = "true" ]; then
+    echo "Annäherung (annaeherung:=true) – der Kollisionsmonitor bremst vor Hindernissen an der"
+    echo "gepolsterten Kontur statt 12 cm davor anzuhalten; Drehen und Zurückweichen bleiben"
+    echo "möglich. Liegt etwas näher als etwa 2 cm am Gehäuse, hält er jede Bewegung an."
+    ZUSTAND="$ZUSTAND --annaeherung"
+fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
 echo "BEREIT meldet."
 # Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
@@ -617,7 +660,8 @@ echo "PID $$ (ros2 launch)."
 # wiederfinden:= nur mit --wiederfinden (sonst kein Argument, wie vor dem Paket),
 # wiederfinden_bewegung_scharf:=true nur mit --bewegung-scharf,
 # wiederfinden_heck_bestaetigt:=true nur mit --heck-bestaetigt,
-# freikommen:=true nur mit --freikommen, einparken:=true nur mit --einparken.
+# freikommen:=true nur mit --freikommen, einparken:=true nur mit --einparken,
+# annaeherung:=true nur mit --annaeherung (und --einparken).
 if [ -n "$LOG" ]; then
     exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
         stillstand_bestaetigt:=true hwt601_accel_ms:=100 \

@@ -95,6 +95,13 @@
 #  faehrt gerade hindurch. Mit false oder ohne das Argument: derselbe Lauf
 #  wie vorher.
 #
+#  annaeherung: Paket Annaeherung (KONZEPT 10.40; true/false, Vorgabe false,
+#  an den Kern durchgereicht; nur mit einparken:=true; Wirkung und Pruefung:
+#  Kopf des Kerns). Mit true bremst der Kollisionsmonitor an der
+#  gepolsterten Kontur statt 12 cm davor jede Bewegung anzuhalten, und
+#  Planer und Einparken rechnen mit der echten Kontur. Mit false oder ohne
+#  das Argument: derselbe Lauf wie vorher.
+#
 #  Gestartet wird ueber
 #      bash tools/kartierung/start_raumfahrt.sh --steht-still [--antrieb]
 #                                               [--fassung ID]
@@ -103,6 +110,7 @@
 #                                               [--heck-bestaetigt]
 #                                               [--freikommen]
 #                                               [--einparken]
+#                                               [--annaeherung]
 #  Das Skript prueft vorher (tools/kartierung/raumfahrt_pruefen.py
 #  --vor-start), waehlt die Fassung wie start_karte_ansehen.sh und startet
 #  diese Datei ueber ihren Pfad, ohne Neubau. Der Kreisel misst nach dem
@@ -120,7 +128,8 @@
 #      stillstand_bestaetigt, hwt601_accel_ms, app_dienste, rosbridge,
 #      wiederfinden, wiederfinden_bewegung_scharf,
 #      wiederfinden_heck_bestaetigt). Seit dem Paket Freikommen gehoert auch
-#      freikommen dazu, seit dem Einparken auch einparken: elf Argumente.
+#      freikommen dazu, seit dem Einparken auch einparken, seit dem Paket
+#      Annaeherung auch annaeherung: zwoelf Argumente.
 #      ros2 launch setzt jedes NAME:=WERT der Kommandozeile als
 #      Launch-Konfiguration, bevor diese Datei laeuft (auch --launch-prefix
 #      als launch-prefix), und Launch-Konfigurationen gelten global: in
@@ -186,7 +195,7 @@ APP_PORT = '9090'
 # Startdateien (Laser, Kreisel, Kern, App-Dienste).
 ARGUMENTE = ('karte', 'antrieb', 'stillstand_bestaetigt', 'hwt601_accel_ms', 'app_dienste',
              'rosbridge', 'wiederfinden', 'wiederfinden_bewegung_scharf',
-             'wiederfinden_heck_bestaetigt', 'freikommen', 'einparken')
+             'wiederfinden_heck_bestaetigt', 'freikommen', 'einparken', 'annaeherung')
 # Paket Wiederfinden, Entscheidung des Integrators 3.8 (KONZEPT 10.16): Die
 # Stufen in WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns (nur pruefen) startet die
 # Raumfahrt nur ohne Antrieb; mit Antrieb gilt dafuer suchen. Grund je Stufe
@@ -364,7 +373,13 @@ def generate_launch_description():
                         'gespeicherten Karte hält Amadeus auf der Türachse, dreht auf der '
                         'Stelle zur Tür und fährt gerade hindurch; ohne Platz zum Drehen oder '
                         'mit Hindernis bleibt der Weg des Planers.'),
-        # Genau diese elf Argumente (ARGUMENTE); jedes andere von der
+        DeclareLaunchArgument(
+            'annaeherung', default_value='false',
+            description='Paket Annäherung (true/false, Vorgabe false), nur mit einparken:=true: '
+                        'Der Kollisionsmonitor bremst an der gepolsterten Kontur statt 12 cm '
+                        'davor jede Bewegung anzuhalten; Planer und Einparken rechnen mit der '
+                        'echten Kontur (KONZEPT 10.40).'),
+        # Genau diese zwoelf Argumente (ARGUMENTE); jedes andere von der
         # Kommandozeile, auch zusatz_parameter und
         # encoder_start_verzoegerung_s, bricht die Vorpruefung ab (Kopf).
         OpaqueFunction(function=_pruefen),
@@ -403,6 +418,8 @@ def generate_launch_description():
                 'freikommen': LaunchConfiguration('freikommen'),
                 # Einparken; der Kern prueft Wert, Dateien und Stand selbst
                 'einparken': LaunchConfiguration('einparken'),
+                # Paket Annaeherung; der Kern prueft Wert, Einparken, Dateien und Stand
+                'annaeherung': LaunchConfiguration('annaeherung'),
                 # Fest leer: Parameterdateien nur in der Simulation des Kerns
                 'zusatz_parameter': '',
             }.items()),

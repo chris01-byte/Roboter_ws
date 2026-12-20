@@ -258,6 +258,33 @@ def test_jazzy_zusatz_nur_format_und_genau_eine_sicherheitsabweichung():
         'nav2_navfn_planner::NavfnPlanner'
 
 
+def test_jazzy_zusatz_mit_annaeherung():
+    """Paket Annäherung: dazu die zwei Bereiche aus kollisionsmonitor_annaeherung.yaml im
+    Format von Jazzy; ohne den Schalter sind ihre Schlüssel nicht erlaubt, mit ihm Pflicht."""
+    schalter = {'einparken': 'true', 'annaeherung': 'true'}
+    zusatz = rs.jazzy_zusatz(REPO, None, schalter)
+    assert rs.zusatz_pruefen(zusatz, REPO, None, schalter) == []
+    cm = zusatz['collision_monitor']['ros__parameters']
+    assert cm['Annaeherung'] == {'min_points': 4}
+    assert json.loads(cm['StopKontur']['points']) == [[0.33, 0.25], [0.33, -0.25],
+                                                      [-0.13, -0.25], [-0.13, 0.25]]
+    assert cm['StopKontur']['min_points'] == 4
+    assert 'StopVorne' in cm                     # Bestand bleibt (ohne Wirkung)
+    assert any('nicht erlaubter Schlüssel' in f
+               for f in rs.zusatz_pruefen(zusatz, REPO, None, {'einparken': 'true'}))
+    fehlt = rs.zusatz_pruefen(rs.jazzy_zusatz(REPO), REPO, None, schalter)
+    assert any('Schlüssel fehlt' in f for f in fehlt)
+    anders = rs.jazzy_zusatz(REPO, None, schalter)
+    anders['collision_monitor']['ros__parameters']['StopKontur']['points'] = json.dumps(
+        [[0.5, 0.25], [0.5, -0.25], [-0.13, -0.25], [-0.13, 0.25]])
+    assert any('StopKontur: andere Punkte' in f
+               for f in rs.zusatz_pruefen(anders, REPO, None, schalter))
+    anders = rs.jazzy_zusatz(REPO, None, schalter)
+    anders['collision_monitor']['ros__parameters']['Annaeherung']['min_points'] = 1
+    assert any('Annaeherung: min_points' in f
+               for f in rs.zusatz_pruefen(anders, REPO, None, schalter))
+
+
 def test_zusatz_pruefen_findet_jede_weitere_aenderung():
     zusatz = rs.jazzy_zusatz(REPO)
     zusatz['controller_server'] = {'ros__parameters': {'FollowPath': {'desired_linear_vel': 0.2}}}
@@ -2021,7 +2048,8 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
     # wiederfinden_heck_bestaetigt seit Wiederfinden Commit 31, freikommen seit Freikommen F8
     # (als Konstante FREIKOMMEN der Datei, seit Simulation F14 erkannt)
     gebaut = ('wiederfinden', 'wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt',
-              'freikommen', 'einparken')                      # tuerweg seit KONZEPT 10.32
+              'freikommen', 'einparken',                      # tuerweg seit KONZEPT 10.32
+              'annaeherung')                                  # seit KONZEPT 10.40
     for name in gebaut:
         assert rs.kern_deklariert(name), name
     for name in rs.PRODUKT_SCHALTER:

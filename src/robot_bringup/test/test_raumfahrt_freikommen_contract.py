@@ -486,7 +486,7 @@ def test_kopfsaetze_nennen_die_argumente():
         'ros2 launch setzt', 1)[0]
     for name in raumfahrt.ARGUMENTE:
         assert re.search(rf'\b{name}\b', satz), name
-    zahl = {9: 'neun', 10: 'zehn', 11: 'elf'}[len(raumfahrt.ARGUMENTE)]
+    zahl = {9: 'neun', 10: 'zehn', 11: 'elf', 12: 'zwoelf'}[len(raumfahrt.ARGUMENTE)]
     assert f'{zahl} Argumente' in satz
     assert f'# Genau diese {zahl} Argumente (ARGUMENTE)' in text
     assert '[--freikommen]' in kopf

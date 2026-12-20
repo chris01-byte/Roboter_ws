@@ -2040,7 +2040,26 @@ def versetzen_vorab(welt: RaumfahrtWelt, ereignisse) -> list:
     return aus
 
 
-def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None) -> dict:
+def _monitor_jazzy(cm: dict) -> dict:
+    """Bereiche eines Kollisionsmonitors (ros__parameters) im Format von Jazzy: Punkte als
+    Text "[[x, y], ...]" (nicht bei approach: die nimmt die Kontur der Kostenkarte) und
+    min_points = max_points + 1."""
+    aus = {}
+    for name in cm['polygons']:
+        bereich = {'min_points': int(cm[name]['max_points']) + 1}
+        if cm[name].get('action_type') != 'approach':
+            punkte = cm[name]['points']
+            bereich['points'] = json.dumps([[float(punkte[i]), float(punkte[i + 1])]
+                                            for i in range(0, len(punkte), 2)])
+        aus[name] = bereich
+    return aus
+
+
+def _annaeherung_an(schalter: dict = None) -> bool:
+    return (schalter or {}).get('annaeherung') == 'true'
+
+
+def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = None) -> dict:
     """Jazzy-Zusatzdatei: nur Formatanpassungen und die dokumentierten Sicherheitsabweichungen.
 
     Werte stammen aus den Produktdateien (nav2_params_real.yaml,
@@ -2054,7 +2073,9 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None) -> dict:
     - cmd_vel_mission_gate require_hwt601_fusion false: Sicherheitsabweichung
       in jedem Szenario, nur Simulation (kein HWT601);
     - nur für ``szenario_id`` aus SZENARIO_ABWEICHUNG (notaus_nur_tor): dessen
-      zweite Abweichung (mission_manager cancel_go_to_room_on_estop false).
+      zweite Abweichung (mission_manager cancel_go_to_room_on_estop false);
+    - mit dem Schalter annaeherung true (Paket Annäherung): die Bereiche aus
+      kollisionsmonitor_annaeherung.yaml im selben Format (ZUSATZ_SCHLUESSEL_SCHALTER).
     """
     lade = lambda relativ: yaml.safe_load((repo / relativ).read_text(encoding='utf-8'))  # noqa: E731
     real = lade('src/robot_navigation/config/nav2_params_real.yaml')
@@ -2074,11 +2095,11 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None) -> dict:
     b['local_costmap_topic'] = verhalten['costmap_topic']
     b['local_footprint_topic'] = verhalten['footprint_topic']
     cm = monitor['collision_monitor']['ros__parameters']
-    for name in cm['polygons']:
-        punkte = cm[name]['points']
-        paare = [[float(punkte[i]), float(punkte[i + 1])] for i in range(0, len(punkte), 2)]
-        zusatz['collision_monitor']['ros__parameters'][name] = {
-            'points': json.dumps(paare), 'min_points': int(cm[name]['max_points']) + 1}
+    zusatz['collision_monitor']['ros__parameters'].update(_monitor_jazzy(cm))
+    if _annaeherung_an(schalter):
+        an = lade('src/robot_bringup/config/kollisionsmonitor_annaeherung.yaml')
+        zusatz['collision_monitor']['ros__parameters'].update(
+            _monitor_jazzy(an['collision_monitor']['ros__parameters']))
     knoten, name, wert = SIM_ABWEICHUNG
     zusatz[knoten]['ros__parameters'][name] = wert
     if szenario_id in SZENARIO_ABWEICHUNG:
@@ -2177,14 +2198,20 @@ def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None,
     if b['local_costmap_topic'] != rb['costmap_topic'] or \
             b['local_footprint_topic'] != rb['footprint_topic']:
         fehler.append('Themen des behavior_server weichen vom Produkt ab')
-    cm = monitor['collision_monitor']['ros__parameters']
-    for name in cm['polygons']:
-        z = zusatz['collision_monitor']['ros__parameters'][name]
-        flach = [v for paar in json.loads(z['points']) for v in paar]
-        if flach != [float(v) for v in cm[name]['points']]:
-            fehler.append(f'{name}: andere Punkte als im Produkt')
-        if z['min_points'] != int(cm[name]['max_points']) + 1:
-            fehler.append(f'{name}: min_points ist nicht max_points + 1')
+    monitore = [monitor['collision_monitor']['ros__parameters']]
+    if _annaeherung_an(schalter):
+        monitore.append(lade('src/robot_bringup/config/kollisionsmonitor_annaeherung.yaml')[
+            'collision_monitor']['ros__parameters'])
+    for cm in monitore:
+        for name in cm['polygons']:
+            z = zusatz['collision_monitor']['ros__parameters'].get(name) or {}
+            if cm[name].get('action_type') != 'approach':
+                flach = ([v for paar in json.loads(z['points']) for v in paar]
+                         if 'points' in z else None)
+                if flach != [float(v) for v in cm[name]['points']]:
+                    fehler.append(f'{name}: andere Punkte als im Produkt')
+            if z.get('min_points') != int(cm[name]['max_points']) + 1:
+                fehler.append(f'{name}: min_points ist nicht max_points + 1')
     tor = zusatz['cmd_vel_mission_gate']['ros__parameters']
     if set(tor) != {SIM_ABWEICHUNG[1]} or not genau_wahrheitswert(tor[SIM_ABWEICHUNG[1]],
                                                                    SIM_ABWEICHUNG[2]):
@@ -4349,7 +4376,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                                   'abzug-ablegen ablegen')
             schreiben()
             return 3
-    zusatz = jazzy_zusatz(REPO, szenario_id)
+    zusatz = jazzy_zusatz(REPO, szenario_id, schalter)
     fehler = zusatz_pruefen(zusatz, REPO, szenario_id, schalter)
     ergebnis['sim_abweichungen'] = sim_abweichungen(szenario_id)
     if start_ohne_antrieb(schalter):

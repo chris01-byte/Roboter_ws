@@ -126,6 +126,11 @@ GRUND_OHNE_LAGE = 'Lage des Roboters unbekannt'
 REGLER_WAHL_THEMA = 'controller_selector'
 REGLER_NORMAL = 'FollowPath'
 REGLER_DURCHFAHRT = 'Durchfahrt'
+# Paket Annäherung (KONZEPT 10.40, Parameter annaeherung): die Etappe gerade durch die
+# enge Tür endet hinter ihr (Etappe mit gerade_ende) und fährt mit dem Regler „Gerade“
+# (nav2_annaeherung.yaml: dreht schon ab 0,10 rad Abweichung auf der Stelle zur
+# Strecke, statt im Bogen in die Zarge zu ziehen).
+REGLER_GERADE = 'Gerade'
 # Führung am Laserbild vom Anlernen (Stufe D-2, KONZEPT 2.41): Der Laser (so alt
 # höchstens) wird auf das Laserbild der Durchfahrt gelegt; der Weg für den Regler wird
 # neu gesetzt, sobald er um NACHFUEHR_* neben dem angelernten läge. Spur: Hinter dem
@@ -276,6 +281,14 @@ class TuerwegPlaner(Node):
         self._haltepunkte_fehler = ''
         # Durchfahrten (KONZEPT 10.37): wie die Haltepunkte, eigener Ordner
         self.durchfahrten_ordner = str(self.declare_parameter('durchfahrten_ordner', '').value)
+        # Paket Annäherung: Drehkreis und Punkt hinter der Tür aus der gepolsterten Kontur,
+        # die gerade Strecke als eigene Etappe mit dem Regler „Gerade“ (KONZEPT 10.40)
+        annaeherung = self.declare_parameter('annaeherung', False).value
+        if not isinstance(annaeherung, bool):
+            raise ValueError('annaeherung muss true oder false sein')
+        self.annaeherung = annaeherung
+        self.drehform = (einparken.DREHFORM_KONTUR if annaeherung
+                         else einparken.DREHFORM_HALTEBEREICH)
         self._durchfahrten: List[Dict] = []
         self._durchfahrten_stand = None
         self._durchfahrten_fehler = ''
@@ -295,7 +308,7 @@ class TuerwegPlaner(Node):
                          'etappe_erledigt': 0, 'etappen_haltepunkt': 0,
                          'etappen_durchfahrt': 0, 'durchfahrt_belegt': 0,
                          'durchfahrt_spur': 0, 'durchfahrt_ohne_fuehrung': 0,
-                         'nachgefuehrt': 0}
+                         'nachgefuehrt': 0, 'etappen_gerade': 0}
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(OccupancyGrid, KARTE_THEMA, self._karte_neu, fest,
@@ -573,7 +586,10 @@ class TuerwegPlaner(Node):
             self._zaehlen('mit_tuerweg')
             erst.path = pfad
         if self.art == 'einparken':
-            self._regler_melden(REGLER_NORMAL)
+            with self._schloss:
+                etappe = self._etappe
+            gerade = pfad is not None and etappe is not None and etappe.get('gerade_ende')
+            self._regler_melden(REGLER_GERADE if gerade else REGLER_NORMAL)
         self._melden(letzter)
         auftrag.succeed()
         return erst
@@ -772,7 +788,12 @@ class TuerwegPlaner(Node):
             return None
         if etappe['park'] is not None and etappe['park'].get('weg'):
             return None                     # angelernt: _durchfahrt_stufe
-        if self._erledigt(etappe, jetzt):
+        if etappe.get('gerade_ende'):
+            # Paket Annäherung: die gerade Etappe selbst; nach ihrem Ende plant der Planer
+            if self._erledigt(etappe, jetzt) or not hindurch_noch(etappe, jetzt):
+                return None
+            durch = etappe['hindurch_von']
+        elif self._erledigt(etappe, jetzt):
             durch = etappe['park']
         elif hindurch_noch(etappe, jetzt):
             durch = etappe['hindurch_von']
@@ -831,8 +852,9 @@ class TuerwegPlaner(Node):
         steht Amadeus still (Drehung steckt fest), auch mit Restwinkel bis
         einparken.GIER_OHNE_DREHEN_RAD. Eine Etappe ohne Parkpunkt (nach dem Parken bis
         zum Ziel) ist nie beendet."""
-        if etappe.get('durchfahrt_ende'):
-            # Ende des angelernten Wegs: nur die Lage zählt (er kommt in Fahrt an)
+        if etappe.get('durchfahrt_ende') or etappe.get('gerade_ende'):
+            # Ende des angelernten Wegs oder der geraden Strecke durch die Tür (Paket
+            # Annäherung): nur die Lage zählt (er kommt in Fahrt an)
             return einparken.ist_geparkt(lage_jetzt, etappe['ende'], etappe['gier_achse'],
                                          self.toleranz_xy, math.pi)
         if etappe.get('park') is None:
@@ -889,11 +911,20 @@ class TuerwegPlaner(Node):
         gier_fest = None            # tatsächliche Ankunft aus dem vorigen Durchlauf
         halte = self._haltepunkte_holen()
         angelernt = self._durchfahrten_holen()
+        gerade_ende = False         # Paket Annäherung: Etappe gerade durch die Tür
         while True:
             try:
                 teile, befund, park = einparken.einparken_plan(
                     karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen, unterwegs,
-                    gier_fest, haltepunkte=halte, durchfahrten=angelernt)
+                    gier_fest, haltepunkte=halte, durchfahrten=angelernt, form=self.drehform)
+                # Paket Annäherung: nur die gerade Strecke durch die Tür, an der er
+                # geparkt hat, als eigene Etappe (Regler „Gerade“); danach plant der
+                # Planer weiter. Liegt diese Tür nicht mehr auf dem Weg (erstes Teil
+                # kein 'gerade'), gilt die Etappe der Regel wie ohne den Schalter.
+                gerade_ende = bool(self.annaeherung and geparkt is not None and teile
+                                   and teile[0][0] == 'gerade')
+                if gerade_ende:
+                    teile, park = teile[:1], None
             except Exception as fehler:  # noqa: BLE001 - im Zweifel der Weg des Planers
                 self._etappe_setzen(None)
                 self.get_logger().error(
@@ -921,7 +952,7 @@ class TuerwegPlaner(Node):
                                                  self.toleranz_xy)
             if frei_voraus and einparken.drehung_frei(
                     karte, neu, park['park'], gier_an,
-                    einparken.gier_der_achse(park['achse'])):
+                    einparken.gier_der_achse(park['achse']), self.drehform):
                 ende = einparken.zielpunkt(park['park'], richtung, self.toleranz_xy)
                 punkte += tuerweg.gerade(park['park'], ende)[1:]
                 break
@@ -937,7 +968,7 @@ class TuerwegPlaner(Node):
                 self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_ANKUNFT}).')
                 return None, {'ergebnis': 'planer', 'grund': GRUND_ANKUNFT,
                               'engstellen': befund}
-        if park is None and not tuerweg.umweg_zulaessig(weg, punkte):
+        if park is None and not gerade_ende and not tuerweg.umweg_zulaessig(weg, punkte):
             self._etappe_setzen(None)
             self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_UMWEG}).')
             return None, {'ergebnis': 'planer', 'grund': GRUND_UMWEG, 'engstellen': befund}
@@ -954,6 +985,16 @@ class TuerwegPlaner(Node):
             self._zaehlen('etappen_parkpunkt')
             if park.get('haltepunkt'):
                 self._zaehlen('etappen_haltepunkt')
+        elif gerade_ende:
+            # Paket Annäherung: gerade durch die Tür bis hinter sie, Blick entlang der
+            # Achse; das Ende zählt nur nach der Lage (_erledigt), danach der Planer
+            gier_achse = einparken.gier_der_achse(geparkt['achse'])
+            pfad.poses[-1] = lage(punkte[-1], rahmen, stempel, gier_achse)
+            self._etappe_setzen({'ziel': ziel, 'park': None, 'ende': punkte[-1],
+                                 'gier_achse': gier_achse, 'punkte': len(punkte),
+                                 'rahmen': rahmen, 'hindurch_von': geparkt,
+                                 'gerade_ende': True})
+            self._zaehlen('etappen_gerade')
         else:
             pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
             # nach dem Parken bis zum Ziel: gemerkt wird nur die Tür, durch die er fährt
@@ -962,7 +1003,8 @@ class TuerwegPlaner(Node):
                 'punkte': len(punkte), 'rahmen': rahmen, 'hindurch_von': geparkt})
         if geparkt is not None:
             self._zaehlen('etappen_hindurch')
-        was = ('bis zum Ziel' if park is None
+        was = ('gerade durch die Tür bis dahinter' if gerade_ende
+               else 'bis zum Ziel' if park is None
                else f"bis zum Anfang der Durchfahrt {park['durchfahrt']}"
                if park.get('durchfahrt')
                else f"bis zum Haltepunkt {park['haltepunkt']}"
@@ -999,6 +1041,16 @@ class TuerwegPlaner(Node):
                 self._zaehlen('etappe_erledigt')
                 antwort.is_valid = False
                 return antwort
+            if etappe.get('gerade_ende') and lage_jetzt is not None:
+                # Paket Annäherung: die gerade Strecke prüft die Regel selbst (Kontur
+                # gegen Karte und neue Hindernisse); der Planer rechnet in der engen Tür
+                # mit einem Kreis und hielte sie für versperrt
+                karte, kosten, grund = self._gitter(anfrage.path.header.frame_id)
+                if grund is None:
+                    neu = tuerweg.neue_hindernisse(kosten, karte)
+                    antwort.is_valid = einparken.gerade_frei(
+                        karte, neu, lage_jetzt[:2], tuple(etappe['ende'])) is None
+                    return antwort
             if etappe.get('durchfahrt_ende') and lage_jetzt is not None:
                 # der angelernte Weg: die Regel prüft ihn selbst (Kontur gegen Karte und
                 # neue Hindernisse); der Planer rechnet in der engen Stelle mit einem

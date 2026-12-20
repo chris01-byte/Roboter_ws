@@ -32,6 +32,7 @@ Was diese Regel nicht tut: Sie sendet keinen Fahrbefehl und ändert keine
 Schutzprüfung. Regler, Fahrtor und Kollisionsmonitor prüfen jede Etappe wie
 jede andere Fahrt.
 """
+from dataclasses import dataclass
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -85,6 +86,38 @@ SEKTOR_VOLL_RAD = math.radians(150.0)
 # Kontur vorn ab dem Drehpunkt mit Polster (0,31 m + 0,02 m): so weit muss
 # hinter dem letzten Wegpunkt frei sein, wenn der Regler ihn als Ziel prüft.
 KONTUR_VORN_M = 0.33
+
+
+@dataclass(frozen=True)
+class Drehform:
+    """Was beim Drehen auf der Stelle frei sein muss: ein Rechteck um den Drehpunkt
+    (vorn, hinten, je Seite halb) und für den vollen Kreis dessen weiteste Ecke plus
+    Laserrauschen (radius). name: 'haltebereich' oder 'kontur'."""
+    name: str
+    vorn: float
+    hinten: float
+    halb: float
+
+    @property
+    def radius(self) -> float:
+        return math.hypot(self.vorn, self.halb) + tuerweg.LASER_RAUSCHEN_M
+
+
+# Heute: Der Kollisionsmonitor hält mit dem Haltebereich vorn (bis 0,43 m) jede
+# Bewegung an, auch das Drehen; also muss beim Drehen der Haltebereich frei bleiben.
+DREHFORM_HALTEBEREICH = Drehform('haltebereich', DREH_VORN_M, DREH_HINTEN_M, DREH_HALB_M)
+# Paket Annäherung (KONZEPT 10.40, Schalter annaeherung): Der Kollisionsmonitor bremst
+# nur, was die gepolsterte Kontur in ein Hindernis führt (Aktion approach); einen
+# Haltebereich vor ihr gibt es nicht. Beim Drehen muss dann nur die gepolsterte
+# Kontur frei bleiben: vorn 0,33 m, hinten 0,13 m, je Seite 0,25 m (Kreis 0,41 m
+# plus Laserrauschen statt 0,50 m plus Laserrauschen).
+DREHFORM_KONTUR = Drehform('kontur', KONTUR_VORN_M, DREH_HINTEN_M, tuerweg.KONTUR_HALB_M)
+
+# Punkt hinter der Engstelle im Paket Annäherung: Statt eines Felds außerhalb der
+# Aufblähung (tuerweg.VORLAUF_KOSTEN_MAX, etwa 0,45 m Abstand zu allem) genügt, dass
+# die gepolsterte Kontur dort entlang der Achse frei steht und der Planer dort einen
+# Weg beginnen kann: Kosten unter „im Umkreis“ (Kostenkarte 99 = inscribed).
+DAHINTER_KOSTEN_MAX_KONTUR = 98
 
 # Tiefe des Parkpunkts vor der Mitte der Engstelle (entlang der Achse):
 # mindestens so weit, dass die Kontur (0,39 m Drehkreis) aus dem Rahmen ist;
@@ -144,15 +177,15 @@ def _winkel(a: float) -> float:
 
 
 def drehung_frei(karte: Gitter, neu: Gitter, punkt: Punkt, gier_von: Optional[float],
-                 gier_nach: float) -> bool:
+                 gier_nach: float, form: Drehform = DREHFORM_HALTEBEREICH) -> bool:
     """Ist frei, was Amadeus überstreicht, wenn er am Punkt von gier_von auf dem
-    kurzen Weg nach gier_nach dreht (Rechteck DREH_*, am Anfang um
+    kurzen Weg nach gier_nach dreht (Rechteck der Drehform, am Anfang um
     SEKTOR_RAND_RAD, am Ende um SEKTOR_RAND_ZIEL_RAD weiter)? Ohne gier_von
-    oder ab SEKTOR_VOLL_RAD: der volle Kreis (DREH_RADIUS_M). Rand:
+    oder ab SEKTOR_VOLL_RAD: der volle Kreis (form.radius). Rand:
     Laserrauschen und ein halbes Feld."""
     delta = None if gier_von is None else _winkel(gier_nach - gier_von)
     if delta is None or abs(delta) >= SEKTOR_VOLL_RAD:
-        return platz_bei(karte, neu, punkt) >= DREH_RADIUS_M
+        return platz_bei(karte, neu, punkt) >= form.radius
     # Drehung nach links (delta >= 0): Anfang unten, Ziel oben; nach rechts umgekehrt
     if delta >= 0.0:
         lo, hi = -SEKTOR_RAND_RAD, delta + SEKTOR_RAND_ZIEL_RAD
@@ -160,10 +193,19 @@ def drehung_frei(karte: Gitter, neu: Gitter, punkt: Punkt, gier_von: Optional[fl
         lo, hi = delta - SEKTOR_RAND_ZIEL_RAD, SEKTOR_RAND_RAD
     schritte = int(math.ceil((hi - lo) / SEKTOR_SCHRITT_RAD)) + 1
     blicke = gier_von + np.linspace(lo, hi, schritte)
+    return rechteck_frei(karte, neu, punkt, blicke, form)
+
+
+def rechteck_frei(karte: Gitter, neu: Gitter, punkt: Punkt, blicke, form: Drehform,
+                  rauschen: float = tuerweg.LASER_RAUSCHEN_M) -> bool:
+    """Liegt bei keinem der Blicke (Gier, Feld) ein belegtes Feld der gespeicherten
+    Karte oder ein neues Hindernis im Rechteck der Drehform um den Punkt? Rand:
+    rauschen und ein halbes Feld."""
+    blicke = np.atleast_1d(np.asarray(blicke, dtype=float))
     c, s = np.cos(blicke)[:, None], np.sin(blicke)[:, None]
     for g in (karte, neu):
-        rand = tuerweg.LASER_RAUSCHEN_M + g.aufl / 2
-        mitten = g.belegte_mitten_um(punkt[0], punkt[1], DREH_RADIUS_M + g.aufl)
+        rand = rauschen + g.aufl / 2
+        mitten = g.belegte_mitten_um(punkt[0], punkt[1], form.radius + g.aufl)
         if mitten is None:
             return False
         dx, dy = mitten
@@ -171,11 +213,32 @@ def drehung_frei(karte: Gitter, neu: Gitter, punkt: Punkt, gier_von: Optional[fl
             continue
         vor = dx[None, :] * c + dy[None, :] * s          # im Rahmen von Amadeus
         quer = -dx[None, :] * s + dy[None, :] * c
-        drin = ((vor <= DREH_VORN_M + rand) & (vor >= -DREH_HINTEN_M - rand)
-                & (np.abs(quer) <= DREH_HALB_M + rand))
+        drin = ((vor <= form.vorn + rand) & (vor >= -form.hinten - rand)
+                & (np.abs(quer) <= form.halb + rand))
         if bool(drin.any()):
             return False
     return True
+
+
+def dahinter_kontur(kosten: Gitter, karte: Gitter, neu: Gitter, mitte: Punkt, achse: Punkt,
+                    ausdehnung: float) -> Optional[Punkt]:
+    """Paket Annäherung: Punkt auf der Achse hinter der Engstelle (achse zeigt in
+    Fahrrichtung), an dem die gepolsterte Kontur mit Blick entlang der Achse frei
+    steht (rechteck_frei mit DREHFORM_KONTUR, ohne Drehung) und der Planer einen Weg
+    beginnen kann (Kosten höchstens DAHINTER_KOSTEN_MAX_KONTUR, gespeicherte Karte
+    frei); bevorzugt tuerweg.VORLAUF_M hinter dem Rand, sonst näher bis
+    tuerweg.VORLAUF_MIN_M. Sonst None."""
+    gier = gier_der_achse(achse)
+    a = ausdehnung + tuerweg.VORLAUF_M
+    while a >= ausdehnung + tuerweg.VORLAUF_MIN_M - 1e-9:
+        x, y = mitte[0] + a * achse[0], mitte[1] + a * achse[1]
+        if (0 <= kosten.wert(x, y) <= DAHINTER_KOSTEN_MAX_KONTUR
+                and not bool(karte.belegt_bei(x, y))
+                and rechteck_frei(karte, neu, (x, y), gier, DREHFORM_KONTUR,
+                                  rauschen=0.0)):
+            return x, y
+        a -= tuerweg.VORLAUF_SCHRITT_M
+    return None
 
 
 def ankunft_geschaetzt(weg: Sequence[Punkt], weg_m: float, punkt: Punkt) -> Optional[float]:
@@ -198,7 +261,8 @@ def ankunft_geschaetzt(weg: Sequence[Punkt], weg_m: float, punkt: Punkt) -> Opti
 def parkpunkt(karte: Gitter, neu: Gitter, mitte: Punkt, achse: Punkt, vor: float,
               tiefe_max: Optional[float] = None, weg: Optional[Sequence[Punkt]] = None,
               weg_m: float = 0.0, befund: Optional[Dict] = None,
-              gier_ankunft: Optional[float] = None) -> Optional[Punkt]:
+              gier_ankunft: Optional[float] = None,
+              form: Drehform = DREHFORM_HALTEBEREICH) -> Optional[Punkt]:
     """Parkpunkt vor der Engstelle auf der Achse (achse zeigt in Fahrrichtung):
     der mit dem meisten Platz, an dem die Drehung von der Ankunft zur Achse frei
     ist (drehung_frei; ohne weg der volle Kreis), höchstens TIEFE_WEIT_M vor dem
@@ -219,7 +283,8 @@ def parkpunkt(karte: Gitter, neu: Gitter, mitte: Punkt, achse: Punkt, vor: float
         meist = max(meist, platz)
         gier_an = (gier_ankunft if gier_ankunft is not None
                    else None if weg is None else ankunft_geschaetzt(weg, weg_m - t, p))
-        if platz > beste_platz + 1e-9 and drehung_frei(karte, neu, p, gier_an, gier_achse):
+        if platz > beste_platz + 1e-9 and drehung_frei(karte, neu, p, gier_an, gier_achse,
+                                                       form):
             beste, beste_platz = p, platz
         t += TIEFE_SCHRITT_M
     if beste is None and befund is not None:
@@ -344,7 +409,7 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
                    ziel: Punkt, geparkt: Optional[Dict] = None,
                    ausschliessen: Sequence[Punkt] = (), unterwegs: Optional[Punkt] = None,
                    gier_ankunft: Optional[float] = None, haltepunkte: Sequence[Dict] = (),
-                   durchfahrten: Sequence[Dict] = ()):
+                   durchfahrten: Sequence[Dict] = (), form: Drehform = DREHFORM_HALTEBEREICH):
     """Teilstücke der nächsten Etappe und, was dabei entschieden wurde.
 
     Rückgabe (teile, befund, park). teile ist eine Liste aus ('planer', von,
@@ -384,7 +449,12 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
     park trägt dann den Weg (``weg``) und die Kennung (``durchfahrt``), und den Weg
     hindurch setzt der Knoten als eigene Etappe. Eine Durchfahrt geht dem Haltepunkt
     vor. Taugt sie gerade nicht (durchfahrt.etappe), gelten Haltepunkt und Regel, und
-    der Befund nennt den Grund (durchfahrt_grund)."""
+    der Befund nennt den Grund (durchfahrt_grund).
+
+    form: was beim Drehen am Parkpunkt frei sein muss (DREHFORM_HALTEBEREICH heute,
+    DREHFORM_KONTUR im Paket Annäherung); mit DREHFORM_KONTUR gilt auch für den Punkt
+    hinter der Engstelle die gepolsterte Kontur (dahinter_kontur) statt der
+    Aufblähung."""
     neu = tuerweg.neue_hindernisse(kosten, karte)
     if geparkt is not None and geparkt.get('weg'):
         geparkt = None      # die angelernte Etappe setzt der Knoten selbst
@@ -462,8 +532,11 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
             grund = GRUND_AUSGESCHLOSSEN
         if grund is None:
             park = parkpunkt(karte, neu, m, st['achse'], st['vor'], tiefe_max, weg,
-                             st['weg_m'], eintrag, gier_ankunft)
-            hinter = tuerweg.vorlaufpunkt(kosten, karte, m, st['achse'], 1.0, st['hinter'])
+                             st['weg_m'], eintrag, gier_ankunft, form)
+            if form.name == DREHFORM_KONTUR.name:
+                hinter = dahinter_kontur(kosten, karte, neu, m, st['achse'], st['hinter'])
+            else:
+                hinter = tuerweg.vorlaufpunkt(kosten, karte, m, st['achse'], 1.0, st['hinter'])
             if park is None:
                 grund = GRUND_KEIN_PARKPUNKT
             elif hinter is None:

@@ -1,0 +1,296 @@
+"""Vertrag des Pakets Annäherung in der Raumfahrt (Startdateien; KONZEPT 10.40).
+
+Mit annaeherung:=true (nur zusammen mit einparken:=true) dieselben Knoten wie
+mit einparken:=true; anders sind nur: der Kollisionsmonitor lädt
+kollisionsmonitor_annaeherung.yaml statt kollisionsmonitor_raumfahrt.yaml,
+planner_server und controller_server bekommen nav2_annaeherung.yaml als
+letzte Datei, tuerweg_planer den Parameter annaeherung, und eine Meldung mehr.
+Mit false oder ohne das Argument derselbe Lauf wie vorher.
+"""
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+pytest.importorskip('launch')
+pytest.importorskip('launch_ros')
+
+from launch.actions import DeclareLaunchArgument  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_raumfahrt_einparken_contract import (  # noqa: E402
+    EP_KNOTEN, MELDUNG_EP, PARAMETER, _kern, _stand_ep, karte)
+from test_raumfahrt_launch_contract import (  # noqa: E402
+    KERN, Lauf, RAUMFAHRT, _modul, _raumfahrt, braucht_pakete)
+
+SRC = Path(__file__).resolve().parents[2]
+CONFIG = SRC / 'robot_bringup' / 'config'
+REAL = SRC / 'robot_navigation' / 'config' / 'nav2_params_real.yaml'
+AN = 'annaeherung'
+MELDUNG_AN = (
+    'Annäherung (annaeherung:=true): Der Kollisionsmonitor bremst vor Hindernissen an der '
+    'gepolsterten Kontur, statt 12 cm davor jede Bewegung anzuhalten; Drehen und '
+    'Zurückweichen bleiben möglich. Planer und Einparken rechnen mit der echten Kontur.')
+
+__all__ = ['karte']        # Fixture aus dem Vertrag des Einparkens
+
+
+def _yaml(pfad):
+    return yaml.safe_load(Path(pfad).read_text(encoding='utf-8'))
+
+
+def _kontur_real():
+    """(footprint als Punkte, footprint_padding) der lokalen Kostenkarte im Realprofil."""
+    lokal = _yaml(REAL)['local_costmap']['local_costmap']['ros__parameters']
+    return yaml.safe_load(lokal['footprint']), lokal['footprint_padding']
+
+
+def _gepolstert(punkte, polster):
+    """Wie Nav2 padFootprint: jede Koordinate um das Polster vom Mittelpunkt weg."""
+    def weg(w):
+        return w + polster if w > 0 else w - polster
+    return [[weg(x), weg(y)] for x, y in punkte]
+
+
+def _monitor(pfad):
+    return _yaml(pfad)['collision_monitor']['ros__parameters']
+
+
+def _datei(knoten, ende):
+    return [p for p in knoten.parameter if str(p).endswith(ende)]
+
+
+# --- Konstanten und Dateien ---------------------------------------------------
+
+def test_konstanten_des_kerns():
+    kern = _modul(KERN)
+    assert kern.ANNAEHERUNG == AN and kern.ANNAEHERUNG_VORGABE == 'false'
+    assert kern.ANNAEHERUNG_PARAMETER == {'annaeherung': True}
+    assert kern.ANNAEHERUNG_MELDUNG == MELDUNG_AN
+    assert Path(kern.KOLLISIONSMONITOR_ANNAEHERUNG).name == 'kollisionsmonitor_annaeherung.yaml'
+    assert Path(kern.NAV2_ANNAEHERUNG).name == 'nav2_annaeherung.yaml'
+    assert kern.STAND_ANNAEHERUNG == (
+        ('robot_navigation', 'robot_navigation.einparken',
+         ('DREHFORM_KONTUR', 'dahinter_kontur')),
+        ('robot_navigation', 'robot_navigation.tuerweg_planer',
+         ('REGLER_GERADE', 'gerade_ende')))
+    for modul, namen in ((SRC / 'robot_navigation' / 'robot_navigation' / 'einparken.py',
+                          ('DREHFORM_KONTUR', 'dahinter_kontur')),
+                         (SRC / 'robot_navigation' / 'robot_navigation' / 'tuerweg_planer.py',
+                          ('REGLER_GERADE', 'gerade_ende'))):
+        text = modul.read_text(encoding='utf-8')
+        assert all(n in text for n in namen), modul
+
+
+def test_monitor_knotenwerte_quelle_und_laser_wie_in_der_raumfahrt():
+    raum = _monitor(CONFIG / 'kollisionsmonitor_raumfahrt.yaml')
+    an = _monitor(CONFIG / 'kollisionsmonitor_annaeherung.yaml')
+    eigen_raum = set(raum['polygons']) | {'polygons'}
+    eigen_an = set(an['polygons']) | {'polygons'}
+    assert ({k: v for k, v in raum.items() if k not in eigen_raum}
+            == {k: v for k, v in an.items() if k not in eigen_an})
+    assert an['observation_sources'] == ['laser']
+    assert an['laser'] == {'type': 'scan', 'topic': '/scan_normiert', 'enabled': True}
+    assert an['cmd_vel_in_topic'] == 'cmd_vel_smoothed' and an['cmd_vel_out_topic'] == 'cmd_vel'
+
+
+def test_monitor_annaeherung_an_der_kontur_der_kostenkarte():
+    an = _monitor(CONFIG / 'kollisionsmonitor_annaeherung.yaml')
+    assert an['polygons'] == ['Annaeherung', 'StopKontur']
+    assert 'StopVorne' not in an
+    poly = an['Annaeherung']
+    assert poly == {'type': 'polygon', 'action_type': 'approach',
+                    'footprint_topic': '/local_costmap/published_footprint',
+                    'time_before_collision': 2.0, 'simulation_time_step': 0.1,
+                    'max_points': 3, 'visualize': False, 'enabled': True}
+    # dieselbe Schwelle wie heute StopVorne
+    raum = _monitor(CONFIG / 'kollisionsmonitor_raumfahrt.yaml')
+    assert poly['max_points'] == raum['StopVorne']['max_points']
+    # die Kontur kommt aus der lokalen Kostenkarte des Reglers (Realprofil)
+    lokal = _yaml(REAL)['local_costmap']['local_costmap']['ros__parameters']
+    assert lokal['footprint_padding'] == pytest.approx(0.02)
+
+
+def test_monitor_rueckhalt_ist_genau_die_gepolsterte_kontur():
+    """StopKontur hält ohne Kontur der Kostenkarte; mit ihr nie früher als die
+    Annäherung: dieselbe Form (Realprofil mit Polster), Halt erst ab mehr Punkten."""
+    an = _monitor(CONFIG / 'kollisionsmonitor_annaeherung.yaml')
+    stop = an['StopKontur']
+    assert stop['type'] == 'polygon' and stop['action_type'] == 'stop' and stop['enabled']
+    assert stop['max_points'] == an['Annaeherung']['max_points']
+    punkte, polster = _kontur_real()
+    erwartet = _gepolstert(punkte, polster)
+    ist = [stop['points'][i:i + 2] for i in range(0, len(stop['points']), 2)]
+    assert len(ist) == len(erwartet)
+    for a, b in zip(ist, erwartet):
+        assert a == pytest.approx(b)
+    # dieselbe Form rechnet die Einparken-Regel als Drehform (vorn, hinten, halb)
+    xs = [x for x, _y in ist]
+    ys = [y for _x, y in ist]
+    assert max(xs) == pytest.approx(0.33) and min(xs) == pytest.approx(-0.13)
+    assert max(ys) == pytest.approx(0.25) and min(ys) == pytest.approx(-0.25)
+
+
+def test_nav2_annaeherung_regler_gerade_wie_durchfahrt_nur_dreht_er_frueher():
+    kern = _modul(KERN)
+    ep = _yaml(kern.NAV2_EINPARKEN)['controller_server']['ros__parameters']
+    an = _yaml(kern.NAV2_ANNAEHERUNG)
+    assert set(an) == {'controller_server', 'global_costmap'}
+    regler = an['controller_server']['ros__parameters']
+    assert set(regler) == {'controller_plugins', 'Gerade'}
+    assert regler['controller_plugins'] == ep['controller_plugins'] + ['Gerade']
+    durch, gerade = ep['Durchfahrt'], regler['Gerade']
+    anders = {k for k in set(durch) | set(gerade) if durch.get(k) != gerade.get(k)}
+    assert anders == {'rotate_to_heading_min_angle'}
+    raum = _yaml(CONFIG / 'nav2_raumfahrt.yaml')['controller_server']['ros__parameters']
+    real = _yaml(REAL)['controller_server']['ros__parameters']
+    normal = {**real['FollowPath'], **raum['FollowPath']}
+    assert (gerade['rotate_to_heading_min_angle'] < normal['rotate_to_heading_min_angle']
+            < durch['rotate_to_heading_min_angle'])
+    assert gerade['rotate_to_heading_min_angle'] == pytest.approx(0.10)
+    assert gerade['use_collision_detection'] is True and gerade['allow_reversing'] is False
+    # der Knoten wählt genau diesen Namen
+    knoten = (SRC / 'robot_navigation' / 'robot_navigation' / 'tuerweg_planer.py').read_text(
+        encoding='utf-8')
+    assert "REGLER_GERADE = 'Gerade'" in knoten
+
+
+def test_nav2_annaeherung_planer_kreis_aus_der_kontur():
+    """Planer-Kreis = halbe Breite der Kontur plus Polster (wie die lokale Kontur);
+    die 5 cm globale Planungsreserve des Realprofils entfallen nur mit dem Schalter."""
+    kern = _modul(KERN)
+    an = _yaml(kern.NAV2_ANNAEHERUNG)['global_costmap']['global_costmap']['ros__parameters']
+    assert set(an) == {'robot_radius'}
+    punkte, polster = _kontur_real()
+    halb = max(abs(y) for _x, y in punkte)
+    assert an['robot_radius'] == pytest.approx(halb + polster)
+    real = _yaml(REAL)['global_costmap']['global_costmap']['ros__parameters']
+    assert an['robot_radius'] < real['robot_radius']
+    # die Raumfahrt selbst ändert den Kreis nicht
+    raum = _yaml(CONFIG / 'nav2_raumfahrt.yaml')['global_costmap']['global_costmap'][
+        'ros__parameters']
+    assert 'robot_radius' not in raum and 'footprint' not in raum
+
+
+# --- Kern ---------------------------------------------------------------------
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+def test_ohne_argument_gleich_false_gleich_heute(karte, tmp_path, monkeypatch, antrieb):
+    _stand_ep(tmp_path, monkeypatch)
+    ohne = _kern(karte, antrieb=antrieb, wiederfinden='suchen', einparken='true')
+    mit = _kern(karte, antrieb=antrieb, wiederfinden='suchen', einparken='true',
+                annaeherung='false')
+    assert mit.knoten == ohne.knoten and mit.meldungen == ohne.meldungen
+    assert _datei(ohne.eins('collision_monitor'), 'kollisionsmonitor_raumfahrt.yaml')
+    assert MELDUNG_AN not in ohne.meldungen
+
+
+@braucht_pakete
+@pytest.mark.parametrize('stufe, freikommen', [
+    ('aus', 'false'), ('suchen', 'false'), ('suchen', 'true')])
+def test_mit_annaeherung_monitor_planer_regler_und_knoten(karte, tmp_path, monkeypatch, stufe,
+                                                          freikommen):
+    _stand_ep(tmp_path, monkeypatch)
+    ep = _kern(karte, wiederfinden=stufe, freikommen=freikommen, einparken='true')
+    an = _kern(karte, wiederfinden=stufe, freikommen=freikommen, einparken='true',
+               annaeherung='true')
+    assert an.satz() == ep.satz() and EP_KNOTEN in an.satz()
+    # Kollisionsmonitor: die andere Datei, sonst gleich
+    mon_ep, mon_an = ep.eins('collision_monitor'), an.eins('collision_monitor')
+    assert [Path(str(p)).name for p in mon_ep.parameter] == ['kollisionsmonitor_raumfahrt.yaml']
+    assert [Path(str(p)).name for p in mon_an.parameter] == [
+        'kollisionsmonitor_annaeherung.yaml']
+    assert mon_an.umbenennungen == mon_ep.umbenennungen and mon_an.zeit == mon_ep.zeit
+    # Planer und Regler: genau eine Datei mehr, als letzte
+    for name in ('planner_server', 'controller_server'):
+        k_ep, k_an = ep.eins(name), an.eins(name)
+        assert str(k_an.parameter[-1]).endswith('nav2_annaeherung.yaml'), name
+        assert k_an.parameter[:-1] == k_ep.parameter, name
+        assert k_an.umbenennungen == k_ep.umbenennungen
+    # Regler: nav2_einparken.yaml vor nav2_annaeherung.yaml (Liste der Regler)
+    regler = [Path(str(p)).name for p in an.eins('controller_server').parameter
+              if str(p).endswith('.yaml')]
+    assert regler.index('nav2_einparken.yaml') < regler.index('nav2_annaeherung.yaml')
+    # Türweg-Knoten: Parameter annaeherung
+    tw_ep, tw_an = ep.eins('tuerweg_planer'), an.eins('tuerweg_planer')
+    assert PARAMETER in tw_an.parameter and {'annaeherung': True} in tw_an.parameter
+    assert [p for p in tw_an.parameter if p != {'annaeherung': True}] == tw_ep.parameter
+    # alle anderen Knoten gleich
+    geaendert = {'collision_monitor', 'planner_server', 'controller_server', 'tuerweg_planer'}
+    assert ({k.name: k for k in an.knoten if k.name not in geaendert}
+            == {k.name: k for k in ep.knoten if k.name not in geaendert})
+    assert an.meldungen == ep.meldungen + [MELDUNG_AN]
+    assert MELDUNG_EP in an.meldungen
+
+
+@braucht_pakete
+def test_nur_mit_einparken(karte, tmp_path, monkeypatch):
+    _stand_ep(tmp_path, monkeypatch)
+    kern = _modul(KERN)
+    for einparken in ('false', None):
+        lauf = Lauf()
+        mehr = {} if einparken is None else {'einparken': einparken}
+        with pytest.raises(RuntimeError, match='nur zusammen mit einparken:=true'):
+            _kern(karte, lauf, wiederfinden='suchen', annaeherung='true', **mehr)
+        assert lauf.knoten == [] and lauf.meldungen == []
+    assert 'nichts gestartet' in kern.ANNAEHERUNG_GRUND_EINPARKEN
+
+
+@braucht_pakete
+@pytest.mark.parametrize('wert', ['ja', 'True', '1', ''])
+def test_nur_true_oder_false(karte, tmp_path, monkeypatch, wert):
+    _stand_ep(tmp_path, monkeypatch)
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match='annaeherung:= muss true oder false sein'):
+        _kern(karte, lauf, einparken='true', annaeherung=wert)
+    assert lauf.knoten == [] and lauf.meldungen == []
+
+
+@braucht_pakete
+@pytest.mark.parametrize('datei, namen', [
+    ('einparken.py', ('DREHFORM_KONTUR', 'dahinter_kontur')),
+    ('tuerweg_planer.py', ('REGLER_GERADE', 'gerade_ende')),
+])
+def test_alter_stand_bricht_ab(karte, tmp_path, monkeypatch, datei, namen):
+    alt = (SRC / 'robot_navigation' / 'robot_navigation' / datei).read_text(encoding='utf-8')
+    for name in namen:
+        alt = alt.replace(name, 'X' * len(name))
+    _stand_ep(tmp_path, monkeypatch, {datei: alt})
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match='robot_navigation ist zu alt für annaeherung:=true'):
+        _kern(karte, lauf, einparken='true', annaeherung='true')
+    assert lauf.knoten == [] and lauf.meldungen == []
+
+
+# --- Raumfahrt (äußere Startdatei) --------------------------------------------
+
+def test_raumfahrt_nimmt_annaeherung_an():
+    raumfahrt = _modul(RAUMFAHRT)
+    assert raumfahrt.ARGUMENTE[-1] == AN and raumfahrt.ARGUMENTE.count(AN) == 1
+    deklariert = {e.name: e for e in raumfahrt.generate_launch_description().entities
+                  if isinstance(e, DeclareLaunchArgument)}
+    assert set(deklariert) == set(raumfahrt.ARGUMENTE)
+    assert deklariert[AN].default_value[0].text == 'false'
+    text = RAUMFAHRT.read_text(encoding='utf-8')
+    assert "'annaeherung': LaunchConfiguration('annaeherung')," in text
+    kopf = text.split('import importlib.util')[0]
+    assert '[--annaeherung]' in kopf
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+def test_raumfahrt_mit_annaeherung_wie_der_kern(karte, tmp_path, monkeypatch, antrieb):
+    _stand_ep(tmp_path, monkeypatch)
+    lauf = _raumfahrt(karte, antrieb=antrieb, wiederfinden='suchen', einparken='true',
+                      annaeherung='true')
+    kern = _kern(karte, antrieb=antrieb, wiederfinden='suchen', einparken='true',
+                 annaeherung='true')
+    for name in ('tuerweg_planer', 'planner_server', 'controller_server', 'collision_monitor'):
+        assert lauf.eins(name) == kern.eins(name), name
+    assert MELDUNG_AN in lauf.meldungen
+    ohne = _raumfahrt(karte, antrieb=antrieb, wiederfinden='suchen', einparken='true')
+    mit = _raumfahrt(karte, antrieb=antrieb, wiederfinden='suchen', einparken='true',
+                     annaeherung='false')
+    assert mit.knoten == ohne.knoten and mit.meldungen == ohne.meldungen

@@ -303,8 +303,13 @@ def test_modul_fehlt_bricht_ab(karte, tmp_path, monkeypatch):
 
 def test_raumfahrt_nimmt_einparken_an():
     raumfahrt = _modul(RAUMFAHRT)
-    assert raumfahrt.ARGUMENTE[-1] == EP and raumfahrt.ARGUMENTE.count(EP) == 1
-    assert len(raumfahrt.ARGUMENTE) == 11
+    # einparken folgt auf freikommen; danach kam nur noch annaeherung (Paket
+    # Annaeherung, eigener Vertragstest)
+    assert raumfahrt.ARGUMENTE.count(EP) == 1
+    stelle = raumfahrt.ARGUMENTE.index(EP)
+    assert raumfahrt.ARGUMENTE[stelle - 1] == 'freikommen'
+    assert raumfahrt.ARGUMENTE[stelle + 1:] == ('annaeherung',)
+    assert len(raumfahrt.ARGUMENTE) == 12
     deklariert = {e.name: e for e in raumfahrt.generate_launch_description().entities
                   if isinstance(e, DeclareLaunchArgument)}
     assert set(deklariert) == set(raumfahrt.ARGUMENTE)

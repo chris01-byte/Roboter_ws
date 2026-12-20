@@ -261,6 +261,20 @@ Betriebsarten:
     ``--vor-start``: mit dem Schalter die Dateien des Einparkens gegen diesen
     Stand (Pflicht); der Knoten tuerweg_planer darf vor dem Start nirgends
     laufen (in jeder Stellung).
+
+``--annaeherung`` (mit ``--vor-start`` und ``--zustand``, nur mit ``--einparken``)
+    Das verlangte Paket Annäherung (Startargument annaeherung; start_raumfahrt.sh
+    reicht es weiter, KONZEPT 10.40): Der Kollisionsmonitor bremst an der
+    gepolsterten Kontur, statt 12 cm davor jede Bewegung anzuhalten.
+    ``--zustand``: Der Kollisionsmonitor muss die Einstellung aus
+    kollisionsmonitor_annaeherung.yaml haben (ANNAEHERUNG_MONITOR_SOLL: Annaeherung
+    mit approach an der Kontur der lokalen Kostenkarte, Rückhalt StopKontur
+    gleich der gepolsterten Kontur, beide und der Laser eingeschaltet), sonst
+    ein Grund. Gezählt werden die Laserpunkte in der gepolsterten Kontur: ab
+    ANNAEHERUNG_HALT_AB hält die Annäherung jede Bewegung an (Grund, auch für die
+    eigene Kontur). ``--vor-start``: eine Zeile mehr; die beiden Dateien gegen
+    diesen Stand (Pflicht). Ohne die Option gilt StopVorne wie vorher (ein
+    Kollisionsmonitor mit Annäherung ist dann ein Grund).
 """
 from __future__ import annotations
 
@@ -557,6 +571,37 @@ MONITOR_PARAMETER = ('observation_sources', 'laser.topic', 'StopVorne.points',
 # sich nicht abschalten (zulässig, wird gemeldet). Einzeln abgefragt:
 # rclcpp antwortet leer, sobald ein Name nicht deklariert ist.
 MONITOR_SCHALTER = {'StopVorne.enabled': True, 'laser.enabled': True}
+# Paket Annäherung (Startargument annaeherung, nur mit einparken; KONZEPT 10.40):
+# kollisionsmonitor_annaeherung.yaml statt kollisionsmonitor_raumfahrt.yaml.
+# Annaeherung (approach) bremst an der gepolsterten Kontur der lokalen
+# Kostenkarte und hält jede Bewegung an, sobald schon mindestens max_points
+# Punkte darin liegen (Humble: >=); StopKontur (stop) ist dieselbe Kontur als
+# fester Bereich (Rückhalt, wenn die Kontur der Kostenkarte fehlt) und hält ab
+# mehr als max_points. Laserpunkte in der Kontur zählen darum schon ab
+# max_points (ANNAEHERUNG_HALT_AB). Werte wie in der Datei (ein Test hält sie
+# gleich).
+ANNAEHERUNG_KONTUR = ((0.33, 0.25), (0.33, -0.25), (-0.13, -0.25), (-0.13, 0.25))
+ANNAEHERUNG_MAX_POINTS = 3
+ANNAEHERUNG_HALT_AB = ANNAEHERUNG_MAX_POINTS
+ANNAEHERUNG_MONITOR_SOLL = {
+    'polygons': ['Annaeherung', 'StopKontur'],
+    'Annaeherung.action_type': 'approach',
+    'Annaeherung.footprint_topic': '/local_costmap/published_footprint',
+    'Annaeherung.time_before_collision': 2.0,
+    'Annaeherung.simulation_time_step': 0.1,
+    'StopKontur.action_type': 'stop',
+    'cmd_vel_in_topic': 'cmd_vel_smoothed', 'cmd_vel_out_topic': 'cmd_vel',
+    'laser.type': 'scan', 'base_frame_id': 'base_link'}
+ANNAEHERUNG_MONITOR_PARAMETER = (
+    'observation_sources', 'laser.topic', 'StopKontur.points', 'StopKontur.max_points',
+    'Annaeherung.max_points') + tuple(ANNAEHERUNG_MONITOR_SOLL)
+ANNAEHERUNG_MONITOR_SCHALTER = {'Annaeherung.enabled': True, 'StopKontur.enabled': True,
+                                'laser.enabled': True}
+ANNAEHERUNG_HINWEIS = ('der Kollisionsmonitor bremst an der gepolsterten Kontur, statt 12 cm '
+                       'davor jede Bewegung anzuhalten; Drehen und Zurückweichen bleiben '
+                       'möglich; Planer und Einparken rechnen mit der Kontur')
+ANNAEHERUNG_GRUND = ('--annaeherung nur zusammen mit --einparken (wie der Start: Drehkreis, '
+                     'Punkt hinter der Tür und Regler „Gerade“ gehören zum Einparken)')
 
 
 class _NichtDeklariert:
@@ -1203,6 +1248,15 @@ EINPARKEN_VERGLEICHE = (
     ('Einparken-Regler', 'robot_bringup', 'share/robot_bringup/config/nav2_einparken.yaml',
      'src/robot_bringup/config/nav2_einparken.yaml'),
 )
+# Paket Annäherung: beide Dateien Pflicht (Schutzkette und Weg)
+ANNAEHERUNG_VERGLEICHE = (
+    ('Kollisionsmonitor Annäherung', 'robot_bringup',
+     'share/robot_bringup/config/kollisionsmonitor_annaeherung.yaml',
+     'src/robot_bringup/config/kollisionsmonitor_annaeherung.yaml'),
+    ('Planer und Regler Annäherung', 'robot_bringup',
+     'share/robot_bringup/config/nav2_annaeherung.yaml',
+     'src/robot_bringup/config/nav2_annaeherung.yaml'),
+)
 
 
 def rueckwaerts_probe_belegt(probe=None) -> bool:
@@ -1649,7 +1703,8 @@ def wiederfinden_rang(stufe: str) -> int:
 def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = None,
                             wiederfinden: str = 'aus',
                             freikommen: bool = False,
-                            einparken: bool = False) -> tuple[list[str], list[str]]:
+                            einparken: bool = False,
+                            annaeherung: bool = False) -> tuple[list[str], list[str]]:
     """Gleichen die geladenen Pakete diesem Stand? -> (Zeilen, Gründe).
 
     ANDERS ist nur ein Hinweis, außer bei Fahrtor, Missionsdienst, Profil
@@ -1681,6 +1736,10 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
         # Einparken: beide Dateien Pflicht (sie bestimmen den Weg)
         vergleiche += list(EINPARKEN_VERGLEICHE)
         pflichten |= {name for name, *_ in EINPARKEN_VERGLEICHE}
+    if annaeherung:
+        # Paket Annäherung: beide Dateien Pflicht (Kollisionsmonitor, Planer und Regler)
+        vergleiche += list(ANNAEHERUNG_VERGLEICHE)
+        pflichten |= {name for name, *_ in ANNAEHERUNG_VERGLEICHE}
     gleich, anders, fehlt = [], [], []
     for name, paket, muster, eigen in vergleiche:
         praefix = finder(paket)
@@ -1755,6 +1814,12 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
     if befund.get('einparken') is True:
         zeilen.append(f'Einparken: verlangt ({EINPARKEN_HINWEIS}; den Stand der Knoten prüft der '
                       'Start)')
+    # Paket Annäherung (nur mit der Option; sonst wie vorher)
+    if befund.get('annaeherung') is True:
+        zeilen.append(f'Annäherung: verlangt ({ANNAEHERUNG_HINWEIS}; den Stand der Knoten prüft '
+                      'der Start)')
+        if befund.get('einparken') is not True:
+            gruende.append(ANNAEHERUNG_GRUND)
 
     fehlen = list(befund.get('pakete_fehlen') or [])
     if befund.get('pakete_fehler'):
@@ -1894,7 +1959,7 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
               sekunden: float = 4.0, heute: Optional[date] = None,
               wiederfinden: str = 'aus', bewegung_scharf: bool = False,
               heck: bool = False, freikommen: bool = False,
-              einparken: bool = False) -> tuple[int, list[str]]:
+              einparken: bool = False, annaeherung: bool = False) -> tuple[int, list[str]]:
     """Alles sammeln und bewerten -> (Rückgabe, Zeilen). Prüfbar mit gespielten Quellen.
 
     ``heute``: Datum für die Freigabe im Auftrag; None = lokales Datum dieses Rechners.
@@ -1925,8 +1990,10 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
             befund['sighup'] = sighup_gefahr(proc, start_pid)
     if einparken:
         befund['einparken'] = True
+    if annaeherung:
+        befund['annaeherung'] = True
     befund['vergleiche'], befund['vergleich_gruende'] = installierte_vergleiche(
-        finder, wiederfinden, freikommen, einparken)
+        finder, wiederfinden, freikommen, einparken, annaeherung)
     try:
         befund['graph'] = (graph or graph_kennenlernen)(sekunden)
     except Exception as fehler:  # noqa: BLE001 - jeder Fehler heißt: Netz nicht prüfbar
@@ -3773,6 +3840,86 @@ def _monitor(b: dict, zeilen: list, gruende: list) -> tuple[list, int]:
     return polygon, grenze
 
 
+def _monitor_annaeherung(b: dict, zeilen: list, gruende: list) -> tuple[list, int]:
+    """Wie _monitor, mit dem Paket Annäherung (ANNAEHERUNG_MONITOR_*) -> (Kontur, Grenze).
+
+    Gezählt wird später in der gepolsterten Kontur (StopKontur, wie der Monitor sie
+    nutzt); die Grenze ist ANNAEHERUNG_HALT_AB - 1: Die Annäherung hält schon ab
+    max_points Punkten (Humble: >=), StopKontur erst ab mehr.
+    """
+    zustand = (b.get('lebenszyklus') or {}).get(MONITOR)
+    polygon, grenze = list(ANNAEHERUNG_KONTUR), ANNAEHERUNG_HALT_AB - 1
+    teile = [f'Zustand {zustand or "keine Antwort"}']
+    if zustand != 'active':
+        gruende.append(f'Kollisionsmonitor nicht aktiv ({zustand or "keine Antwort"})')
+    p = b.get('monitor_parameter')
+    if not isinstance(p, dict):
+        zeilen.append('Kollisionsmonitor: ' + ', '.join(teile) + ', Einstellung nicht lesbar')
+        gruende.append('Einstellung des Kollisionsmonitors nicht lesbar')
+        return polygon, grenze
+    abweichung = []
+    quellen = p.get('observation_sources')
+    teile.append('Quellen ' + (', '.join(quellen) if isinstance(quellen, list) else '?'))
+    if quellen != MONITOR_QUELLEN:
+        abweichung.append('Kollisionsmonitor hört nicht genau auf den Laser '
+                          f'(observation_sources {quellen})')
+    if p.get('laser.topic') != MONITOR_LASERTHEMA:
+        abweichung.append(f'Laserquelle des Kollisionsmonitors ist {p.get("laser.topic")} '
+                          f'statt {MONITOR_LASERTHEMA}')
+    for name, soll in ANNAEHERUNG_MONITOR_SOLL.items():
+        if p.get(name) != soll:
+            abweichung.append(f'Kollisionsmonitor: {name} {kurz(p.get(name), 60)} statt '
+                              f'{kurz(soll, 60)}')
+    live = polygon_aus_parameter(p.get('StopKontur.points'))
+    if live is None:
+        abweichung.append('Rückhalt StopKontur nicht lesbar')
+    elif len(live) != len(ANNAEHERUNG_KONTUR) or any(
+            abs(a - c) > 1e-6 or abs(bb - d) > 1e-6
+            for (a, bb), (c, d) in zip(live, ANNAEHERUNG_KONTUR)):
+        abweichung.append('Rückhalt StopKontur weicht von kollisionsmonitor_annaeherung.yaml ab')
+        polygon = live
+    for name in ('Annaeherung.max_points', 'StopKontur.max_points'):
+        wert = p.get(name)
+        if not isinstance(wert, int) or isinstance(wert, bool):
+            abweichung.append(f'{name} nicht lesbar')
+        elif wert != ANNAEHERUNG_MAX_POINTS:
+            abweichung.append(f'{name} {wert} statt {ANNAEHERUNG_MAX_POINTS}')
+            if name.startswith('Annaeherung'):
+                grenze = min(grenze, wert - 1)
+            else:
+                grenze = min(grenze, wert)
+    # Schalter: einzeln abgefragt; fehlt der Schlüssel, kam keine Antwort.
+    schalter = b.get('monitor_schalter') or {}
+    an, ohne = [], []
+    for name, soll in ANNAEHERUNG_MONITOR_SCHALTER.items():
+        if name not in schalter:
+            abweichung.append(f'Kollisionsmonitor: {name} nicht lesbar (keine Antwort)')
+        elif schalter[name] is NICHT_DEKLARIERT:
+            ohne.append(name)
+        elif schalter[name] is soll:
+            an.append(name)
+        else:
+            wert = schalter[name]
+            text = (str(wert).lower() if isinstance(wert, bool) else
+                    'nicht lesbar' if wert is None else f'„{kurz(wert, 40)}“')
+            abweichung.append(
+                f'Kollisionsmonitor: {name} {text} statt true – '
+                + ('die Annäherung bremst nichts' if name.startswith('Annaeherung') else
+                   'der Rückhalt hält nichts an' if name.startswith('StopKontur') else
+                   'der Laser zählt nicht, nichts hält an'))
+    if not abweichung:
+        teile.append('Annäherung wie vorgesehen (bremst an der gepolsterten Kontur, Annaeherung; '
+                     'Rückhalt StopKontur), Kette cmd_vel_smoothed -> cmd_vel')
+        if an:
+            teile.append('eingeschaltet: ' + ', '.join(an))
+    zeilen.append('Kollisionsmonitor: ' + ', '.join(teile))
+    if ohne:
+        zeilen.append('Kollisionsmonitor: ' + ', '.join(ohne) + ' nicht deklariert (älteres Nav2 '
+                      'ohne diesen Schalter: lässt sich nicht abschalten, gilt als an)')
+    gruende.extend(abweichung)
+    return polygon, grenze
+
+
 def _glaetter_gegen_produkt(live: dict, soll: dict) -> list[str]:
     """Abweichungen des laufenden velocity_smoother vom Produkt (je Wert und Achse).
 
@@ -3838,8 +3985,12 @@ def _glaetter_gegen_produkt(live: dict, soll: dict) -> list[str]:
     return gruende
 
 
-def _tempo(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> None:
+def _tempo(b: dict, zeilen: list, gruende: list, freikommen: bool = False,
+           annaeherung: bool = False) -> None:
     """Einstellung des velocity_smoother (zur Laufzeit änderbar) gegen Haltebereich und Produkt.
+
+    Mit ``annaeherung`` gilt die Grenze von 0,12 m/s vorwärts genauso; nachgerechnet
+    ist dann die Annäherung (sie bremst ab 2 s vor der Kontur, bei 0,12 m/s ab 0,24 m).
 
     Eine Zeile ohne Koordinaten. Gründe: ein Wert nicht lesbar (live oder
     im Produkt), vorwärts über 0,12 m/s (StopVorne), ein Nullbefehl, der
@@ -3867,7 +4018,11 @@ def _tempo(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> No
         abweichung.append(f'Grenzen des Produkts für den {GLAETTER} nicht lesbar '
                           f'({kurz(soll_fehler, 80)})')
     vorwaerts = live['max_velocity'][0] if 'max_velocity' in live else None
-    if vorwaerts is not None and vorwaerts > HALT_TEMPO_MPS + 1e-9:
+    if vorwaerts is not None and vorwaerts > HALT_TEMPO_MPS + 1e-9 and annaeherung:
+        abweichung.append(f'{GLAETTER} fährt bis {zahl(vorwaerts)} m/s vorwärts; die Annäherung '
+                          f'ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s nachgerechnet '
+                          '(kollisionsmonitor_annaeherung.yaml)')
+    elif vorwaerts is not None and vorwaerts > HALT_TEMPO_MPS + 1e-9:
         abweichung.append(f'{GLAETTER} fährt bis {zahl(vorwaerts)} m/s vorwärts; StopVorne (0,12 '
                           f'm tief) ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s bemessen '
                           '(kollisionsmonitor_raumfahrt.yaml)')
@@ -3913,7 +4068,9 @@ def _tempo(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> No
                      'ABWEICHEND vom Produkt' if abweichung else
                      f'alle {len(GLAETTER_LISTEN) * len(GLAETTER_ACHSEN) + len(GLAETTER_ZAHLEN)}'
                      f' Werte und {", ".join(GLAETTER_TEXTE)} wie im Produkt oder vorsichtiger')
-                  + f' (StopVorne ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s bemessen)')
+                  + (f' (die Annäherung ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s '
+                     'nachgerechnet)' if annaeherung else
+                     f' (StopVorne ist für höchstens {zahl(HALT_TEMPO_MPS)} m/s bemessen)'))
     gruende.extend(abweichung)
 
 
@@ -4080,8 +4237,15 @@ def _anfahrverhalten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list) ->
         gruende.extend(g for g in neu if g not in gruende)
 
 
-def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
-    """Laserpunkte im Haltebereich, in der eigenen Kontur und im Drehbereich."""
+def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list,
+           annaeherung: bool = False) -> None:
+    """Laserpunkte im Haltebereich, in der eigenen Kontur und im Drehbereich.
+
+    Mit ``annaeherung`` ist der Haltebereich die gepolsterte Kontur selbst
+    (_monitor_annaeherung); die eigene Kontur darf dann höchstens ``grenze``
+    Punkte haben (die Annäherung hielte sonst jede Bewegung an), und der
+    Drehbereich reicht nur bis zur weitesten Ecke der Kontur.
+    """
     scan, alter = b.get('scan'), b.get('scan_alter_s')
     if not isinstance(scan, dict) or alter is None:
         zeilen.append('Laserpunkte im Haltebereich: kein Scan /scan_normiert (auch eigene Kontur '
@@ -4115,16 +4279,26 @@ def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
                        'Stelle. Start beenden (genau ein SIGINT) und ohne Zusatzargumente neu '
                        'starten')
     anzahl = punkte_im_haltebereich(scan, laser_tf, polygon)
-    zeilen.append(f'Laserpunkte im Haltebereich: {anzahl} (der Monitor hält ab {grenze + 1})')
-    if anzahl > grenze:
-        gruende.append(f'{anzahl} Laserpunkte im Haltebereich – der Kollisionsmonitor hält '
-                       'Amadeus an (vorne steht etwas zu nah)')
+    if annaeherung:
+        zeilen.append(f'Laserpunkte in der gepolsterten Kontur (Annäherung): {anzahl} (der '
+                      f'Monitor hält ab {grenze + 1})')
+        if anzahl > grenze:
+            gruende.append(f'{anzahl} Laserpunkte in der gepolsterten Kontur – die Annäherung '
+                           'hält jede Bewegung an (etwas liegt näher als 2 cm am Gehäuse, oder '
+                           'Amadeus sieht sich selbst)')
+    else:
+        zeilen.append(f'Laserpunkte im Haltebereich: {anzahl} (der Monitor hält ab {grenze + 1})')
+        if anzahl > grenze:
+            gruende.append(f'{anzahl} Laserpunkte im Haltebereich – der Kollisionsmonitor hält '
+                           'Amadeus an (vorne steht etwas zu nah)')
     kontur, fehler = b.get('fussabdruck') or (None, 'nicht gelesen')
     if kontur is None:
         zeilen.append(f'Eigene Kontur: nicht lesbar ({kurz(fehler, 80)})')
         gruende.append(f'eigene Kontur (footprint aus nav2_params_real.yaml) nicht lesbar '
                        f'({kurz(fehler, 80)})')
-    ring = drehring_m(polygon)
+    ring = (max(math.hypot(x, y) for x, y in polygon) if annaeherung and polygon
+            else drehring_m(polygon))
+    eigen_hoechstens = min(EIGEN_HOECHSTENS, grenze) if annaeherung else EIGEN_HOECHSTENS
     try:
         eigen, dreh = laser_naehe(scan, laser_tf, kontur or [], ring)
     except ValueError as fehler:
@@ -4135,17 +4309,22 @@ def _laser(b: dict, polygon, grenze: int, zeilen: list, gruende: list) -> None:
         return
     if kontur is not None:
         zeilen.append(f'Laserpunkte in der eigenen Kontur (footprint mit Polsterung): {eigen} '
-                      f'(höchstens {EIGEN_HOECHSTENS})')
-        if eigen > EIGEN_HOECHSTENS:
+                      f'(höchstens {eigen_hoechstens})')
+        if eigen > eigen_hoechstens:
             gruende.append(f'Amadeus sieht sich selbst: {eigen} Punkte in der eigenen Kontur – '
                            'die lokale Kostenkarte löscht darunter nichts '
-                           '(footprint_clearing_enabled False), Amadeus käme nicht los; Arm, '
-                           'Halter und Kabel prüfen')
+                           '(footprint_clearing_enabled False), Amadeus käme nicht los'
+                           + (', und die Annäherung hielte jede Bewegung an' if annaeherung
+                              else '')
+                           + '; Arm, Halter und Kabel prüfen')
     zeilen.append(f'Laserpunkte im Drehbereich (bis {zahl(ring)} m um base_link, ohne eigene '
                   f'Kontur und Mastsektor): {dreh}')
     # Seit KONZEPT 10.21 nur ein Hinweis (STARTPLATZ_FREIRAUM_M): Ein Ring von
     # 0,20 m läge ganz in der eigenen Kontur und im Mastsektor.
-    if dreh:
+    if dreh and annaeherung:
+        zeilen.append(f'Hinweis: {dreh} Laserpunkte im Drehbereich – beim Drehen auf der Stelle '
+                      'kann die Annäherung bremsen (kein Grund)')
+    elif dreh:
         zeilen.append(f'Hinweis: {dreh} Laserpunkte im Drehbereich – beim Drehen auf der Stelle '
                       'kann der Kollisionsmonitor anhalten (kein Grund mehr, KONZEPT 10.21)')
 
@@ -4519,7 +4698,8 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
                     bewegung_scharf: bool = False,
                     heck: bool = False,
                     freikommen: bool = False,
-                    einparken: bool = False) -> tuple[bool, list[str]]:
+                    einparken: bool = False,
+                    annaeherung: bool = False) -> tuple[bool, list[str]]:
     """Beobachtung -> (bereit, Zeilen ohne Koordinaten); letzte Zeile BEREIT/NICHT BEREIT.
 
     ``b`` (aus beobachte): sekunden, knoten, knoten_angaben und
@@ -4582,14 +4762,20 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _quellen(b, zeilen, gruende, freikommen)
     _ziele(b, zeilen, gruende, freikommen)
     _app(b, zeilen, gruende)
-    polygon, grenze = _monitor(b, zeilen, gruende)
-    _tempo(b, zeilen, gruende, freikommen)
+    # Paket Annäherung: der andere Kollisionsmonitor (ohne die Option wie vorher)
+    if annaeherung:
+        polygon, grenze = _monitor_annaeherung(b, zeilen, gruende)
+        if not einparken:
+            gruende.append(ANNAEHERUNG_GRUND)
+    else:
+        polygon, grenze = _monitor(b, zeilen, gruende)
+    _tempo(b, zeilen, gruende, freikommen, annaeherung)
     _glaetter_ausgabe(b, mit_antrieb, zeilen, gruende, hinweise)
     # Anfahrzeit des Antriebs: mit Antrieb, und immer, wenn base_hardware im Netz ist
     # (auch wenn der Modus wegen eines zweiten Lesers unklar ist)
     _anfahrverhalten(b, mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []), zeilen,
                      gruende)
-    _laser(b, polygon, grenze, zeilen, gruende)
+    _laser(b, polygon, grenze, zeilen, gruende, annaeherung)
     _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden, heck, freikommen)
     _tor(b, antrieb, zeilen, gruende, freikommen)
     _simzeit(b, zeilen, gruende, freikommen)
@@ -4895,7 +5081,7 @@ def schalter_paare(wiederfinden: str = 'aus') -> list:
 
 
 def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus',
-              freikommen: bool = False) -> dict:
+              freikommen: bool = False, annaeherung: bool = False) -> dict:
     """Ein ROS-Knoten sammelt alles für bewerte_zustand.
 
     Die Lage von Amadeus (/robot_map_manager/robot_pose) wird nur im Speicher
@@ -4916,11 +5102,16 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     immer; mit dem Schalter dazu allow_freikommen des Fahrtors, die Stände von
     Fahrtor und Knoten, use_sim_time des Knotens und das Produkt des Glätters
     mit nav2_freikommen.yaml. Einparken: die Server der Aktion des Planers
-    (EINPARKEN_AKTIONEN) liest es immer.
+    (EINPARKEN_AKTIONEN) liest es immer. Paket Annäherung: mit dem Schalter die
+    Einstellung und die Schalter des Kollisionsmonitors mit Annäherung
+    (ANNAEHERUNG_MONITOR_PARAMETER, ANNAEHERUNG_MONITOR_SCHALTER) statt der mit
+    StopVorne.
     """
     # Schalter, die einzeln gefragt werden: die der Stufen immer, der Zusatz
     # bewegung_scharf nur mit den Stufen, mit denen er gilt.
     wf_paare = schalter_paare(wiederfinden)
+    monitor_namen = ANNAEHERUNG_MONITOR_PARAMETER if annaeherung else MONITOR_PARAMETER
+    monitor_schalter = ANNAEHERUNG_MONITOR_SCHALTER if annaeherung else MONITOR_SCHALTER
     import rclpy
     from geometry_msgs.msg import PoseStamped
     from lifecycle_msgs.srv import GetState
@@ -5056,14 +5247,14 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
             anfragen = {('zustand', n): (GetState, f'/{n}/get_state', GetState.Request())
                         for n in LEBENSZYKLUS_KNOTEN}
             anfragen[('parameter', MONITOR)] = (GetParameters, f'/{MONITOR}/get_parameters',
-                                                parameter_anfrage(MONITOR_PARAMETER))
+                                                parameter_anfrage(monitor_namen))
             # Schalter einzeln: ein nicht deklarierter Name leert sonst die ganze
             # Antwort; list_parameters bestätigt, dass er wirklich fehlt.
-            for name in MONITOR_SCHALTER:
+            for name in monitor_schalter:
                 anfragen[('schalter', name)] = (GetParameters, f'/{MONITOR}/get_parameters',
                                                 parameter_anfrage([name]))
             namen_anfrage = ListParameters.Request()
-            namen_anfrage.prefixes = sorted({name.split('.')[0] for name in MONITOR_SCHALTER})
+            namen_anfrage.prefixes = sorted({name.split('.')[0] for name in monitor_schalter})
             namen_anfrage.depth = ListParameters.Request.DEPTH_RECURSIVE
             anfragen[('namen', MONITOR)] = (ListParameters, f'/{MONITOR}/list_parameters',
                                             namen_anfrage)
@@ -5144,10 +5335,10 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                 'lebenszyklus': {n: (antworten[('zustand', n)].current_state.label
                                      if ('zustand', n) in antworten else None)
                                  for n in LEBENSZYKLUS_KNOTEN},
-                'monitor_parameter': _parameter(MONITOR_PARAMETER,
+                'monitor_parameter': _parameter(monitor_namen,
                                                 antworten.get(('parameter', MONITOR))),
                 'monitor_schalter': schalter_auswerten(
-                    {name: antworten[('schalter', name)] for name in MONITOR_SCHALTER
+                    {name: antworten[('schalter', name)] for name in monitor_schalter
                      if ('schalter', name) in antworten},
                     None if ('namen', MONITOR) not in antworten
                     else set(antworten[('namen', MONITOR)].result.names)),
@@ -5316,6 +5507,12 @@ def main(argv=None) -> int:
                         'bietet Aktion des Planers und Prüfdienst an, planner_server die unter '
                         + EINPARKEN_PLANER_AKTION + ' und ' + EINPARKEN_PLANER_PRUEFUNG
                         + '. Ohne die Option darf das nicht sein.')
+    p.add_argument('--annaeherung', action='store_true',
+                   help='Paket Annäherung verlangt (Startargument annaeherung:=true, '
+                        'start_raumfahrt.sh --annaeherung), nur mit --einparken: '
+                        + ANNAEHERUNG_HINWEIS + '; Kollisionsmonitor mit Annaeherung und '
+                        'StopKontur, Laserpunkte in der gepolsterten Kontur höchstens '
+                        f'{ANNAEHERUNG_HALT_AB - 1}. Ohne die Option gilt StopVorne.')
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
@@ -5325,6 +5522,8 @@ def main(argv=None) -> int:
         p.error(BEWEGUNG_SCHARF_GRUND)
     if a.freikommen and a.wiederfinden not in FREIKOMMEN_STUFEN:
         p.error(FREIKOMMEN_GRUND)
+    if a.annaeherung and not a.einparken:
+        p.error(ANNAEHERUNG_GRUND)
 
     if a.neueste_fassung:
         wurzel = a.kartenspeicher.expanduser()
@@ -5338,13 +5537,14 @@ def main(argv=None) -> int:
         code, zeilen = vor_start(a.antrieb, proc=a.proc, start_pid=a.start_pid,
                                  sekunden=a.sekunden, wiederfinden=a.wiederfinden,
                                  bewegung_scharf=a.bewegung_scharf, heck=a.heck_bestaetigt,
-                                 freikommen=a.freikommen, einparken=a.einparken)
+                                 freikommen=a.freikommen, einparken=a.einparken,
+                                 annaeherung=a.annaeherung)
         print('\n'.join(zeilen))
         return code
     erwartet = True if a.antrieb else (False if a.ohne_antrieb else None)
     try:
         beobachtung = beobachte(a.timeout, wiederfinden=a.wiederfinden,
-                                freikommen=a.freikommen)
+                                freikommen=a.freikommen, annaeherung=a.annaeherung)
     except ImportError as fehler:
         print(f'NICHT BEREIT: ROS-Umgebung nicht geladen ({kurz(fehler, 100)})')
         return NICHT_BEREIT
@@ -5354,7 +5554,7 @@ def main(argv=None) -> int:
         print(zeile)
     bereit, zeilen = bewerte_zustand(beobachtung, erwartet, a.wiederfinden,
                                      a.bewegung_scharf, a.heck_bestaetigt, a.freikommen,
-                                     a.einparken)
+                                     a.einparken, a.annaeherung)
     print('\n'.join(zeilen))
     return BEREIT if bereit else NICHT_BEREIT
 

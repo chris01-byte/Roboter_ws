@@ -86,6 +86,8 @@ PRODUKT_SCHALTER = {
     'freikommen': (('false', 'true'), 'false'),
     # Einparken (KONZEPT 10.32): ein Wahrheitswert, Vorgabe false
     'einparken': (('false', 'true'), 'false'),
+    # Paket Annäherung (KONZEPT 10.40): ein Wahrheitswert, Vorgabe false, nur mit einparken
+    'annaeherung': (('false', 'true'), 'false'),
 }
 # Gültige Verbindungen, wie sie die Startprüfung des Kerns verlangen wird (sonst
 # „nichts gestartet“): (Name, Wert) -> {anderer Schalter: erlaubte Werte}.
@@ -95,6 +97,8 @@ SCHALTER_VORAUSSETZUNG = {
     ('wiederfinden_bewegung_scharf', 'true'): {'wiederfinden': ('pruefen', 'suchen', 'umsehen')},
     ('wiederfinden_heck_bestaetigt', 'true'): {'wiederfinden': ('umsehen',)},
     ('freikommen', 'true'): {'wiederfinden': ('pruefen', 'suchen', 'umsehen')},
+    # Paket Annäherung nur mit Einparken (raumfahrt_kern.launch.py ANNAEHERUNG_GRUND_EINPARKEN)
+    ('annaeherung', 'true'): {'einparken': ('true',)},
 }
 # Statusthema der laufenden Lageprüfung des Pakets Wiederfinden (ab Stufe beobachten):
 # wie raumfahrt_pruefen.LAGEPRUEFUNG und die Vorgabe von pose_check_status_topic im
@@ -365,12 +369,30 @@ SCHALTER_NACHWEIS[('einparken', 'true')] = {
                                      'durchfahrten_ordner':
                                          '~/.local/share/amadeus/durchfahrten',
                                      'scan_thema': '/scan_normiert'}}}
+# Paket Annäherung (KONZEPT 10.40): kein Knoten mehr; der Türweg-Knoten bekommt annaeherung
+# true (raumfahrt_kern.launch.py ANNAEHERUNG_PARAMETER), der Kollisionsmonitor lädt
+# kollisionsmonitor_annaeherung.yaml (Annaeherung und Rückhalt StopKontur), der Regler
+# nav2_annaeherung.yaml als letzte Datei (Regler „Gerade“). Den Planer-Kreis (robot_radius
+# der globalen Kostenkarte, Knoten /global_costmap/global_costmap) prüft der Lauf nicht; ein
+# Vertragstest hält Datei und Start fest.
+SCHALTER_NACHWEIS[('annaeherung', 'true')] = {
+    'parameter': {EINPARKEN_KNOTEN: {'annaeherung': True},
+                  'collision_monitor': {'polygons': ['Annaeherung', 'StopKontur']},
+                  'controller_server': {'controller_plugins': ['FollowPath', 'Durchfahrt',
+                                                               'Gerade']}}}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
 # nie eine Sicherheitsabweichung. Wer einträgt, ergänzt raumfahrt_sim.jazzy_zusatz im
 # selben Commit (Werte aus der Produktdatei); sonst fehlt der Schlüssel (Rückgabe 3).
-ZUSATZ_SCHLUESSEL_SCHALTER = {}
+ZUSATZ_SCHLUESSEL_SCHALTER = {
+    # Paket Annäherung: die zwei Bereiche aus kollisionsmonitor_annaeherung.yaml im Format von
+    # Jazzy (min_points = max_points + 1; Punkte als Text nur für StopKontur, die Annäherung
+    # nimmt die Kontur der lokalen Kostenkarte)
+    ('annaeherung', 'true'): {('collision_monitor', 'Annaeherung.min_points'): 'format',
+                              ('collision_monitor', 'StopKontur.points'): 'format',
+                              ('collision_monitor', 'StopKontur.min_points'): 'format'},
+}
 # Module, die die Knoten eines Schalters laden; in JEDEM Lauf mit src/ verglichen
 # (unabhängig vom Szenario, damit stand.module über ein Manifest gleich bleibt):
 # Name -> ('paket.modul', ...)
@@ -502,6 +524,8 @@ KETTE_SCHALTER[('freikommen', 'true')] = {
 # Einparken (KONZEPT 10.32): kein Fahrbefehl, kein Eingang des Fahrtors, kein Statusthema der
 # Pakete (sein Stand tuerweg/stand_json ist kein Thema der Befehlskette)
 KETTE_SCHALTER[('einparken', 'true')] = {}
+# Paket Annäherung: kein Fahrbefehl, kein Eingang des Fahrtors, kein Statusthema
+KETTE_SCHALTER[('annaeherung', 'true')] = {}
 KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge', 'empfaenger_mit'})
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
 # raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest). Seit Simulation Commit 34

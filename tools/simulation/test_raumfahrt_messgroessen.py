@@ -33,11 +33,11 @@ def test_schalter_nach_entscheidung_ohne_weiche():
     """Entscheidungen 2.2 und 4.11: wiederfinden mit fünf Stufen, zwei Zusätze, freikommen."""
     assert list(mg.PRODUKT_SCHALTER) == ['wiederfinden', 'wiederfinden_bewegung_scharf',
                                          'wiederfinden_heck_bestaetigt', 'freikommen',
-                                         'einparken']
+                                         'einparken', 'annaeherung']
     assert mg.PRODUKT_SCHALTER['wiederfinden'] == (
         ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'), 'aus')
     for name in ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt', 'freikommen',
-                 'einparken'):
+                 'einparken', 'annaeherung'):
         assert mg.PRODUKT_SCHALTER[name] == (('false', 'true'), 'false')
     assert 'freikommen_weiche' not in mg.PRODUKT_SCHALTER
     assert mg.schalter_tabellen_pruefen() == []
@@ -58,12 +58,16 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
                    # seit Simulation F14 (Paket Freikommen)
                    ('freikommen', 'true'),
                    # seit dem Einparken (KONZEPT 10.32)
-                   ('einparken', 'true')}
+                   ('einparken', 'true'),
+                   # seit dem Paket Annäherung (KONZEPT 10.40)
+                   ('annaeherung', 'true')}
     assert set(mg.SCHALTER_NACHWEIS) == eingetragen
     assert set(mg.KETTE_SCHALTER) == eingetragen
+    # das Paket Annäherung lädt keine neuen Module (Knoten und Regel des Einparkens)
     assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden', 'freikommen', 'einparken'}
-    for tabelle in (mg.ZUSATZ_SCHLUESSEL_SCHALTER, mg.PRUEFFUNKTION_SCHALTER):
-        assert tabelle == {}
+    assert mg.PRUEFFUNKTION_SCHALTER == {}
+    # Formatschlüssel nur für das Paket Annäherung (test_annaeherung_eintraege)
+    assert set(mg.ZUSATZ_SCHLUESSEL_SCHALTER) == {('annaeherung', 'true')}
     # Seit Simulation Commit 34 dreht mit heck_bestaetigt der Umsehen-Knoten bei ready false
     # seit Simulation F14 fährt mit freikommen Amadeus in der Mission kurz rückwärts
     assert mg.BEWEGUNG_SCHALTER == {('wiederfinden_heck_bestaetigt', 'true'): ('suche_dreht',),
@@ -3721,3 +3725,44 @@ def test_einparken_eintraege_wie_kern_und_knoten():
     assert mg.EINPARKEN_KNOTEN in mg.nachweis_soll(mg.schalter_voll())['knoten_fehlen']
     assert mg.nachweis_soll(mg.schalter_voll({'einparken': 'true'}))['knoten'] == [
         mg.EINPARKEN_KNOTEN]
+
+
+def test_annaeherung_eintraege_wie_kern_und_dateien():
+    """Paket Annäherung (KONZEPT 10.40): nur mit einparken; Nachweis an Türweg-Knoten,
+    Kollisionsmonitor und Regler wie Kern und Dateien; Formatschlüssel genau die Bereiche der
+    Datei des Kollisionsmonitors (approach ohne Punkte)."""
+    import ast
+    from pathlib import Path
+    import yaml
+    repo = Path(__file__).resolve().parents[2]
+    kern = (repo / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py').read_text(
+        encoding='utf-8')
+    parameter = None
+    for teil in ast.parse(kern).body:
+        if isinstance(teil, ast.Assign) and any(getattr(z, 'id', '') == 'ANNAEHERUNG_PARAMETER'
+                                                for z in teil.targets):
+            parameter = ast.literal_eval(teil.value)
+    assert mg.SCHALTER_VORAUSSETZUNG[('annaeherung', 'true')] == {'einparken': ('true',)}
+    nachweis = mg.SCHALTER_NACHWEIS[('annaeherung', 'true')]
+    assert set(nachweis) == {'parameter'}
+    assert nachweis['parameter'][mg.EINPARKEN_KNOTEN] == parameter
+    config = repo / 'src' / 'robot_bringup' / 'config'
+    monitor = yaml.safe_load((config / 'kollisionsmonitor_annaeherung.yaml').read_text(
+        encoding='utf-8'))['collision_monitor']['ros__parameters']
+    assert nachweis['parameter']['collision_monitor'] == {'polygons': monitor['polygons']}
+    regler = yaml.safe_load((config / 'nav2_annaeherung.yaml').read_text(encoding='utf-8'))[
+        'controller_server']['ros__parameters']
+    assert nachweis['parameter']['controller_server'] == {
+        'controller_plugins': regler['controller_plugins']}
+    erwartet = {}
+    for name in monitor['polygons']:
+        erwartet[('collision_monitor', f'{name}.min_points')] = 'format'
+        if monitor[name]['action_type'] != 'approach':
+            erwartet[('collision_monitor', f'{name}.points')] = 'format'
+    assert mg.ZUSATZ_SCHLUESSEL_SCHALTER[('annaeherung', 'true')] == erwartet
+    assert mg.KETTE_SCHALTER[('annaeherung', 'true')] == {}
+    # ohne Einparken ungültig, mit Einparken gültig
+    import pytest
+    with pytest.raises(ValueError, match='annaeherung=true nur mit einparken'):
+        mg.schalter_pruefen({'annaeherung': 'true'})
+    mg.schalter_pruefen({'annaeherung': 'true', 'einparken': 'true'})

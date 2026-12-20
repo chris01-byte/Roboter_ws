@@ -685,6 +685,64 @@ def _freikommen_wert(context):
     return wert == 'true'
 
 
+# Paket Annäherung (KONZEPT 10.40, 2.45): Grenzen aus der echten Kontur statt aus
+# Zuschlägen. Mit annaeherung:=true (nur zusammen mit einparken:=true):
+#  - Kollisionsmonitor mit „Annäherung“ (Aktion approach an der gepolsterten
+#    Kontur) statt des Haltebereichs StopVorne (KOLLISIONSMONITOR_ANNAEHERUNG):
+#    Drehen und Zurückweichen bleiben an einem Hindernis möglich;
+#  - Planer mit Kreis 0,25 statt 0,28 m und Regler „Gerade“ für die Etappe gerade
+#    durch die enge Tür (NAV2_ANNAEHERUNG, dritte bzw. vierte Datei);
+#  - tuerweg_planer mit annaeherung true: Drehkreis und Punkt hinter der Tür aus
+#    der gepolsterten Kontur (einparken.DREHFORM_KONTUR), die gerade Strecke als
+#    eigene Etappe mit dem Regler „Gerade“.
+# Mit false (Vorgabe) startet alles wie vor dem Paket.
+ANNAEHERUNG = 'annaeherung'
+ANNAEHERUNG_VORGABE = 'false'
+KOLLISIONSMONITOR_ANNAEHERUNG = os.path.join(CONFIG, 'kollisionsmonitor_annaeherung.yaml')
+NAV2_ANNAEHERUNG = os.path.join(CONFIG, 'nav2_annaeherung.yaml')
+ANNAEHERUNG_PARAMETER = {'annaeherung': True}
+ANNAEHERUNG_MELDUNG = (
+    'Annäherung (annaeherung:=true): Der Kollisionsmonitor bremst vor Hindernissen an der '
+    'gepolsterten Kontur, statt 12 cm davor jede Bewegung anzuhalten; Drehen und '
+    'Zurückweichen bleiben möglich. Planer und Einparken rechnen mit der echten Kontur.')
+ANNAEHERUNG_GRUND_EINPARKEN = (
+    'annaeherung:=true nur zusammen mit einparken:=true (Drehkreis, Punkt hinter der Tür '
+    'und Regler „Gerade“ gehören zum Einparken); nichts gestartet.')
+# Stand der Knoten mit annaeherung:=true: (Paket, Modul, Namen)
+STAND_ANNAEHERUNG = (
+    ('robot_navigation', 'robot_navigation.einparken',
+     ('DREHFORM_KONTUR', 'dahinter_kontur')),                    # Regel
+    ('robot_navigation', 'robot_navigation.tuerweg_planer',
+     ('REGLER_GERADE', 'gerade_ende')),                           # Knoten
+)
+
+
+def _annaeherung_wert(context):
+    """annaeherung -> True/False; Abbruch bei ungueltiger Angabe (mit Vorgabe gelesen)."""
+    wert = LaunchConfiguration(ANNAEHERUNG, default=ANNAEHERUNG_VORGABE).perform(context)
+    if wert not in ('true', 'false'):
+        raise RuntimeError(f'{ANNAEHERUNG}:= muss true oder false sein, nicht „{wert}“; '
+                           'nichts gestartet.')
+    return wert == 'true'
+
+
+def _annaeherung_pruefen(einparken):
+    """Mit annaeherung:=true: nur mit Einparken, Dateien und Stand der Knoten (Kopf)."""
+    if not einparken:
+        raise RuntimeError(ANNAEHERUNG_GRUND_EINPARKEN)
+    for datei in (KOLLISIONSMONITOR_ANNAEHERUNG, NAV2_ANNAEHERUNG):
+        if not os.path.isfile(datei):
+            raise RuntimeError(f'Datei fehlt: {datei}; nichts gestartet.')
+    for paket, modul, namen in STAND_ANNAEHERUNG:
+        datei, text = _quelltext(paket, modul)
+        fehlt = [name for name in namen if name not in text]
+        if fehlt:
+            raise RuntimeError(
+                f'{paket} ist zu alt für annaeherung:=true: zuerst neu bauen; nichts '
+                f'gestartet. {datei} kennt {", ".join(fehlt)} nicht (Paket Annäherung; '
+                f'bauen: colcon build --packages-select {paket}).')
+
+
 def _einparken_wert(context):
     """einparken -> True/False; Abbruch bei ungueltiger Angabe (mit Vorgabe gelesen)."""
     wert = LaunchConfiguration(EINPARKEN, default=EINPARKEN_VORGABE).perform(context)
@@ -796,6 +854,7 @@ def _pruefen(context):
     # Paket Freikommen: Wert hier, Stufe, Probe und Stand nach den Dateien
     freikommen = _freikommen_wert(context)
     einparken = _einparken_wert(context)
+    annaeherung = _annaeherung_wert(context)
     # Mit Vorgabe: raumfahrt.launch.py ruft diese Pruefung auf, ohne
     # zusatz_parameter zu deklarieren (dort lehnt es jeden Wert ab).
     zusatz = LaunchConfiguration('zusatz_parameter', default='').perform(context)
@@ -821,6 +880,8 @@ def _pruefen(context):
                             LaunchConfiguration('antrieb').perform(context) == 'true')
     if einparken:
         _einparken_pruefen(freikommen)
+    if annaeherung:
+        _annaeherung_pruefen(einparken)
     return []
 
 
@@ -853,6 +914,10 @@ def _knoten(context):
     einparken = _einparken_wert(context)
     if einparken:
         baum = _einparken_baum(freikommen)
+    # Paket Annäherung (Kopf); _pruefen hat Wert, Einparken, Dateien und Stand geprueft.
+    annaeherung = _annaeherung_wert(context)
+    if annaeherung and not einparken:
+        raise RuntimeError(ANNAEHERUNG_GRUND_EINPARKEN)
 
     def schalter(knoten):
         """Schalter der Stufe und der Zusaetze mit true fuer diesen Knoten (true);
@@ -949,10 +1014,15 @@ def _knoten(context):
         einparken_knoten.append(
             Node(package='robot_navigation', executable=EINPARKEN_KNOTEN,
                  name=EINPARKEN_KNOTEN, output='screen',
-                 parameters=parameter(EINPARKEN_PARAMETER)))
+                 parameters=parameter(EINPARKEN_PARAMETER,
+                                      *([ANNAEHERUNG_PARAMETER] if annaeherung else []))))
         planer_umbenennung = {'remappings': list(EINPARKEN_UMBENENNUNG)}
 
     nav2 = (nav2_real, NAV2_RAUMFAHRT)
+    # Mit annaeherung:=true als letzte Datei das Overlay (Planer-Kreis, Regler
+    # „Gerade“) und der Kollisionsmonitor mit Annäherung; ohne Schalter wie vorher.
+    annaeherung_nav2 = [NAV2_ANNAEHERUNG] if annaeherung else []
+    kollisionsmonitor = KOLLISIONSMONITOR_ANNAEHERUNG if annaeherung else KOLLISIONSMONITOR
     eintraege = []
     if zusatz:
         eintraege.append(LogInfo(msg=f'{ZUSATZ_MELDUNG}: {zusatz}'))
@@ -966,6 +1036,8 @@ def _knoten(context):
         eintraege.append(LogInfo(msg=FREIKOMMEN_MELDUNG))
     if einparken:
         eintraege.append(LogInfo(msg=EINPARKEN_MELDUNG))
+    if annaeherung:
+        eintraege.append(LogInfo(msg=ANNAEHERUNG_MELDUNG))
     eintraege += [
         # Einziger Besitzer von map -> odom. Kein slam_toolbox, kein
         # statisches map -> odom.
@@ -990,13 +1062,15 @@ def _knoten(context):
         ]),
         TimerAction(period=NAV2_S, actions=[
             Node(package='nav2_planner', executable='planner_server',
-                 name='planner_server', output='screen', parameters=parameter(*nav2),
+                 name='planner_server', output='screen',
+                 parameters=parameter(*nav2, *annaeherung_nav2),
                  **planer_umbenennung),
             # Die lokale Kostenkarte laeuft in diesem Prozess (lidar_layer).
             # Mit einparken:=true als dritte Datei nav2_einparken.yaml.
             Node(package='nav2_controller', executable='controller_server',
                  name='controller_server', output='screen',
-                 parameters=parameter(*nav2, *([NAV2_EINPARKEN] if einparken else [])),
+                 parameters=parameter(*nav2, *([NAV2_EINPARKEN] if einparken else []),
+                                      *annaeherung_nav2),
                  remappings=[('cmd_vel', 'cmd_vel_nav_raw')]),
             # Humble laedt beim Aktivieren des bt_navigator auch dessen
             # zweiten Standardbaum und erwartet dafuer die Recovery-Aktionen.
@@ -1023,7 +1097,7 @@ def _knoten(context):
             # Letzte Instanz vor /cmd_vel; einzige Quelle der Laser.
             Node(package='nav2_collision_monitor', executable='collision_monitor',
                  name='collision_monitor', output='screen',
-                 parameters=parameter(KOLLISIONSMONITOR)),
+                 parameters=parameter(kollisionsmonitor)),
             Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                  name='lifecycle_manager_collision', output='screen',
                  parameters=parameter({'autostart': True,
@@ -1100,6 +1174,13 @@ def generate_launch_description():
                         'umsehen; mit Antrieb erst nach der Antriebsprobe rückwärts. Nach '
                         'hinten sieht er nichts: hinter ihm nichts abstellen, solange er an '
                         'einer Engstelle steht.'),
+        DeclareLaunchArgument(
+            ANNAEHERUNG, default_value=ANNAEHERUNG_VORGABE,
+            description='Paket Annäherung (true/false, Vorgabe false), nur mit einparken:=true: '
+                        'Der Kollisionsmonitor bremst an der gepolsterten Kontur statt 12 cm '
+                        'davor jede Bewegung anzuhalten (Drehen und Zurückweichen bleiben '
+                        'möglich); Planer-Kreis 0,25 m; Einparken mit Drehkreis und Platz '
+                        'hinter der Tür aus der Kontur und Regler „Gerade“ (KONZEPT 10.40).'),
         DeclareLaunchArgument(
             EINPARKEN, default_value=EINPARKEN_VORGABE,
             description='Einparken (true/false, Vorgabe false): vor engen Türen der '
