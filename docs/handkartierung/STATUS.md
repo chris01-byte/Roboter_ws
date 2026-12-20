@@ -11,6 +11,10 @@ festgehalten (KONZEPT 10.39); Auftrag K-6u (mit Antrieb) ersetzt K-6t.**
   zurück), zum Schluss eine Probe im Stand. K-6t ist unausgeführt
   archiviert.
 - **Nicht freigegeben:** Fahren auf den angelernten Wegen.
+- **Erster Versuch von K-6u (11:38):** in Schritt 1 beendet, wie verlangt;
+  Ursache war eine falsche Erwartung im Auftrag (Zählung von
+  `ControllerSelector`: Kommentar und Knoten = 2). Berichtigt; nichts gebaut,
+  nichts gestartet.
 
 **20.12.2026 (später): Anlern-Start gebaut und in der Simulation geprüft
 (KONZEPT 2.44). K-6t (ohne Antrieb) bleibt der nächste Auftrag.**

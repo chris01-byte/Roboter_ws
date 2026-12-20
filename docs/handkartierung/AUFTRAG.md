@@ -37,6 +37,12 @@ Christopher mit dem Controller ist die Sicherung.** Stick loslassen hält an.
 **Nicht-Ziele:** keine Raumfahrt mit Antrieb, keine Fahrt auf einem
 angelernten Weg, keine Änderung an Code, Parametern oder Karte.
 
+**Erster Versuch (20.12.2026, 11:38):** in Schritt 1 richtig beendet, weil
+die Zählung von `ControllerSelector` 2 statt 1 ergab. Der Fehler lag im
+Auftrag: Das Wort steht im Baum einmal im Kommentar und einmal als Knoten.
+Die Zeile zählt jetzt nur den Knoten (`<ControllerSelector `). Sonst ist der
+Auftrag unverändert; nichts wurde gebaut oder gestartet.
+
 **Rückfall:** Das Release `k6q-20261218_2332` mit `k6q.env` bleibt
 unverändert liegen; dieser Auftrag legt daneben `k6u-<STAMP>` und `k6u.env`
 an. Gespeicherte Durchfahrten liegen in `~/.local/share/amadeus/durchfahrten/`
@@ -134,7 +140,7 @@ head -n 1 docs/handkartierung/AUFTRAG.md
 echo "Pakete seit dem Build von K-6q: $(git diff --name-only 3e3faff HEAD -- src/ | cut -d/ -f2 | sort -u | tr '\n' ' ')"
 grep -cF "'durchfahrt_aufnahme = '" src/robot_navigation/setup.py
 grep -cF 'controller_plugins: ["FollowPath", "Durchfahrt"]' src/robot_bringup/config/nav2_einparken.yaml
-grep -c "ControllerSelector" src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt_einparken.xml
+grep -c "<ControllerSelector " src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt_einparken.xml
 grep -cF "STUFE = 'pruefen'" src/robot_bringup/launch/anlernen.launch.py
 ls src/robot_navigation/robot_navigation/durchfahrt.py src/robot_navigation/robot_navigation/laserbild.py \
   src/robot_navigation/robot_navigation/durchfahrt_aufnahme.py tools/kartierung/laserbild_messen.py \
