@@ -1,5 +1,17 @@
 # Handkartierung in der App – aktueller Status
 
+**20.12.2026 (abends): Freigabe für das Anlernen mit dem Controller
+festgehalten (KONZEPT 10.39); Auftrag K-6u (mit Antrieb) ersetzt K-6t.**
+- **Freigegeben:** Handfahrt beim Anlernen in Labor, Flur, Küche und Bad,
+  zuerst an der Labortür; nur Christopher fährt, Funk-Not-Halt in
+  Reichweite, höchstens 0,12 m/s, niemand sonst auf dem Weg.
+- **K-6u:** Build, Tests unter Humble, Raumfahrt mit Einparken ohne
+  Antrieb, Anlern-Start ohne Antrieb (Messung im Stand, Aufnahme im Stand),
+  dann Anlernen mit Antrieb an Labor-, Küchen- und Badtür (je hin und
+  zurück), zum Schluss eine Probe im Stand. K-6t ist unausgeführt
+  archiviert.
+- **Nicht freigegeben:** Fahren auf den angelernten Wegen.
+
 **20.12.2026 (später): Anlern-Start gebaut und in der Simulation geprüft
 (KONZEPT 2.44). K-6t (ohne Antrieb) bleibt der nächste Auftrag.**
 - **Gebaut:** `tools/kartierung/start_anlernen.sh` (Fernbedienung direkt an
@@ -2065,9 +2077,8 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag **K-6t** (festgehalten am 20.12.2026, `AUFTRAG.md`) am Jetson
-ausführen, **ohne Antrieb**: neuer Build, Tests unter Humble, Raumfahrt-Start
-mit Einparken, Messung der Führung am Laserbild im Stand an drei Stellen,
-Aufnahme im Stand (KONZEPT 10.38). Danach der Auftrag zum Anlernen (K-6u):
-zuerst der Anlern-Start ohne Antrieb, dann mit Christophers Freigabe die
-Handfahrt an einer breiteren Engstelle (KONZEPT 2.44).
+Auftrag **K-6u** (festgehalten am 20.12.2026, `AUFTRAG.md`) am Jetson
+ausführen: erst ohne Antrieb prüfen, dann mit Christophers Controller die
+Durchfahrten an Labor-, Küchen- und Badtür anlernen (Freigabe KONZEPT
+10.39). Danach in der Cloud den Bericht auswerten und das Fahren auf den
+angelernten Wegen vorbereiten (eigene Freigabe).

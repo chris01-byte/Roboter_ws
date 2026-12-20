@@ -3219,6 +3219,39 @@ Roboter“.
 **Nicht entschieden:** die Freigabe für die Handfahrt beim Anlernen; ob das
 Anlernen später in der App oder zuerst über die Kommandozeile bedient wird.
 
+### 10.39 Freigabe: Durchfahrten am Roboter anlernen (20.12.2026)
+
+**Vorschlag des Agenten** (wörtlich, nach dem Bau des Anlern-Starts, 2.44):
+„Für das Anlernen mit Antrieb brauche ich deine Freigabe mit Bereich und
+Bedingungen. Mein Vorschlag: zuerst an der breiteren Labortür, erst danach
+Küche und Bad; nur du fährst, mit dem Controller in der Hand und dem
+Funk-Not-Halt in Reichweite; höchstens 0,12 m/s, niemand sonst auf dem
+Weg; ich lese die ganze Zeit mit.“
+
+**Antwort des Projektinhabers** (wörtlich, 20.12.2026): „bedingungen
+passen, schreibe die Prompts jetzt“.
+
+**Festgehalten als Freigabe für die Handfahrt beim Anlernen** (AGENTS.md
+§7: Handfahrt ohne Nahbereichssensoren mit direktem Fahrbefehl braucht eine
+eigene, festgehaltene Freigabe mit Bereich und Bedingungen):
+
+- Bereich: Laborwohnung, nur Labor, Flur, Küche und Bad; zuerst die
+  Labortür, Küche und Bad erst danach.
+- Nur Christopher fährt, mit dem Controller; Funk-Not-Halt in Reichweite.
+- Höchstens 0,12 m/s (der Anlern-Start lässt nicht mehr zu).
+- Niemand sonst auf dem Weg.
+- Der Agent liest durchgehend mit und sendet nie Fahrbefehle.
+
+Sie gilt für den Auftrag K-6u (Überschrift mit „freigegeben am 20.12.2026“;
+der Start prüft sie, höchstens 14 Tage). **Nicht freigegeben:** Amadeus
+fährt selbst auf den angelernten Wegen (Raumfahrt mit Antrieb); das
+braucht einen eigenen Auftrag und eine eigene Freigabe.
+
+**Umsetzung (Agent):** K-6t (ohne Antrieb, nicht ausgeführt) geht ganz in
+K-6u auf: erst Build, Tests und die Prüfung im Stand, dann das Anlernen mit
+Antrieb, zum Schluss eine Probe im Stand, ob die Raumfahrt die angelernten
+Durchfahrten findet.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.
