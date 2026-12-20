@@ -118,6 +118,34 @@ DREHFORM_KONTUR = Drehform('kontur', KONTUR_VORN_M, DREH_HINTEN_M, tuerweg.KONTU
 # die gepolsterte Kontur dort entlang der Achse frei steht und der Planer dort einen
 # Weg beginnen kann: Kosten unter „im Umkreis“ (Kostenkarte 99 = inscribed).
 DAHINTER_KOSTEN_MAX_KONTUR = 98
+# Und er liegt bevorzugt dort, wo Amadeus wieder Platz hat (KONZEPT 10.41): Danach
+# übernimmt der Regler FollowPath, prüft die gepolsterte Kontur selbst gegen die Felder der
+# Kostenkarte und biegt ab; im engen Gang (etwa neben einem Wandstück hinter der Tür)
+# bräche er ab. Platz heißt: Amadeus kann sich dort frei drehen (platz_bei mindestens der
+# Kreis von DREHFORM_KONTUR), am Punkt und dort, wo der Regler um die Zieltoleranz früher
+# anhält. Gesucht ab tuerweg.VORLAUF_M hinter dem Rand bis DAHINTER_WEIT_M, solange die
+# gerade Strecke ab der Engstelle frei ist; sonst wie ohne diese Bedingung.
+DAHINTER_WEIT_M = 1.20
+ZIEL_TOLERANZ_M = 0.15          # xy_goal_tolerance im Realprofil (ein Test hält sie gleich)
+
+# Paket Annäherung, Mittellinie des Durchgangs (KONZEPT 10.41): Eine enge Tür mit einer
+# Laibung oder einem Wandstück daneben ist ein kurzer Gang. Die Mitte seiner engsten Stelle
+# ist dann nicht die beste gerade Linie hindurch (Simulation auf der Karte der
+# Laborwohnung: an drei von vier Durchfahrten zweier enger Türen streifte die Kontur auf
+# der Achse ein Wandstück, mit 1 bis 5 cm Versatz nicht). Gesucht wird die Linie quer zur
+# Achse in Schritten von VERSATZ_SCHRITT_M, höchstens so weit, wie die Engstelle breiter ist
+# als die gepolsterte Kontur.
+VERSATZ_SCHRITT_M = 0.01
+# Aus dem Laser (Knoten tuerweg_planer, gerade Strecke): je Seite der Linie mindestens so
+# viele Punkte im Gang, sonst misst der Laser den Gang nicht (dann gilt die Linie der Karte);
+# höchstens so weit neben der Linie der Karte (Ortung und Wände der Karte weichen um einige
+# Zentimeter ab, gemessen 2 bis 6 cm), sonst gilt ebenfalls die Karte.
+LASER_PUNKTE_JE_SEITE_MIN = 3
+LASER_VERSATZ_MAX_M = 0.10
+# Erst auf die Linie, dann gerade hindurch: Steht Amadeus mehr als ANSETZ_AB_M neben der
+# Linie, führt der Weg über ANSETZ_M auf sie (wie der Vorausblick des Reglers „Gerade“).
+ANSETZ_M = 0.20
+ANSETZ_AB_M = 0.015
 
 # Tiefe des Parkpunkts vor der Mitte der Engstelle (entlang der Achse):
 # mindestens so weit, dass die Kontur (0,39 m Drehkreis) aus dem Rahmen ist;
@@ -221,23 +249,183 @@ def rechteck_frei(karte: Gitter, neu: Gitter, punkt: Punkt, blicke, form: Drehfo
 
 
 def dahinter_kontur(kosten: Gitter, karte: Gitter, neu: Gitter, mitte: Punkt, achse: Punkt,
-                    ausdehnung: float) -> Optional[Punkt]:
+                    ausdehnung: float, toleranz: float = ZIEL_TOLERANZ_M) -> Optional[Punkt]:
     """Paket Annäherung: Punkt auf der Achse hinter der Engstelle (achse zeigt in
     Fahrrichtung), an dem die gepolsterte Kontur mit Blick entlang der Achse frei
     steht (rechteck_frei mit DREHFORM_KONTUR, ohne Drehung) und der Planer einen Weg
     beginnen kann (Kosten höchstens DAHINTER_KOSTEN_MAX_KONTUR, gespeicherte Karte
-    frei); bevorzugt tuerweg.VORLAUF_M hinter dem Rand, sonst näher bis
-    tuerweg.VORLAUF_MIN_M. Sonst None."""
+    frei). Bevorzugt der erste ab tuerweg.VORLAUF_M hinter dem Rand nach außen (bis
+    DAHINTER_WEIT_M), an dem Amadeus wieder Platz hat (DAHINTER_WEIT_M, Kopf); sonst
+    tuerweg.VORLAUF_M hinter dem Rand und näher bis tuerweg.VORLAUF_MIN_M. Sonst None."""
     gier = gier_der_achse(achse)
+
+    def bei(a):
+        return mitte[0] + a * achse[0], mitte[1] + a * achse[1]
+
+    def steht(a):
+        x, y = bei(a)
+        return (0 <= kosten.wert(x, y) <= DAHINTER_KOSTEN_MAX_KONTUR
+                and not bool(karte.belegt_bei(x, y))
+                and rechteck_frei(karte, neu, (x, y), gier, DREHFORM_KONTUR, rauschen=0.0))
+
+    def platz(a):
+        return all(platz_bei(karte, neu, bei(b)) >= DREHFORM_KONTUR.radius
+                   for b in (a - toleranz, a))
+
+    rand = bei(ausdehnung)
+    a = ausdehnung + tuerweg.VORLAUF_M
+    while a <= ausdehnung + DAHINTER_WEIT_M + 1e-9:
+        # nur so weit, wie die gerade Strecke ab der Engstelle frei ist (sonst liegt
+        # dahinter eine Wand oder ein Hindernis)
+        if not (tuerweg.kontur_frei(karte, rand, bei(a))
+                and tuerweg.kontur_frei(neu, rand, bei(a))):
+            break
+        if steht(a) and platz(a):
+            return bei(a)
+        a += tuerweg.VORLAUF_SCHRITT_M
     a = ausdehnung + tuerweg.VORLAUF_M
     while a >= ausdehnung + tuerweg.VORLAUF_MIN_M - 1e-9:
-        x, y = mitte[0] + a * achse[0], mitte[1] + a * achse[1]
-        if (0 <= kosten.wert(x, y) <= DAHINTER_KOSTEN_MAX_KONTUR
-                and not bool(karte.belegt_bei(x, y))
-                and rechteck_frei(karte, neu, (x, y), gier, DREHFORM_KONTUR,
-                                  rauschen=0.0)):
-            return x, y
+        if steht(a):
+            return bei(a)
         a -= tuerweg.VORLAUF_SCHRITT_M
+    return None
+
+
+def versetzt(mitte: Punkt, achse: Punkt, versatz: float) -> Punkt:
+    """Punkt um versatz quer zur Achse neben der Mitte (links der Fahrrichtung positiv)."""
+    return mitte[0] - versatz * achse[1], mitte[1] + versatz * achse[0]
+
+
+def durchgang_bereich(vor: float, hinter: float) -> Tuple[float, float]:
+    """(davor, dahinter) entlang der Achse ab der Mitte der Engstelle: was die gepolsterte
+    Kontur beim geraden Durchfahren überstreicht, vom nächsten möglichen Parkpunkt
+    (TIEFE_MIN_M vor der Mitte, Heck DREH_HINTEN_M dahinter) bis zum nächsten möglichen
+    Punkt hinter der Engstelle (tuerweg.VORLAUF_MIN_M hinter ihrem Rand, Kontur vorn
+    KONTUR_VORN_M davor)."""
+    return (max(TIEFE_MIN_M, vor) + DREH_HINTEN_M,
+            hinter + tuerweg.VORLAUF_MIN_M + KONTUR_VORN_M)
+
+
+def durchgang_versaetze(karte: Gitter, mitte: Punkt, achse: Punkt, vor: float,
+                        hinter: float, breite: float) -> List[float]:
+    """Paket Annäherung: seitliche Versätze der Achse, der beste zuerst.
+
+    Frei ist ein Versatz, wenn der Streifen der Kontur (tuerweg.kontur_frei) auf der
+    versetzten Linie über den ganzen Durchgang (durchgang_bereich) frei ist. Der beste ist
+    die Mitte des breitesten freien Bereichs (gleich weit von beiden Seiten); danach die
+    übrigen freien nach dem Abstand zu ihr, zuletzt die nicht freien (die Etappe prüft
+    jeden noch einmal). Gesucht höchstens so weit, wie die Engstelle breiter ist als die
+    Kontur; ohne Spielraum nur 0."""
+    k_max = int(math.floor(max(0.0, breite / 2 - tuerweg.KONTUR_HALB_M) / VERSATZ_SCHRITT_M
+                           + 1e-9))
+    kandidaten = [k * VERSATZ_SCHRITT_M for k in range(-k_max, k_max + 1)]
+    davor, dahinter = durchgang_bereich(vor, hinter)
+    frei = []
+    for d in kandidaten:
+        m = versetzt(mitte, achse, d)
+        a = (m[0] - davor * achse[0], m[1] - davor * achse[1])
+        b = (m[0] + dahinter * achse[0], m[1] + dahinter * achse[1])
+        frei.append(tuerweg.kontur_frei(karte, a, b))
+    # breitester zusammenhängender freier Bereich
+    beste, i = None, 0
+    while i < len(kandidaten):
+        if not frei[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(kandidaten) and frei[j + 1]:
+            j += 1
+        if beste is None or j - i > beste[1] - beste[0]:
+            beste = (i, j)
+        i = j + 1
+    mitte_frei = 0.0 if beste is None else (kandidaten[beste[0]] + kandidaten[beste[1]]) / 2
+    return [d for _f, _a, _b, d in sorted(
+        (not f, round(abs(d - mitte_frei), 9), round(abs(d), 9), d)
+        for d, f in zip(kandidaten, frei))]
+
+
+def versatz_aus_punkten(punkte, mitte: Punkt, achse: Punkt, vor: float, hinter: float,
+                        bezug: float = 0.0,
+                        halb: float = tuerweg.KONTUR_HALB_M) -> Optional[Tuple[float, float]]:
+    """Paket Annäherung: freier Bereich (unten, oben) der seitlichen Versätze der Achse nach
+    Laserpunkten (im Rahmen der Karte).
+
+    Ein Punkt im Durchgang (durchgang_bereich) an der Querlage q sperrt die Versätze
+    zwischen q - halb und q + halb. Gesucht höchstens LASER_VERSATZ_MAX_M neben ``bezug``
+    (der Linie der Karte); genommen wird die Lücke, in der ``bezug`` liegt, sonst die
+    nächste. None, wenn auf einer Seite der Linie weniger als LASER_PUNKTE_JE_SEITE_MIN
+    Punkte im Durchgang liegen, wenn keine Lücke bleibt oder wenn die Lücke nur an der
+    Grenze der Suche endet (dann misst der Laser keinen engen Gang)."""
+    p = np.asarray(punkte, dtype=float).reshape(-1, 2)
+    if p.size == 0:
+        return None
+    davor, dahinter = durchgang_bereich(vor, hinter)
+    dx, dy = p[:, 0] - mitte[0], p[:, 1] - mitte[1]
+    laengs = dx * achse[0] + dy * achse[1]
+    quer = -dx * achse[1] + dy * achse[0]
+    unten, oben = bezug - LASER_VERSATZ_MAX_M, bezug + LASER_VERSATZ_MAX_M
+    nah = np.abs(quer - bezug) < LASER_VERSATZ_MAX_M + halb
+    im = (laengs >= -davor) & (laengs <= dahinter) & nah
+    q = quer[im]
+    if int((q > bezug).sum()) < LASER_PUNKTE_JE_SEITE_MIN or \
+            int((q < bezug).sum()) < LASER_PUNKTE_JE_SEITE_MIN:
+        return None
+    luecken, a = [], unten
+    for s0, s1 in sorted(zip(q - halb, q + halb)):
+        if s1 <= a:
+            continue
+        if s0 > a:
+            luecken.append((a, min(s0, oben)))
+        a = max(a, s1)
+        if a >= oben:
+            break
+    if a < oben:
+        luecken.append((a, oben))
+    luecken = [(x, y) for x, y in luecken if y > x]
+    if not luecken:
+        return None
+    luecke = min(luecken, key=lambda lu: 0.0 if lu[0] <= bezug <= lu[1]
+                 else min(abs(bezug - lu[0]), abs(bezug - lu[1])))
+    if luecke[0] <= unten or luecke[1] >= oben:
+        return None
+    return luecke
+
+
+def linie_ecken(jetzt: Punkt, linie: Punkt, achse: Punkt, ende_laengs: float) -> List[Punkt]:
+    """Paket Annäherung: Ecken des Wegs der geraden Etappe. Steht Amadeus mehr als
+    ANSETZ_AB_M neben der Linie (durch ``linie`` entlang der Achse), führt der Weg zuerst
+    über ANSETZ_M auf sie, dann auf ihr bis ``ende_laengs`` (entlang der Achse ab
+    ``linie``); sonst gleich gerade zum Ende."""
+    dx, dy = jetzt[0] - linie[0], jetzt[1] - linie[1]
+    laengs = dx * achse[0] + dy * achse[1]
+    quer = -dx * achse[1] + dy * achse[0]
+    ende = (linie[0] + ende_laengs * achse[0], linie[1] + ende_laengs * achse[1])
+    if abs(quer) <= ANSETZ_AB_M or laengs + ANSETZ_M >= ende_laengs:
+        return [tuple(jetzt), ende]
+    auf = laengs + ANSETZ_M
+    return [tuple(jetzt), (linie[0] + auf * achse[0], linie[1] + auf * achse[1]), ende]
+
+
+def punkte_der_ecken(ecken: Sequence[Punkt]) -> List[Punkt]:
+    """Punkte (tuerweg.gerade) entlang der Stücke zwischen den Ecken."""
+    punkte: List[Punkt] = []
+    for a, b in zip(ecken, ecken[1:]):
+        stueck = tuerweg.gerade(a, b)
+        punkte += stueck if not punkte else stueck[1:]
+    return punkte
+
+
+def gerade_auf_linie(jetzt: Punkt, linie: Punkt, achse: Punkt, ende_laengs: float) -> List[Punkt]:
+    """Paket Annäherung: Punkte des Wegs der geraden Etappe entlang linie_ecken."""
+    return punkte_der_ecken(linie_ecken(jetzt, linie, achse, ende_laengs))
+
+
+def linie_frei(karte: Gitter, neu: Gitter, ecken: Sequence[Punkt]) -> Optional[str]:
+    """None, wenn der Streifen der Kontur entlang aller Stücke frei ist (gerade_frei)."""
+    for a, b in zip(ecken, ecken[1:]):
+        grund = gerade_frei(karte, neu, a, b)
+        if grund is not None:
+            return grund
     return None
 
 
@@ -530,27 +718,54 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
                 tiefe_max = tiefe + TIEFE_SCHRITT_M
         if grund is None and any(_nah(m, a, 0.25) for a in ausschliessen):
             grund = GRUND_AUSGESCHLOSSEN
+        versatz = 0.0
         if grund is None:
-            park = parkpunkt(karte, neu, m, st['achse'], st['vor'], tiefe_max, weg,
-                             st['weg_m'], eintrag, gier_ankunft, form)
-            if form.name == DREHFORM_KONTUR.name:
-                hinter = dahinter_kontur(kosten, karte, neu, m, st['achse'], st['hinter'])
-            else:
-                hinter = tuerweg.vorlaufpunkt(kosten, karte, m, st['achse'], 1.0, st['hinter'])
-            if park is None:
-                grund = GRUND_KEIN_PARKPUNKT
-            elif hinter is None:
-                grund = GRUND_DAHINTER
-            else:
-                grund = gerade_frei(karte, neu, park, hinter)
+            kontur = form.name == DREHFORM_KONTUR.name
+            # Paket Annäherung: die Mittellinie des Durchgangs (beste zuerst); sonst nur die
+            # Mitte der engsten Stelle. Gelingt keine, gilt der Befund ohne Versatz.
+            versaetze = (durchgang_versaetze(karte, m, st['achse'], st['vor'], st['hinter'],
+                                             st['breite']) if kontur else [0.0])
+            ergebnisse = {}
+            for versatz in versaetze:
+                mm = versetzt(m, st['achse'], versatz)
+                e = {}
+                park = parkpunkt(karte, neu, mm, st['achse'], st['vor'], tiefe_max, weg,
+                                 st['weg_m'], e, gier_ankunft, form)
+                if kontur:
+                    hinter = dahinter_kontur(kosten, karte, neu, mm, st['achse'], st['hinter'])
+                else:
+                    hinter = tuerweg.vorlaufpunkt(kosten, karte, mm, st['achse'], 1.0,
+                                                  st['hinter'])
+                if park is None:
+                    grund = GRUND_KEIN_PARKPUNKT
+                elif hinter is None:
+                    grund = GRUND_DAHINTER
+                else:
+                    grund = gerade_frei(karte, neu, park, hinter)
+                ergebnisse[versatz] = (grund, e)
+                if grund is None:
+                    break
+            if grund is not None:
+                # keiner gelingt: Grund und Platz wie an der Mitte der engsten Stelle (der
+                # Versatz 0 ist immer dabei)
+                grund, e = ergebnisse[0.0]
+                eintrag.update(e)
         if grund is not None:
             eintrag['bleibt'] = grund
             continue
         eintrag['park'] = [round(park[0], 3), round(park[1], 3)]
         eintrag['hinter'] = [round(hinter[0], 3), round(hinter[1], 3)]
         teile.append(('planer', von, park))
-        return teile, befund, {'park': park, 'achse': tuple(st['achse']), 'mitte': m,
-                               'breite': st['breite'], 'hinter': hinter}
+        ergebnis = {'park': park, 'achse': tuple(st['achse']), 'mitte': m,
+                    'breite': st['breite'], 'hinter': hinter}
+        if form.name == DREHFORM_KONTUR.name:
+            # Paket Annäherung: Linie durch den Durchgang (Mitte der Karte plus Versatz) und
+            # sein Bereich entlang der Achse (für die Messung mit dem Laser)
+            eintrag['versatz_m'] = round(versatz, 3)
+            ergebnis.update({'mitte': versetzt(m, st['achse'], versatz), 'mitte_karte': m,
+                             'versatz': versatz, 'vor_m': st['vor'],
+                             'hinter_m': st['hinter']})
+        return teile, befund, ergebnis
     if not teile:
         return None, befund, None
     teile.append(('planer', von, None))

@@ -677,10 +677,17 @@ def test_punkt_dahinter_aus_der_kontur():
     setze(k, 2.8, 3.2, 2.25, 2.85, 80)
     assert tw.vorlaufpunkt(kosten(k), g, mitte, achse, 1.0, 0.05) is None
     assert ep.dahinter_kontur(kosten(k), g, neu, mitte, achse, 0.05) == pytest.approx(erwartet)
-    # im Umkreis (99): auch mit der Kontur nicht
+    # im Umkreis (99) direkt hinter der Tür: nie dort, erst dahinter (die gerade Strecke
+    # bis dorthin prüft der Streifen der Kontur gegen Karte und neue Hindernisse)
     k = d.copy()
     setze(k, 2.8, 3.2, 2.25, 2.85, 99)
-    assert ep.dahinter_kontur(kosten(k), g, neu, mitte, achse, 0.05) is None
+    p = ep.dahinter_kontur(kosten(k), g, neu, mitte, achse, 0.05)
+    assert p is not None and p[0] == pytest.approx(TUER_X) and p[1] >= 2.85 - 1e-9
+    assert kosten(k).wert(*p) <= ep.DAHINTER_KOSTEN_MAX_KONTUR
+    # ... und mit einem Hindernis dort (neu im Laser) gar nicht
+    kh = np.where(k == 99, 100, k)
+    assert ep.dahinter_kontur(kosten(kh), g, tw.neue_hindernisse(kosten(kh), g), mitte, achse,
+                              0.05) is None
     # über die ganze Regel: mit der Kontur parkt er vor dieser Tür, ohne sie nicht
     teuer = np.where(k == 99, 80, k)
     _t, befund, park = plan(d, teuer)
@@ -706,3 +713,175 @@ def test_punkt_dahinter_rueckt_vor_eine_wand_quer():
     g = karte(d)
     neu = tw.neue_hindernisse(kosten(d), g)
     assert ep.dahinter_kontur(kosten(d), g, neu, (TUER_X, 2.15), (0.0, 1.0), 0.05) is None
+
+
+# --- Paket Annäherung: Mittellinie des Durchgangs (KONZEPT 10.41) ----------------------------
+
+FEIN = 0.01
+GANG_WEG = tw.gerade((0.5, 0.6), (3.0, 0.6)) + tw.gerade((3.0, 0.6), (3.0, 3.3))[1:]
+
+
+def gang(stueck=None, unten=1.30, oben=1.67):
+    """Feines Raster (1 cm): Flur y 0,1..2,1, Tür 0,62 m in der Nordwand (Achse x 3,0) mit
+    Laibungen; optional links davor ein Wandstück ``stueck`` m neben der Achse (wie eine
+    Laibung, die vor der Tür näher an die Achse rückt). Amadeus kommt die Achse entlang."""
+    n = (int(round(6.0 / FEIN)), int(round(4.0 / FEIN)))
+    d = np.zeros((n[1], n[0]), dtype=np.int16)
+    X, Y = np.meshgrid((np.arange(n[0]) + 0.5) * FEIN, (np.arange(n[1]) + 0.5) * FEIN)
+    d[Y < 0.1] = 100
+    d[(Y >= 2.1) & (Y <= 2.2) & ~((X >= 2.69) & (X <= 3.31))] = 100
+    d[(X >= 2.45) & (X <= 2.69) & (Y >= 1.95) & (Y < 2.1)] = 100
+    d[(X >= 3.31) & (X <= 3.55) & (Y >= 1.95) & (Y < 2.1)] = 100
+    if stueck is not None:
+        d[(X >= 2.30) & (X <= 3.0 - stueck) & (Y >= unten) & (Y < oben)] = 100
+    return d
+
+
+def gang_plan(d, form):
+    return ep.einparken_plan(karte(d, FEIN), kosten(d, FEIN), GANG_WEG, GANG_WEG[0],
+                             GANG_WEG[-1], form=form)
+
+
+def quer_zur(park, punkt):
+    """Querlage des Punkts zur Mitte der engsten Stelle (links der Fahrrichtung positiv)."""
+    m, (ax, ay) = park['mitte_karte'], park['achse']
+    return -(punkt[0] - m[0]) * ay + (punkt[1] - m[1]) * ax
+
+
+def test_ohne_wandstueck_bleibt_die_achse():
+    _t, befund, park = gang_plan(gang(), ep.DREHFORM_KONTUR)
+    assert park is not None and park['versatz'] == 0.0
+    assert befund[0]['versatz_m'] == 0.0
+    assert park['mitte'] == park['mitte_karte']
+    assert abs(quer_zur(park, park['park'])) < 1e-6
+
+
+def test_wandstueck_neben_der_tuer_die_linie_weicht_aus():
+    """Ein Wandstück 0,255 m neben der Achse: die Kontur (0,25 m) streift es auf der Achse
+    fast; die Linie liegt in der Mitte des freien Bereichs, 2 cm zur anderen Seite."""
+    d = gang(0.255)
+    g = karte(d, FEIN)
+    alle, _ = ep._engstellen_zusammengefasst(g, GANG_WEG)
+    st = [s for s in alle if s['breite'] < ep.BREITE_MAX_M][0]
+    versaetze = ep.durchgang_versaetze(g, st['mitte'], st['achse'], st['vor'], st['hinter'],
+                                       st['breite'])
+    assert versaetze[0] == pytest.approx(-0.02)            # weg vom Wandstück (rechts)
+    assert 0.0 in versaetze and len(versaetze) == 2 * 6 + 1  # höchstens 0,06 m (0,62 - 0,50)
+    _t, befund, park = gang_plan(d, ep.DREHFORM_KONTUR)
+    assert park is not None and park['versatz'] == pytest.approx(-0.02)
+    assert befund[0]['versatz_m'] == pytest.approx(-0.02)
+    for punkt in (park['park'], park['hinter'], park['mitte']):
+        assert quer_zur(park, punkt) == pytest.approx(-0.02, abs=1e-6)
+    assert park['vor_m'] == pytest.approx(st['vor'])
+    assert park['hinter_m'] == pytest.approx(st['hinter'])
+    # ohne das Paket: kein Versatz, die Mitte der engsten Stelle
+    _t, befund, park_h = gang_plan(d, ep.DREHFORM_HALTEBEREICH)
+    assert 'versatz' not in (park_h or {}) and 'versatz_m' not in befund[0]
+
+
+def test_versatz_nur_so_weit_wie_die_engstelle_breiter_ist_als_die_kontur():
+    g = karte(gang(), FEIN)
+    assert ep.durchgang_versaetze(g, (3.0, 2.15), (0.0, 1.0), 0.05, 0.05, 0.50) == [0.0]
+    assert len(ep.durchgang_versaetze(g, (3.0, 2.15), (0.0, 1.0), 0.05, 0.05, 0.535)) == 3
+
+
+def test_durchgang_bereich_wie_die_kontur_ihn_ueberstreicht():
+    davor, dahinter = ep.durchgang_bereich(0.05, 0.06)
+    assert davor == pytest.approx(ep.TIEFE_MIN_M + ep.DREH_HINTEN_M)
+    assert dahinter == pytest.approx(0.06 + tw.VORLAUF_MIN_M + ep.KONTUR_VORN_M)
+    assert ep.durchgang_bereich(0.40, 0.0)[0] == pytest.approx(0.40 + ep.DREH_HINTEN_M)
+
+
+def laserpunkte_gang(links=0.31, rechts=-0.31, stueck=None, schritt=0.02):
+    """Punkte der Seiten eines Durchgangs (Achse y, Mitte (3,0, 2,15)), Querlage links der
+    Fahrrichtung positiv (hier: -x)."""
+    punkte = []
+    for y in np.arange(1.75, 2.75, schritt):
+        punkte += [(3.0 - links, y), (3.0 - rechts, y)]
+    if stueck is not None:
+        for y in np.arange(1.75, 1.95, schritt):
+            punkte.append((3.0 - stueck, y))
+    return np.array(punkte)
+
+
+def test_versatz_aus_punkten_mitte_der_luecke():
+    mitte, achse = (3.0, 2.15), (0.0, 1.0)
+    unten, oben = ep.versatz_aus_punkten(laserpunkte_gang(), mitte, achse, 0.05, 0.05)
+    assert (unten + oben) / 2 == pytest.approx(0.0, abs=1e-9)
+    assert unten == pytest.approx(-0.06) and oben == pytest.approx(0.06)
+    # Ortung 3 cm daneben: der Laser sieht den Gang 3 cm weiter links
+    unten, oben = ep.versatz_aus_punkten(laserpunkte_gang(0.34, -0.28), mitte, achse, 0.05, 0.05)
+    assert (unten + oben) / 2 == pytest.approx(0.03, abs=1e-9)
+    # Wandstück links 0,27 m neben der Achse: die Lücke endet dort
+    unten, oben = ep.versatz_aus_punkten(laserpunkte_gang(stueck=0.27), mitte, achse, 0.05,
+                                         0.05)
+    assert oben == pytest.approx(0.02) and unten == pytest.approx(-0.06)
+
+
+def test_versatz_aus_punkten_misst_nur_einen_engen_gang():
+    mitte, achse = (3.0, 2.15), (0.0, 1.0)
+    # nur eine Seite gesehen
+    einseitig = np.array([p for p in laserpunkte_gang() if p[0] < 3.0])
+    assert ep.versatz_aus_punkten(einseitig, mitte, achse, 0.05, 0.05) is None
+    # breiter Gang: die Lücke endet an der Grenze der Suche
+    assert ep.versatz_aus_punkten(laserpunkte_gang(0.40, -0.40), mitte, achse, 0.05,
+                                  0.05) is None
+    # zu eng für die Kontur
+    assert ep.versatz_aus_punkten(laserpunkte_gang(0.24, -0.24), mitte, achse, 0.05,
+                                  0.05) is None
+    # Punkte außerhalb des Durchgangs zählen nicht
+    weit = laserpunkte_gang() + np.array([0.0, 3.0])
+    assert ep.versatz_aus_punkten(weit, mitte, achse, 0.05, 0.05) is None
+    assert ep.versatz_aus_punkten(np.zeros((0, 2)), mitte, achse, 0.05, 0.05) is None
+
+
+def test_linie_ecken_erst_auf_die_linie_dann_gerade():
+    linie, achse = (3.0, 2.15), (0.0, 1.0)
+    # auf der Linie (bis 1,5 cm daneben): gleich gerade zum Ende
+    assert ep.linie_ecken((3.01, 1.5), linie, achse, 0.6) == [(3.01, 1.5), (3.0, 2.75)]
+    # 6 cm daneben: über ANSETZ_M auf die Linie
+    ecken = ep.linie_ecken((2.94, 1.5), linie, achse, 0.6)
+    assert ecken[0] == (2.94, 1.5)
+    assert ecken[1] == pytest.approx((3.0, 1.5 + ep.ANSETZ_M))
+    assert ecken[2] == pytest.approx((3.0, 2.75))
+    # kurz vor dem Ende: gerade dorthin
+    assert len(ep.linie_ecken((2.94, 2.6), linie, achse, 0.6)) == 2
+    punkte = ep.gerade_auf_linie((2.94, 1.5), linie, achse, 0.6)
+    assert punkte[0] == pytest.approx((2.94, 1.5)) and punkte[-1] == pytest.approx((3.0, 2.75))
+    assert all(abs(x - 3.0) < 1e-9 for x, y in punkte if y >= 1.5 + ep.ANSETZ_M)
+
+
+def test_linie_frei_prueft_jedes_stueck():
+    d = gang()
+    g = karte(d, FEIN)
+    neu = tw.neue_hindernisse(kosten(d, FEIN), g)
+    assert ep.linie_frei(g, neu, [(3.0, 1.2), (3.0, 1.5), (3.0, 2.7)]) is None
+    # das zweite Stück 0,10 m neben der Achse streift die Laibung
+    assert ep.linie_frei(g, neu, [(3.0, 1.2), (3.1, 1.5), (3.1, 2.7)]) == ep.GRUND_KARTE
+
+
+def test_punkt_dahinter_wo_amadeus_wieder_platz_hat():
+    """Hinter der Tür setzt sich die Enge fort (Wandstück neben der Achse bis 0,45 m hinter
+    dem Rand): Der Punkt dahinter liegt dort, wo Amadeus sich wieder frei drehen kann, auch
+    wenn er um die Zieltoleranz früher anhält."""
+    d = flur()
+    setze(d, 2.55, 2.74, 2.25, 2.65, 100)      # links hinter der Tür, Feld bis 0,25 m an die Achse
+    g = karte(d)
+    neu = tw.neue_hindernisse(kosten(d), g)
+    p = ep.dahinter_kontur(kosten(d), g, neu, (TUER_X, 2.15), (0.0, 1.0), 0.05)
+    assert p is not None and p[0] == pytest.approx(TUER_X)
+    for y in (p[1] - ep.ZIEL_TOLERANZ_M, p[1]):
+        assert ep.platz_bei(g, neu, (TUER_X, y)) >= ep.DREHFORM_KONTUR.radius
+    assert p[1] - ep.ZIEL_TOLERANZ_M - ep.DREH_HINTEN_M >= 2.65   # das Heck ist vorbei
+    # ohne Wandstück: wie bisher VORLAUF_M hinter dem Rand
+    d0 = flur()
+    g0 = karte(d0)
+    assert ep.dahinter_kontur(kosten(d0), g0, tw.neue_hindernisse(kosten(d0), g0), (TUER_X, 2.15),
+                              (0.0, 1.0), 0.05) == pytest.approx((TUER_X, 2.2 + tw.VORLAUF_M))
+
+
+def test_zieltoleranz_wie_im_realprofil():
+    datei = Path(__file__).resolve().parents[1] / 'config' / 'nav2_params_real.yaml'
+    text = datei.read_text(encoding='utf-8')
+    assert re.search(r'xy_goal_tolerance: 0\.15\b', text)
+    assert ep.ZIEL_TOLERANZ_M == pytest.approx(0.15)

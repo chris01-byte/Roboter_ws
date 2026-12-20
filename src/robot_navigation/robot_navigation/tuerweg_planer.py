@@ -131,6 +131,10 @@ REGLER_DURCHFAHRT = 'Durchfahrt'
 # (nav2_annaeherung.yaml: dreht schon ab 0,10 rad Abweichung auf der Stelle zur
 # Strecke, statt im Bogen in die Zarge zu ziehen).
 REGLER_GERADE = 'Gerade'
+# Mittellinie des Durchgangs aus dem Laser (Paket Annäherung, KONZEPT 10.41): verschiebt sich
+# die gemessene Linie um mehr als so viel gegenüber der des Wegs, wird der Weg neu gesetzt
+# (Laser rauscht um etwa 1 cm; der Spielraum in einer engen Tür beträgt wenige Zentimeter).
+LINIE_NACHFUEHR_M = 0.02
 # Führung am Laserbild vom Anlernen (Stufe D-2, KONZEPT 2.41): Der Laser (so alt
 # höchstens) wird auf das Laserbild der Durchfahrt gelegt; der Weg für den Regler wird
 # neu gesetzt, sobald er um NACHFUEHR_* neben dem angelernten läge. Spur: Hinter dem
@@ -308,7 +312,8 @@ class TuerwegPlaner(Node):
                          'etappe_erledigt': 0, 'etappen_haltepunkt': 0,
                          'etappen_durchfahrt': 0, 'durchfahrt_belegt': 0,
                          'durchfahrt_spur': 0, 'durchfahrt_ohne_fuehrung': 0,
-                         'nachgefuehrt': 0, 'etappen_gerade': 0}
+                         'nachgefuehrt': 0, 'etappen_gerade': 0, 'linie_laser': 0,
+                         'linie_karte': 0, 'linie_nachgefuehrt': 0}
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(OccupancyGrid, KARTE_THEMA, self._karte_neu, fest,
@@ -407,6 +412,29 @@ class TuerwegPlaner(Node):
                & (r <= min(float(m.range_max), laserbild.BILD_REICHWEITE_M)))
         return laserbild.in_welt(np.column_stack((r[gut] * np.cos(w[gut]),
                                                   r[gut] * np.sin(w[gut]))), lage_laser)
+
+    def _gerade_linie(self, park, lage_karte) -> Tuple[float, str]:
+        """Paket Annäherung: Versatz der Linie für die gerade Strecke durch die Tür (zur Mitte
+        der engsten Stelle laut Karte, park['mitte_karte']): gemessen mit dem Laser, die
+        Mitte der Lücke (einparken.versatz_aus_punkten), sonst die Linie der Karte
+        (park['versatz']). -> (Versatz, 'laser' oder 'karte')"""
+        bezug = float(park.get('versatz', 0.0))
+        punkte = self._laserpunkte() if lage_karte is not None else None
+        if punkte is not None and len(punkte):
+            luecke = einparken.versatz_aus_punkten(
+                laserbild.in_welt(punkte, lage_karte), park['mitte_karte'], park['achse'],
+                park.get('vor_m', 0.0), park.get('hinter_m', 0.0), bezug)
+            if luecke is not None:
+                return (luecke[0] + luecke[1]) / 2, 'laser'
+        return bezug, 'karte'
+
+    def _gerade_ecken(self, park, jetzt: Punkt, versatz: float) -> List[Punkt]:
+        """Paket Annäherung: Ecken des Wegs gerade durch die Tür auf der Linie mit dem
+        Versatz (einparken.linie_ecken), bis auf die Höhe von park['hinter']."""
+        linie = einparken.versetzt(park['mitte_karte'], park['achse'], versatz)
+        ax, ay = park['achse']
+        ende_laengs = ((park['hinter'][0] - linie[0]) * ax + (park['hinter'][1] - linie[1]) * ay)
+        return einparken.linie_ecken(jetzt[:2], linie, park['achse'], ende_laengs)
 
     def _fuehrung(self, durch, lage_karte):
         """Standort am Laserbild der Durchfahrt (laserbild.ausrichten), mit der Umrechnung
@@ -802,16 +830,26 @@ class TuerwegPlaner(Node):
         karte, kosten, grund = self._gitter(rahmen)
         if grund is not None:
             return None
-        hinter = tuple(durch['hinter'])
         neu = tuerweg.neue_hindernisse(kosten, karte)
-        if einparken.gerade_frei(karte, neu, jetzt[:2], hinter) is not None:
-            return None
+        if self.annaeherung and 'mitte_karte' in durch:
+            # Paket Annäherung: auf der Mittellinie des Durchgangs (Laser, sonst Karte)
+            versatz, _quelle = self._gerade_linie(durch, jetzt)
+            ecken = self._gerade_ecken(durch, jetzt, versatz)
+            if einparken.linie_frei(karte, neu, ecken) is not None:
+                return None
+            hinter = ecken[-1]
+            strecke = einparken.punkte_der_ecken(ecken)
+        else:
+            hinter = tuple(durch['hinter'])
+            if einparken.gerade_frei(karte, neu, jetzt[:2], hinter) is not None:
+                return None
+            strecke = tuerweg.gerade(jetzt[:2], hinter)
         stempel = anfrage.goal.header.stamp
         teil, gelungen = self._planen(anfrage.goal, lage(hinter, rahmen, stempel),
                                       anfrage.planner_id, auftrag)
         if teil is None or not gelungen:
             return None
-        punkte = tuerweg.gerade(jetzt[:2], hinter) + [
+        punkte = strecke + [
             (q.pose.position.x, q.pose.position.y) for q in teil.path.poses][1:]
         pfad = Path()
         pfad.header = teil.path.header
@@ -968,6 +1006,15 @@ class TuerwegPlaner(Node):
                 self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_ANKUNFT}).')
                 return None, {'ergebnis': 'planer', 'grund': GRUND_ANKUNFT,
                               'engstellen': befund}
+        linie = {}
+        if gerade_ende and 'mitte_karte' in geparkt:
+            # Paket Annäherung: auf der Mittellinie des Durchgangs (Laser, sonst Karte); steht
+            # er daneben, zuerst auf sie (einparken.linie_ecken)
+            versatz, quelle = self._gerade_linie(geparkt, lage_jetzt)
+            punkte = einparken.punkte_der_ecken(self._gerade_ecken(geparkt, lage_jetzt,
+                                                                   versatz))
+            linie = {'versatz': versatz, 'linie': quelle}
+            self._zaehlen('linie_laser' if quelle == 'laser' else 'linie_karte')
         if park is None and not gerade_ende and not tuerweg.umweg_zulaessig(weg, punkte):
             self._etappe_setzen(None)
             self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_UMWEG}).')
@@ -993,7 +1040,7 @@ class TuerwegPlaner(Node):
             self._etappe_setzen({'ziel': ziel, 'park': None, 'ende': punkte[-1],
                                  'gier_achse': gier_achse, 'punkte': len(punkte),
                                  'rahmen': rahmen, 'hindurch_von': geparkt,
-                                 'gerade_ende': True})
+                                 'gerade_ende': True, **linie})
             self._zaehlen('etappen_gerade')
         else:
             pfad.poses[-1].pose.orientation = anfrage.goal.pose.orientation
@@ -1003,7 +1050,9 @@ class TuerwegPlaner(Node):
                 'punkte': len(punkte), 'rahmen': rahmen, 'hindurch_von': geparkt})
         if geparkt is not None:
             self._zaehlen('etappen_hindurch')
-        was = ('gerade durch die Tür bis dahinter' if gerade_ende
+        was = ('gerade durch die Tür bis dahinter'
+               + (f" auf der Linie ({linie['linie']}, Versatz "
+                  f"{linie['versatz'] * 100:+.0f} cm)" if linie else '') if gerade_ende
                else 'bis zum Ziel' if park is None
                else f"bis zum Anfang der Durchfahrt {park['durchfahrt']}"
                if park.get('durchfahrt')
@@ -1048,8 +1097,21 @@ class TuerwegPlaner(Node):
                 karte, kosten, grund = self._gitter(anfrage.path.header.frame_id)
                 if grund is None:
                     neu = tuerweg.neue_hindernisse(kosten, karte)
-                    antwort.is_valid = einparken.gerade_frei(
-                        karte, neu, lage_jetzt[:2], tuple(etappe['ende'])) is None
+                    durch = etappe['hindurch_von']
+                    if 'versatz' in etappe and 'mitte_karte' in durch:
+                        # Mittellinie: misst der Laser sie jetzt anders, neu setzen
+                        versatz, quelle = self._gerade_linie(durch, lage_jetzt)
+                        if (quelle == 'laser'
+                                and abs(versatz - etappe['versatz']) > LINIE_NACHFUEHR_M):
+                            self._zaehlen('linie_nachgefuehrt')
+                            antwort.is_valid = False
+                            return antwort
+                        antwort.is_valid = einparken.linie_frei(
+                            karte, neu, self._gerade_ecken(durch, lage_jetzt,
+                                                           etappe['versatz'])) is None
+                    else:
+                        antwort.is_valid = einparken.gerade_frei(
+                            karte, neu, lage_jetzt[:2], tuple(etappe['ende'])) is None
                     return antwort
             if etappe.get('durchfahrt_ende') and lage_jetzt is not None:
                 # der angelernte Weg: die Regel prüft ihn selbst (Kontur gegen Karte und

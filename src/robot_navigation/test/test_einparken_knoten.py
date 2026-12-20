@@ -136,11 +136,13 @@ class Anlage:
             time.sleep(0.02)
         return False
 
-    def karten(self, d_karte, d_kosten=None):
-        self.karte_pub.publish(raster_nachricht(d_karte))
+    def karten(self, d_karte, d_kosten=None, aufl=None):
+        mehr = {} if aufl is None else {'aufl': aufl}
+        self.karte_pub.publish(raster_nachricht(d_karte, **mehr))
         assert self.warte(lambda: self.knoten._karte is not None)
         vorher = self.knoten._kosten_zeit
-        self.kosten_pub.publish(raster_nachricht(d_kosten if d_kosten is not None else d_karte))
+        self.kosten_pub.publish(raster_nachricht(d_kosten if d_kosten is not None else d_karte,
+                                                 **mehr))
         assert self.warte(lambda: self.knoten._kosten_zeit not in (None, vorher))
 
     def _lage_senden(self):
@@ -955,3 +957,68 @@ def test_ohne_annaeherung_bleibt_es_bei_gerade_hindurch_und_weiter(anlage):
     assert not anlage.knoten._etappe.get('gerade_ende')
     assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_NORMAL)
     assert anlage.knoten._zaehler['etappen_gerade'] == 0
+
+
+def _seiten_des_gangs():
+    """Laserpunkte (Welt) an den Laibungen des Durchgangs aus test_einparken.gang()."""
+    from test_laserbild import strecke
+    return np.vstack([strecke((2.69, 1.95), (2.69, 2.2), 0.01),
+                      strecke((3.31, 1.95), (3.31, 2.2), 0.01),
+                      strecke((2.0, 2.1), (2.69, 2.1), 0.02),
+                      strecke((3.31, 2.1), (4.0, 2.1), 0.02)])
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_gerade_auf_der_linie_aus_dem_laser(anlage):
+    """Paket Annäherung (KONZEPT 10.41): Die gerade Strecke liegt auf der Mittellinie des
+    Durchgangs, wie der Laser ihn sieht. Steht Amadeus 3 cm neben der geglaubten Lage, sieht
+    der Laser die Tür 3 cm daneben, und der Weg folgt ihr; misst der Laser später anders,
+    wird der Weg neu gesetzt. Ohne Laser gilt die Linie der Karte."""
+    from test_einparken import FEIN, gang
+    anlage.karten(gang(), aufl=FEIN)
+    ziel = (3.0, 3.3)
+    anlage.lage(3.0, 0.6, math.pi / 2)
+    anlage.plane(ziel=ziel)
+    park = anlage.knoten._etappe['park']
+    assert park['versatz'] == 0.0 and 'mitte_karte' in park
+    gier_achse = ep.gier_der_achse(park['achse'])
+    px, py = park['park']
+    # wirklich 3 cm östlich (rechts der Fahrrichtung) der geglaubten Lage
+    anlage.lage(px, py, gier_achse)
+    anlage.scan((px + 0.03, py, gier_achse), _seiten_des_gangs())
+    antwort = anlage.plane(ziel=ziel)
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['linie'] == 'laser'
+    assert etappe['versatz'] == pytest.approx(0.03, abs=0.011)
+    p = punkte(antwort)
+    # erst auf die Linie (3 cm westlich der Karte), dann auf ihr bis hinter die Tür
+    auf_linie = [x for x, y in p if y >= py + ep.ANSETZ_M]
+    assert auf_linie and max(abs(x - (park['mitte_karte'][0] - etappe['versatz']))
+                             for x in auf_linie) < 0.02
+    assert anlage.warte(lambda: anlage.knoten._zaehler['linie_laser'] == 1)
+    assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_GERADE)
+    # gleiche Messung: der Weg gilt
+    assert anlage.gueltig(antwort.result.path) is True
+    # die Ortung stimmt wieder (Laser misst 0): neu setzen
+    anlage.scan((px, py, gier_achse), _seiten_des_gangs())
+    assert anlage.gueltig(antwort.result.path) is False
+    assert anlage.warte(lambda: anlage.knoten._zaehler['linie_nachgefuehrt'] == 1)
+    antwort = anlage.plane(ziel=ziel)
+    assert anlage.knoten._etappe['versatz'] == pytest.approx(0.0, abs=0.011)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_ohne_laser_die_linie_der_karte(anlage):
+    from test_einparken import FEIN, gang
+    anlage.karten(gang(), aufl=FEIN)
+    ziel = (3.0, 3.3)
+    anlage.lage(3.0, 0.6, math.pi / 2)
+    anlage.plane(ziel=ziel)
+    park = anlage.knoten._etappe['park']
+    anlage.lage(park['park'][0], park['park'][1], ep.gier_der_achse(park['achse']))
+    anlage.plane(ziel=ziel)
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['linie'] == 'karte'
+    assert etappe['versatz'] == park['versatz']
+    assert anlage.warte(lambda: anlage.knoten._zaehler['linie_karte'] == 1)
