@@ -22,13 +22,27 @@
 #    enge Tür, die der Knoten tuerweg_planer mit diesem Schalter als eigene
 #    Etappe plant (vom Parkpunkt bis hinter die Tür) und für die er diesen
 #    Regler wählt (Thema controller_selector). Wie „Durchfahrt“ derselbe
-#    Regler mit denselben Prüfungen (use_collision_detection true,
-#    Kostenkarte und Polster wie FollowPath), im Schritttempo und mit kurzem
-#    Vorausblick; anders nur: Er dreht schon ab 0,10 rad (5,7 Grad)
+#    Regler im Schritttempo und mit kurzem Vorausblick; anders sind zwei
+#    Werte. Erstens dreht er schon ab 0,10 rad (5,7 Grad)
 #    Abweichung auf der Stelle zur Strecke, statt sie im Bogen zu nehmen. Im
 #    Bogen zieht der Regler die Kontur schräg in die Zarge und hält mit
 #    „collision ahead“ an (2.40, 2.45); auf der Stelle dreht Amadeus so gut
 #    wie um seine eigene Achse (Christopher, 20.12.2026).
+#
+#    Zweitens prüft „Gerade“ nicht selbst auf Kollision
+#    (use_collision_detection false). Die gerade Strecke liegt auf der
+#    Mittellinie des Durchgangs, die der Knoten mit dem Laser misst (KONZEPT
+#    10.41). In der Simulation auf der Karte der Laborwohnung stand Amadeus
+#    darauf mittig in der Tür (±1 cm, am Gehäuse 5,6 bis 6,8 cm frei), und
+#    der Regler brach trotzdem mit „collision ahead“ ab: Er prüft die
+#    gepolsterte Kontur gegen Felder von 2,5 cm aus dem verrauschten Laser,
+#    das ist bei wenigen Zentimetern Spielraum zu grob. Geprüft wird die
+#    gerade Strecke weiter: vom Knoten (Dienst is_path_valid, zweimal je
+#    Sekunde: gepolsterte Kontur entlang der Linie gegen Karte und neue
+#    Hindernisse der Kostenkarte) und vom Kollisionsmonitor als letzter
+#    Instanz (Annäherung an der gepolsterten Kontur mit dem Laser, Rückhalt
+#    StopKontur). Nur dieser Regler und nur auf der geraden Strecke; FollowPath
+#    und Durchfahrt prüfen weiter selbst.
 #
 # Alle anderen Werte wie „Durchfahrt“ (nav2_einparken.yaml); ein
 # Vertragstest hält das fest. Rückfall: annaeherung:=false (Vorgabe).
@@ -51,7 +65,8 @@ controller_server:
       max_angular_accel: 20.0
       regulated_linear_scaling_min_radius: 0.4
       regulated_linear_scaling_min_speed: 0.04
-      use_collision_detection: true
+      # prüft nicht selbst; Knoten und Kollisionsmonitor prüfen (Kopf)
+      use_collision_detection: false
       allow_reversing: false
 
 global_costmap:

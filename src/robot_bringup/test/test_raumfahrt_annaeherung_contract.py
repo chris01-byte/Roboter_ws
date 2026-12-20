@@ -142,14 +142,18 @@ def test_nav2_annaeherung_regler_gerade_wie_durchfahrt_nur_dreht_er_frueher():
     assert regler['controller_plugins'] == ep['controller_plugins'] + ['Gerade']
     durch, gerade = ep['Durchfahrt'], regler['Gerade']
     anders = {k for k in set(durch) | set(gerade) if durch.get(k) != gerade.get(k)}
-    assert anders == {'rotate_to_heading_min_angle'}
+    assert anders == {'rotate_to_heading_min_angle', 'use_collision_detection'}
     raum = _yaml(CONFIG / 'nav2_raumfahrt.yaml')['controller_server']['ros__parameters']
     real = _yaml(REAL)['controller_server']['ros__parameters']
     normal = {**real['FollowPath'], **raum['FollowPath']}
     assert (gerade['rotate_to_heading_min_angle'] < normal['rotate_to_heading_min_angle']
             < durch['rotate_to_heading_min_angle'])
     assert gerade['rotate_to_heading_min_angle'] == pytest.approx(0.10)
-    assert gerade['use_collision_detection'] is True and gerade['allow_reversing'] is False
+    # die gerade Strecke prüfen Knoten und Kollisionsmonitor (Kopf der Datei), nicht der
+    # Regler selbst; die anderen Regler prüfen weiter selbst
+    assert gerade['use_collision_detection'] is False and gerade['allow_reversing'] is False
+    assert durch['use_collision_detection'] is True
+    assert normal.get('use_collision_detection', True) is True
     # der Knoten wählt genau diesen Namen
     knoten = (SRC / 'robot_navigation' / 'robot_navigation' / 'tuerweg_planer.py').read_text(
         encoding='utf-8')
