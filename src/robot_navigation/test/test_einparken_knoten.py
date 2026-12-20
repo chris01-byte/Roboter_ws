@@ -970,7 +970,7 @@ def _seiten_des_gangs():
 
 @pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
 def test_annaeherung_gerade_auf_der_linie_aus_dem_laser(anlage):
-    """Paket Annäherung (KONZEPT 10.41): Die gerade Strecke liegt auf der Mittellinie des
+    """Paket Annäherung (KONZEPT 2.46): Die gerade Strecke liegt auf der Mittellinie des
     Durchgangs, wie der Laser ihn sieht. Steht Amadeus 3 cm neben der geglaubten Lage, sieht
     der Laser die Tür 3 cm daneben, und der Weg folgt ihr; misst der Laser später anders,
     wird der Weg neu gesetzt. Ohne Laser gilt die Linie der Karte."""

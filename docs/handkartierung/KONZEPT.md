@@ -1540,6 +1540,112 @@ hindurch). Dazu die zwei Regeln des Einparkens aus der echten Kontur statt
 aus Haltebereich und Aufblähung. Nicht geprüft: am Roboter; auf erfundenen
 Grundrissen (Gegenprobe gegen Überanpassung).
 
+### 2.46 Paket Annäherung gebaut und in der Simulation geprüft: Grenzen aus der Kontur, Mittellinie des Durchgangs (20.12.2026)
+
+Anlass: Vorgabe 10.40 und der Versuch 2.45. Gebaut auf dem Branch, alles
+nur mit dem Schalter `annaeherung` (Startargument `annaeherung:=true`,
+`start_raumfahrt.sh --annaeherung`, nur zusammen mit `--einparken`;
+Vorgabe aus, ohne ihn startet alles wie vorher). Drei Commits:
+
+- **Teil 1 (2649b1f), Grenzen aus der Kontur:** Kollisionsmonitor
+  `kollisionsmonitor_annaeherung.yaml`: Annäherung (Aktion `approach`) an
+  der gepolsterten Kontur der lokalen Kostenkarte statt des Haltebereichs
+  12 cm davor; dazu ein fester Rückhalt `StopKontur` (genau die gepolsterte
+  Kontur, hält, falls die Kontur der Kostenkarte fehlt; nie früher als die
+  Annäherung). Planer-Kreis 0,25 statt 0,28 m. Einparken mit Drehkreis und
+  Punkt dahinter aus der gepolsterten Kontur; die gerade Strecke durch die
+  Tür ist eine eigene Etappe mit dem Regler „Gerade“ (dreht schon ab 5,7°
+  Abweichung auf der Stelle, statt im Bogen in die Zarge zu ziehen).
+  `raumfahrt_pruefen.py --annaeherung` erwartet den Monitor mit Annäherung
+  und zählt Laserpunkte in der gepolsterten Kontur (ab 3 hält die
+  Annäherung jede Bewegung an: Grund).
+- **Teil 2 (9217b37), Mittellinie des Durchgangs:** Die Achse durch die
+  Tür ist die Mittellinie des ganzen Durchgangs, nicht die Mitte der
+  engsten Stelle: der seitliche Versatz (Schritt 1 cm), bei dem die
+  gepolsterte Kontur auf der ganzen geraden Strecke frei bleibt, mittig im
+  freien Bereich. Bei der geraden Etappe misst der Knoten diese Linie mit
+  dem Laser (Lücke zwischen den Laserpunkten im Durchgang), fährt zuerst
+  über 20 cm auf sie und dann auf ihr hindurch; misst der Laser 2 cm
+  anders, setzt er den Weg neu. Der Punkt hinter der Tür liegt dort, wo
+  Amadeus sich wieder frei drehen kann (danach übernimmt der normale Regler
+  und biegt ab).
+- **Regler „Gerade“ ohne eigene Kollisionsprüfung (4cd398a, eigener
+  Commit, Schutzbereich):** Nur dieser Regler, nur auf der geraden Strecke.
+  Die Strecke prüfen weiter der Türweg-Knoten (zweimal je Sekunde gegen
+  Karte und neue Hindernisse) und als letzte Instanz der Kollisionsmonitor
+  (Annäherung, Rückhalt). FollowPath und Durchfahrt prüfen weiter selbst.
+
+**Gemessen** (Simulation, Karte der Laborwohnung, dieselben acht Wege wie
+2.40, Saaten 7 und 11; Starts, die unter Last nicht bereit wurden, einmal
+wiederholt):
+
+| Fassung | angekommen | Küche und Bad | Berührung |
+|---|---|---|---|
+| heute (2.40, a) | 6 von 12 | 2 von 8 | 0 |
+| nur Einparken (2.40, b) | 5 von 12 | 1 von 8 | 0 |
+| Teil 1 | 9 von 16 | 1 von 8 | 0 |
+| Teil 1 und Zurücksetzen (Freikommen) | 9 von 16 | 1 von 8 | 0 |
+| Teil 2, Regler „Gerade“ prüft noch selbst | 9 von 15 | 3 von 8 | 0 |
+| Teil 2, „Gerade“ ohne eigene Prüfung | 14 von 16 | 6 von 8 | 0 |
+| **Teil 2 vollständig** (dazu Punkt dahinter mit Platz) | **14 von 16** | **6 von 8** | **0** |
+
+In der vollständigen Fassung kamen Küche hin und zurück 4 von 4, Flur →
+Bad 2 von 2, Labor und Wohnzimmer 8 von 8 an. Offen ist allein **Bad →
+Flur** (0 von 2).
+
+**Was die Messung zeigte (Reihenfolge der Schritte):**
+
+1. **Teil 1 allein** brachte Labor und Wohnzimmer auf 8 von 8 (Parkpunkt,
+   Drehen, gerade hindurch), Küche und Bad nur auf 1 von 8. Dort hatte die
+   gerade Strecke 1 bis 2 cm Spielraum: Die Achse lag in der Mitte der
+   engsten Stelle, an der Küchentür ragt auf der Flurseite ein Wandstück
+   6 cm näher an sie heran; die Ortung lag 2 bis 6 cm daneben (Median
+   3 cm); nach dem Parken stand Amadeus bis 6 cm neben der Achse und fuhr
+   parallel versetzt los.
+2. **Mittellinie aus der Karte:** An drei der vier Durchfahrten durch
+   Küchen- und Badtür lag die beste Linie 1 bis 2 cm neben der Mitte der
+   engsten Stelle. Statt an fünf findet die Regel jetzt an allen acht Wegen
+   einen Parkpunkt (statisch auf der Karte gerechnet).
+3. **Mit dem Laser gemessen** wurde die Linie in 66 von 74 geraden Etappen
+   (sonst galt die Karte).
+4. **Der Regler brach trotzdem ab**, obwohl Amadeus mittig in der Tür stand
+   (±1 cm, am Gehäuse 5,6 bis 6,8 cm frei): Er prüft die gepolsterte Kontur
+   (+2 cm) gegen Felder von 2,5 cm aus dem verrauschten Laser. Ohne diese
+   Prüfung im Regler „Gerade“: Küche und Bad von 3 auf 6 von 8, keine
+   Berührung.
+5. **Nach der Tür übernahm der normale Regler zu früh** (Heck noch neben
+   dem Wandstück hinter der Küchentür) und brach ab. Seit der Punkt dahinter
+   dort liegt, wo Amadeus sich frei drehen kann, kamen Küche hin und zurück
+   immer an.
+6. **Zurücksetzen** (Paket Freikommen) wurde in keiner Fahrt gebraucht
+   (null Rückfahrten); darum ist kein Zurücksetzen unter Annäherung gebaut.
+7. **Offen, Bad → Flur:** Amadeus steht im Bad mit dem Rücken zur Tür, gut
+   1 m davor und 22 cm neben der Achse. Nach der Wende führt der kurze Weg
+   zum Parkpunkt schräg auf die Wand neben der Tür zu („Ankunft am
+   Parkpunkt nicht frei“); dann bleibt der Weg des Planers, und der normale
+   Regler bricht in der Tür ab. Nächster Baustein wäre „Ansetzen von der
+   Stelle“: auf der Stelle zur Linie drehen, auf sie fahren, gerade
+   hindurch, ohne eigenen Parkpunkt.
+
+**Erfundene Grundrisse (Familie G4, Saaten 5 und 10, je sechs Wege, Gegenprobe
+gegen Überanpassung):** mit dem Schalter 10 von 12 angekommen, ohne ihn
+(nur Einparken, dieselbe Fassung) 9 von 10 gültigen (zwei Starts unter Last
+nicht bereit), beide ohne Berührung. Derselbe Weg scheitert in beiden
+Fassungen (Saat 10, West → NordB, der Regler vor der Tür). Der zweite
+Fehlschlag mit dem Schalter (Saat 10, West → SüdB) kam durch drei enge
+Türen und endete 0,74 m vor dem Ziel, weil der Wächter die Ortung entzog,
+nicht an einer Tür. Die Türen von G4 sind breiter (0,69 bis 0,78 m); der
+Laser maß dort nie eine Linie (zu viel Spielraum für einen engen Gang), es
+galt die Linie der Karte ohne Versatz. Das Paket verschlechtert dort
+nichts.
+
+**Nicht geprüft:** am Roboter; die Annäherung unter Humble (in der
+Simulation läuft Jazzy; der Quelltext von Humble 1.1.20 ist gelesen, die
+Datei für Humble geschrieben); wie viele Laserpunkte Amadeus selbst in der
+gepolsterten Kontur erzeugt (Eigenkörper: ab 3 hielte die Annäherung jede
+Bewegung an; zu messen mit `raumfahrt_pruefen.py --zustand --einparken
+--annaeherung` im Stand).
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -3311,6 +3417,12 @@ sollen aus der echten Kontur kommen. **Umsetzung (Agent):** zuerst gemessen
 Fahrverhalten jeder Raumfahrt: eigener Schalter (Vorgabe aus), eigener
 Commit, eigene Prüfung in der Simulation (auch auf erfundenen Grundrissen),
 am Roboter mit eigener Freigabe.
+
+**Stand (20.12.2026, abends):** gebaut und in der Simulation geprüft (2.46),
+Schalter `annaeherung` (Vorgabe aus). „Drehen und gerade hindurch“ ist
+gebaut (gemessene Mittellinie, Regler „Gerade“); das Zurücksetzen wurde in
+keiner Fahrt gebraucht und ist unter Annäherung nicht gebaut. Am Roboter
+noch nicht gefahren; dafür braucht es eine eigene Freigabe.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

@@ -1,5 +1,26 @@
 # Handkartierung in der App – aktueller Status
 
+**20.12.2026 (abends): Paket Annäherung gebaut und in der Simulation geprüft
+(KONZEPT 2.46); am Roboter noch nicht gefahren.**
+- **Gebaut** (Schalter `annaeherung`, nur mit `einparken`, Vorgabe aus):
+  Kollisionsmonitor bremst an der gepolsterten Kontur statt 12 cm davor
+  anzuhalten (mit festem Rückhalt an der Kontur); Planer-Kreis 0,25 m;
+  Einparken aus der Kontur; gerade durch enge Türen auf der Mittellinie des
+  Durchgangs, gemessen mit dem Laser; Regler „Gerade“ dreht schon ab 5,7°
+  auf der Stelle und prüft nicht selbst (das tun Türweg-Knoten und
+  Kollisionsmonitor). Startskript und Prüfwerkzeug kennen `--annaeherung`.
+- **Simulation, Karte der Laborwohnung:** 14 von 16 angekommen (heute 6 von
+  12), Küche und Bad 6 von 8 (heute 2 von 8), keine Berührung. Offen:
+  Bad → Flur (Wende im kleinen Bad, dann kein Parkpunkt).
+- **Erfundene Grundrisse (G4):** mit dem Schalter 10 von 12, ohne ihn 9 von
+  10 gültigen, beide ohne Berührung; das Paket verschlechtert dort nichts.
+- **Zurücksetzen** wurde in keiner Fahrt gebraucht; unter Annäherung nicht
+  gebaut.
+- **Nächster Schritt:** Christophers Freigabe für eine Probe am Roboter
+  (Bereich und Bedingungen), dann Auftrag K-6v: Build, Prüfung im Stand
+  (Eigenkörper in der Kontur, Monitor mit Annäherung), Raumfahrten mit
+  Einparken und Annäherung.
+
 **20.12.2026 (spät): Vorgabe „selbst drehen und zurücksetzen, Grenzen
 zurücknehmen“ (KONZEPT 10.40); erster Versuch in der Simulation (2.45).**
 - **K-6u, dritter Versuch:** Anlernen klappte laut Christopher nicht (Drift

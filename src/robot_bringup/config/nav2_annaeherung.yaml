@@ -32,7 +32,7 @@
 #    Zweitens prüft „Gerade“ nicht selbst auf Kollision
 #    (use_collision_detection false). Die gerade Strecke liegt auf der
 #    Mittellinie des Durchgangs, die der Knoten mit dem Laser misst (KONZEPT
-#    10.41). In der Simulation auf der Karte der Laborwohnung stand Amadeus
+#    2.46). In der Simulation auf der Karte der Laborwohnung stand Amadeus
 #    darauf mittig in der Tür (±1 cm, am Gehäuse 5,6 bis 6,8 cm frei), und
 #    der Regler brach trotzdem mit „collision ahead“ ab: Er prüft die
 #    gepolsterte Kontur gegen Felder von 2,5 cm aus dem verrauschten Laser,

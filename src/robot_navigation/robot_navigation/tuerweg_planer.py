@@ -131,7 +131,7 @@ REGLER_DURCHFAHRT = 'Durchfahrt'
 # (nav2_annaeherung.yaml: dreht schon ab 0,10 rad Abweichung auf der Stelle zur
 # Strecke, statt im Bogen in die Zarge zu ziehen).
 REGLER_GERADE = 'Gerade'
-# Mittellinie des Durchgangs aus dem Laser (Paket Annäherung, KONZEPT 10.41): verschiebt sich
+# Mittellinie des Durchgangs aus dem Laser (Paket Annäherung, KONZEPT 2.46): verschiebt sich
 # die gemessene Linie um mehr als so viel gegenüber der des Wegs, wird der Weg neu gesetzt
 # (Laser rauscht um etwa 1 cm; der Spielraum in einer engen Tür beträgt wenige Zentimeter).
 LINIE_NACHFUEHR_M = 0.02

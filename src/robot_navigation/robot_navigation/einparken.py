@@ -118,7 +118,7 @@ DREHFORM_KONTUR = Drehform('kontur', KONTUR_VORN_M, DREH_HINTEN_M, tuerweg.KONTU
 # die gepolsterte Kontur dort entlang der Achse frei steht und der Planer dort einen
 # Weg beginnen kann: Kosten unter „im Umkreis“ (Kostenkarte 99 = inscribed).
 DAHINTER_KOSTEN_MAX_KONTUR = 98
-# Und er liegt bevorzugt dort, wo Amadeus wieder Platz hat (KONZEPT 10.41): Danach
+# Und er liegt bevorzugt dort, wo Amadeus wieder Platz hat (KONZEPT 2.46): Danach
 # übernimmt der Regler FollowPath, prüft die gepolsterte Kontur selbst gegen die Felder der
 # Kostenkarte und biegt ab; im engen Gang (etwa neben einem Wandstück hinter der Tür)
 # bräche er ab. Platz heißt: Amadeus kann sich dort frei drehen (platz_bei mindestens der
@@ -128,7 +128,7 @@ DAHINTER_KOSTEN_MAX_KONTUR = 98
 DAHINTER_WEIT_M = 1.20
 ZIEL_TOLERANZ_M = 0.15          # xy_goal_tolerance im Realprofil (ein Test hält sie gleich)
 
-# Paket Annäherung, Mittellinie des Durchgangs (KONZEPT 10.41): Eine enge Tür mit einer
+# Paket Annäherung, Mittellinie des Durchgangs (KONZEPT 2.46): Eine enge Tür mit einer
 # Laibung oder einem Wandstück daneben ist ein kurzer Gang. Die Mitte seiner engsten Stelle
 # ist dann nicht die beste gerade Linie hindurch (Simulation auf der Karte der
 # Laborwohnung: an drei von vier Durchfahrten zweier enger Türen streifte die Kontur auf

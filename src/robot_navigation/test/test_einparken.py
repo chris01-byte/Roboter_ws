@@ -715,7 +715,7 @@ def test_punkt_dahinter_rueckt_vor_eine_wand_quer():
     assert ep.dahinter_kontur(kosten(d), g, neu, (TUER_X, 2.15), (0.0, 1.0), 0.05) is None
 
 
-# --- Paket Annäherung: Mittellinie des Durchgangs (KONZEPT 10.41) ----------------------------
+# --- Paket Annäherung: Mittellinie des Durchgangs (KONZEPT 2.46) ----------------------------
 
 FEIN = 0.01
 GANG_WEG = tw.gerade((0.5, 0.6), (3.0, 0.6)) + tw.gerade((3.0, 0.6), (3.0, 3.3))[1:]
