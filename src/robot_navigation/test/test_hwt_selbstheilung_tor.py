@@ -64,7 +64,7 @@ def test_ohne_schalter_bleibt_die_laufende_fahrt_gesperrt():
 @pytest.mark.parametrize('aenderung', [
     {'_status': dict(FAHRT, state='canceling')},
     {'_status': dict(FAHRT, cancel_pending=True)},
-    {'_status': dict(FAHRT, phase='wartet')},
+    {'_status': dict(FAHRT, phase='karte_pruefen')},
     {'_status': dict(FAHRT, active_command={'type': 'explore'})},
     {'_status': {}}, {'_status': None},
     {'_estop_clear': False},
@@ -165,6 +165,47 @@ def test_echter_aussetzer_haelt_an_heilt_und_die_fahrt_geht_weiter():
     assert 1.2 <= dauer <= 2.0, dauer                          # 1 s gesund + 0,3 s Ruhe
     assert health.latched_fault is None
     assert gate._hwt_resume_pending is False
+
+
+# --- wartende Raumfahrt: Sperre loest sich, das Tor bleibt fuer Nav2 zu ------
+WARTET = dict(FAHRT, phase='wartet')
+
+
+def test_wartende_fahrt_loest_die_sperre_nach_einer_sekunde_ruhe():
+    """Sonst kaeme eine Fahrt mit verlorenem Standort nie frei: Sie wartet auf
+    den Standort, und die Schritte der Suche brauchen ein offenes Tor."""
+    gate, health, output, _, logs = fahrendes_tor()
+    gate._command = Twist()                                    # Nav2 ohne Ziel
+    t = time.monotonic()
+    for schritt in range(20):
+        takt(gate, health, t + 0.05 * schritt, _status=dict(WARTET))
+        assert gate._hwt_resume_pending is True, schritt
+    takt(gate, health, t + 1.01, _status=dict(WARTET))
+    assert gate._hwt_resume_pending is False
+    assert gate._hwt_resume_at == t + 1.01
+    assert any('die Raumfahrt wartet' in zeile for zeile in logs)
+    # Nav2-Befehle bleiben in dieser Phase gesperrt
+    assert tor.room_motion_authorized(gate._status) is False
+    assert not output or all(m.linear.x == 0.0 for m in output)
+
+
+@pytest.mark.parametrize('aenderung', [
+    {'_hwt_selbstheilung': False},
+    {'_hwt_neuer_auftrag': True},                              # Motoren stumm
+    {'_status': dict(WARTET, cancel_pending=True)},
+    {'_status': dict(WARTET, state='canceling')},
+    {'_status': dict(WARTET, active_command={'type': 'explore'})},
+    {'_status': dict(WARTET, active_command=None)},
+    {'twist': [0.05, 0.0, 0.0, 0.0, 0.0, 0.0]},
+])
+def test_wartende_fahrt_gegenfaelle(aenderung):
+    gate, health, _, _, _ = fahrendes_tor()
+    gate._command = Twist()
+    t = time.monotonic()
+    for schritt in range(60):
+        takt(gate, health, t + 0.05 * schritt,
+             **{'_status': dict(WARTET), **aenderung})
+    assert gate._hwt_resume_pending is True
 
 
 # --- lange geschwiegen: nie von selbst weiter --------------------------------
