@@ -56,6 +56,29 @@ verworfen und kontrolliert rebased; Fahrt und Motor werden gesperrt/gestoppt,
 der bestehende Client bleibt erhalten. Eine Abweichung der in H2 verriegelten
 Treiberwerte sperrt ebenfalls sofort und wird nicht durch Reconnects kaschiert.
 
+### Unbeantworteter Stopp und Selbstheilung (21.12.2026)
+
+Ein Stopp gilt als offen, bis beide Motoren ihn bestätigen. Solange er offen
+ist, geht er alle 0,3 s noch einmal hinaus, nach drei Fehlschlägen über einen
+neu geöffneten Port am abgenommenen FTDI-Adapter. Das gilt immer, auch bei
+verriegeltem Encoder-Kern.
+
+`encoder_selbstheilung` (Vorgabe `false`, nur beim Start setzbar, verlangt
+`encoder_timing_recovery_enabled`) hebt die Verriegelung bis zum Neustart auf:
+Jeder Fehler hält weiter sofort an; danach lässt der Knoten den Stopp
+bestätigen und nimmt die Messung mit neuer Zählerbasis wieder auf. Antwortet
+der Bus nicht oder war der Adapter weg, öffnet er den Port neu, mit derselben
+Prüfung wie beim Start (Alias, Trennung vom HWT601, Seriennummer), und schreibt
+die Rampen neu. Gefahren wird erst nach fünf gültigen Messungen. Bleibend
+gesperrt sind abweichende Treiberwerte und ein verlorener Ausgabeprozess. Die
+Pose in `/odom` springt dabei nicht; der kurze Weg während der Lücke fehlt in
+ihr. Gedacht ist der Schalter für die Raumfahrt, wo die Ortung auf der
+gespeicherten Karte diesen Weg ausgleicht (KONZEPT 10.42). Für das Kartieren
+gilt weiter: Eine unterbrochene Odometrie braucht einen neuen Anfang.
+
+Stand der Heilung: `encoder_timing_recovery.heilung` in
+`/base_hardware/state_json`.
+
 Encoder-`/odom` wird nur zu einem neuen gültigen Positionspaar publiziert
 (Ziel etwa 20 Hz); `/base_hardware/state_json` bleibt beim 50-Hz-Node-Takt.
 

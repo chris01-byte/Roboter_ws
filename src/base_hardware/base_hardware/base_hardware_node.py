@@ -78,6 +78,15 @@ else:
 STOPP_PAUSE_S = 0.3
 STOPP_NEUER_CLIENT_NACH = 3
 
+# Selbstheilung (KONZEPT 10.42), Parameter encoder_selbstheilung, Vorgabe false.
+# Jeder Fehler der Radsensoren haelt weiter sofort an. Neu ist nur, dass der
+# Knoten danach selbst weitermacht: Stopp bestaetigen lassen, Verbindung und
+# Einstellungen neu pruefen, neue Zaehlerbasis. Bleibend gesperrt sind weiter
+# falsche Encoder-Einstellungen und ein verlorener Ausgabeprozess.
+HEILUNG_PAUSE_S = 0.3           # naechster Versuch: Bus gesund oder Stopp offen
+HEILUNG_BUS_PAUSE_S = 2.0       # naechster Versuch mit neu geoeffnetem Port
+HEILUNG_GUTE_PAARE = 5          # so viele gueltige Messungen vor der Weiterfahrt
+
 
 @dataclass
 class WheelCommand:
@@ -197,6 +206,8 @@ class BaseHardware(Node):
         self.declare_parameter('encoder_stale_timeout_s', 0.30)
         self.declare_parameter('encoder_max_recovery_gap_s', 2.0)
         self.declare_parameter('encoder_timing_recovery_enabled', False)
+        self.declare_parameter('encoder_selbstheilung', False,
+                               ParameterDescriptor(read_only=True))
         self.declare_parameter('encoder_max_delta_factor', 1.5)
         self.declare_parameter('encoder_failure_stop_count', 5)
 
@@ -270,6 +281,7 @@ class BaseHardware(Node):
         if self.encoder_timing_recovery_enabled:
             self.encoder_max_recovery_gap_s = min(self.encoder_max_recovery_gap_s, .18)
             self.encoder_stale_timeout_s = min(self.encoder_stale_timeout_s, .18)
+        self.encoder_selbstheilung = bool(gp('encoder_selbstheilung').value)
         self.encoder_max_delta_factor = float(gp('encoder_max_delta_factor').value)
         self.encoder_failure_stop_count = int(gp('encoder_failure_stop_count').value)
         self.odom_frame_id = str(gp('odom_frame_id').value)
@@ -337,6 +349,11 @@ class BaseHardware(Node):
             and self.encoder_tracker else None)
         self.encoder_owner_aliases = CheckedBaseAliases(BASE_ALIAS,HWT601_ALIAS)
         self.encoder_owner_usb = CheckedUsbIdentity()
+        self.heilung = None             # laufende Selbstheilung (_heilen)
+        self.heilungen = 0
+        self.heilung_letzte_s = None
+        self.heilung_laengste_s = None
+        self.heilung_letzter_grund = None
         self.encoder_measurement_stamp = None
         self.encoder_last_ros_measurement_ns = None
         self.encoder_last_poll = 0.0
@@ -388,6 +405,10 @@ class BaseHardware(Node):
             self._guard_runtime_parameters)
         self.timer = self.create_timer(1.0 / self.update_rate, self._update)
 
+        if self.encoder_selbstheilung:
+            self.get_logger().info(
+                'Selbstheilung der Radsensoren: Ein Fehler haelt an, sperrt aber '
+                'nicht bis zum Neustart; der Antrieb verbindet sich selbst neu.')
         if not self.dry_run and not self.allow_rs485:
             self.get_logger().error(
                 'dry_run=false, aber allow_rs485=false. RS485 bleibt blockiert. '
@@ -456,6 +477,12 @@ class BaseHardware(Node):
             raise ValueError('odometry_source muss encoder_position oder speed sein')
         if self.encoder_failure_stop_count < 1:
             raise ValueError('encoder_failure_stop_count muss >= 1 sein')
+        if self.encoder_selbstheilung and not (
+                self.encoder_timing_recovery_enabled
+                and self.odometry_source == 'encoder_position'):
+            raise ValueError(
+                'encoder_selbstheilung:=true verlangt encoder_timing_recovery_enabled:=true '
+                'und odometry_source encoder_position')
         if self.encoder_expected_segment < 0 or self.encoder_expected_resolution < 0:
             raise ValueError('Erwartete Encoderregister muessen >= 0 sein')
         if (not math.isfinite(self.encoder_counts_per_motor_revolution) or
@@ -568,6 +595,7 @@ class BaseHardware(Node):
             if self.odometry_source == "encoder_position":
                 if encoder_ready:
                     self._poll_encoder_feedback()
+                self._heilung_abschliessen()
                 motion_allowed = self._encoder_motion_allowed()
             else:
                 self._poll_speed_feedback()
@@ -732,6 +760,14 @@ class BaseHardware(Node):
             # This is the shared state contract, not a passive source claim.
             payload['encoder_timing_recovery']['read_only'] = False
             payload['encoder_timing_recovery']['actuator_output'] = True
+            if getattr(self, 'encoder_selbstheilung', False):
+                payload['encoder_timing_recovery']['selbstheilung'] = True
+                payload['encoder_timing_recovery']['heilung'] = self._heilung_stand()
+                # Bis zum Ende der Heilung faehrt der Knoten nicht. Das soll das
+                # Fahrtor sehen und die ganze Kette anhalten, statt dass sie nach
+                # 0,3 s mit vollem Tempo weiterschiebt.
+                if self.heilung is not None:
+                    payload['encoder_feedback_ok'] = False
         self.state_pub.publish(String(data=json.dumps(payload)))
 
     # ======================= RS485 / Modbus ============================
@@ -915,7 +951,10 @@ class BaseHardware(Node):
         core = getattr(self, 'encoder_timing_core', None)
         if core is not None and core.fault_reason is not None:
             self._send_stop_if_needed()
-            self._stopp_wiederholen()
+            if self._heilbar():
+                self._heilen(core)
+            else:
+                self._stopp_wiederholen()
             return
         """Verbindung selbstheilend halten.
 
@@ -1034,6 +1073,100 @@ class BaseHardware(Node):
             f'links={left_ok}, rechts={right_ok}; Reconnect erforderlich')
         self._mark_bus_fault('stop_nicht_bestaetigt')
         return False
+
+    # ------------------- Selbstheilung (KONZEPT 10.42) ------------------
+    def _heilbar(self):
+        return (getattr(self, 'encoder_selbstheilung', False)
+                and not self.encoder_config_fault_latched
+                and not getattr(self, 'feedback_output_fault_latched', False))
+
+    def _heilen(self, core):
+        """Ein Versuch, die Radsensoren nach einem Fehler wieder aufzunehmen.
+
+        Zwei Wege: Antwortet der Bus (verspaetete oder unvollstaendige Messung),
+        genuegen ein bestaetigter Stopp und eine neue Zaehlerbasis. Antwortet er
+        nicht oder ist der Adapter weg, wird der Port neu geoeffnet, nach
+        derselben Pruefung wie beim Start (Alias, Trennung vom HWT601,
+        Seriennummer des FTDI-Adapters). Die Fahrt gibt erst
+        _heilung_abschliessen frei.
+        """
+        now = time.monotonic()
+        if self.heilung is None:
+            self.heilung = {'seit': now, 'grund': core.fault_reason,
+                            'versuche': 0, 'letzter': -math.inf}
+            self.get_logger().warn(
+                f'Radsensoren gestoert ({core.fault_reason}): Motoren halten, '
+                'der Antrieb stellt die Messung selbst wieder her.')
+        bus_antwortet = (self.rs485_ready and
+                         not core.fault_reason.startswith('basisport_nicht_sicher'))
+        pause = (HEILUNG_PAUSE_S if bus_antwortet or self.stopp_offen
+                 else HEILUNG_BUS_PAUSE_S)
+        if now - self.heilung['letzter'] < pause:
+            return
+        self.heilung['letzter'] = now
+        self.heilung['versuche'] += 1
+        if bus_antwortet:
+            if not self._stop_both_motors(force=True):
+                return              # ab jetzt mit neu geoeffnetem Port
+            self._neuer_encoderkern()
+            self._prepare_encoder_reconnect()
+            return                  # Einstellungen und Basis liest _update sofort
+        aliases = CheckedBaseAliases(BASE_ALIAS, HWT601_ALIAS)
+        usb = CheckedUsbIdentity()
+        try:
+            usb(aliases(self.rs485_port))
+        except EncoderShadowError as fehler:
+            self.get_logger().error(f'Antrieb nicht erreichbar: {fehler}',
+                                    throttle_duration_sec=10.0)
+            self._stopp_wiederholen()
+            return
+        self.encoder_owner_aliases, self.encoder_owner_usb = aliases, usb
+        self._neuer_encoderkern()
+        self._connect_modbus()      # Stopp, Rampen, Einstellungen, Basis
+
+    def _neuer_encoderkern(self):
+        """Unverriegelter Kern an derselben Odometrie; Zaehler laufen weiter."""
+        alt = self.encoder_timing_core
+        neu = EncoderShadowCore(
+            self.encoder_tracker, max_pair_read_duration_s=alt.max_pair_read_duration_s)
+        for name in ('complete_pair_count', 'rejected_pair_count', 'published_count',
+                     'baseline_count', 'diagnostic_pair_count', 'timing_recovered_count',
+                     'startup_overrun_retries', 'first_timing_rejection',
+                     'last_timing_rejection', 'last_rejected_pair_duration_s',
+                     'maximum_pair_duration_s', 'maximum_attempted_pair_duration_s'):
+            setattr(neu, name, getattr(alt, name))
+        self.encoder_timing_core = neu
+
+    def _heilung_abschliessen(self):
+        """Nach HEILUNG_GUTE_PAARE gueltigen Messungen darf wieder gefahren werden."""
+        if getattr(self, 'heilung', None) is None:
+            return
+        core = self.encoder_timing_core
+        if not core.ready or self.stopp_offen or core._healthy_pairs < HEILUNG_GUTE_PAARE:
+            return
+        dauer = time.monotonic() - self.heilung['seit']
+        self.heilungen += 1
+        self.heilung_letzte_s = dauer
+        self.heilung_laengste_s = max(self.heilung_laengste_s or 0.0, dauer)
+        self.heilung_letzter_grund = self.heilung['grund']
+        self.get_logger().warn(
+            f"Radsensoren wieder gesund nach {dauer:.1f} s "
+            f"({self.heilung['versuche']} Versuch(e), Grund: {self.heilung['grund']}).")
+        self.heilung = None
+
+    def _heilung_stand(self):
+        laufend = self.heilung or {}
+        return {
+            'laeuft': self.heilung is not None,
+            'seit_s': (time.monotonic() - laufend['seit'] if laufend else None),
+            'grund': laufend.get('grund'),
+            'versuche': laufend.get('versuche', 0),
+            'stopp_offen': self.stopp_offen,
+            'heilungen': self.heilungen,
+            'letzte_s': self.heilung_letzte_s,
+            'laengste_s': self.heilung_laengste_s,
+            'letzter_grund': self.heilung_letzter_grund,
+        }
 
     def _stopp_wiederholen(self):
         """Nicht bestaetigten Stopp wiederholen, bis beide Motoren antworten.
@@ -1335,6 +1468,8 @@ class BaseHardware(Node):
 
     def _encoder_motion_allowed(self):
         if getattr(self, 'feedback_output_fault_latched', False):
+            return False
+        if getattr(self, 'heilung', None) is not None:
             return False
         core = getattr(self, 'encoder_timing_core', None)
         if core is not None and not core.ready:
