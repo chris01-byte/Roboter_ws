@@ -253,6 +253,77 @@ def test_flur_laengs_nicht_am_rand_unabhaengig_von_der_reihenfolge(raster):
         assert nachher[0] == pytest.approx(vorher[0], abs=1e-12)
 
 
+@pytest.mark.parametrize('ursprung', [(0.0, 0.0, 0.0), (-3.217, 1.4, 0.0),
+                                      (2.0, -1.0, 0.3)])
+@pytest.mark.parametrize('raster', (0.03, 0.05, 0.029999999329447746))
+def test_fenster_wertet_wie_mapscorer(raster, ursprung):
+    """Gemeinsame Rechnung des Fensters gleich ``MapScorer.score``, auch am
+    Kartenrand und mit gedrehtem Ursprung."""
+    grid = T.GRUNDRISSE['a'](0.03 if raster < 0.04 else 0.05)
+    scorer = MapScorer(grid, raster, *ursprung)
+    rng = np.random.default_rng(12)
+    punkte = T.scan(scorer.occupied, raster, LAGEN['a'][0], rng)
+    endpunkte = endpunkte_des_starts(punkte)
+    wege = build_ray_samples(punkte, T.LASER_X_M, 0.0, 0.0, 120)
+    versaetze, _ = pc.window_offsets(TOLERANZ_M, TOLERANZ_GIER)
+    ecke = scorer.grid_centers_to_world(3.1, 4.2)
+    mitte = scorer.grid_centers_to_world(*(0.5 * np.asarray(grid.shape)))
+    geprueft = 0
+    for x, y in (ecke, mitte):
+        lage = (float(x), float(y), float(rng.uniform(-3.0, 3.0)))
+        moeglich = pc.possible_base_poses(
+            scorer, lage[0] + versaetze[:, 0], lage[1] + versaetze[:, 1])
+        ist = pc._window_scores(
+            scorer, lage, versaetze, moeglich, endpunkte, wege)
+        soll, _ = scorer.score(
+            lage[0] + versaetze[moeglich, 0], lage[1] + versaetze[moeglich, 1],
+            lage[2] + versaetze[moeglich, 2], endpunkte, wege)
+        np.testing.assert_allclose(ist[moeglich], soll, rtol=0.0, atol=1e-12)
+        assert np.all(np.isneginf(ist[~moeglich]))
+        geprueft += int(np.count_nonzero(moeglich))
+    assert geprueft > 1000
+
+
+def test_nachruecken_bleibt_wo_der_scan_nichts_unterscheidet():
+    """Langer Flur: laengs passen viele Lagen gleich gut. Nachgerueckt wird
+    nur quer und im Winkel; die beste Lage waere laengs Zufall."""
+    _, scorer = karte('b', 0.03)
+    wahr = (3.0, 1.1, 0.0)
+    for saat in range(4):
+        punkte = T.scan(scorer.occupied, 0.03, wahr, np.random.default_rng(saat))
+        geglaubt = (wahr[0] + 0.02, wahr[1] + 0.12, math.radians(5.0))
+        ziel = pc.nearest_good_pose(
+            scorer, geglaubt, punkte, laser_translation_x=T.LASER_X_M,
+            laser_translation_y=0.0, laser_yaw_rad=0.0, tolerance_m=TOLERANZ_M,
+            tolerance_yaw_rad=TOLERANZ_GIER)
+        assert abs(ziel[1] - wahr[1]) <= 0.05
+        assert abs(ziel[2] - wahr[2]) <= math.radians(1.5)
+        assert abs(ziel[0] - geglaubt[0]) <= 0.05
+
+
+@pytest.mark.parametrize('plan,raster,index', FAELLE)
+def test_nachruecken_bringt_die_lage_zurueck(plan, raster, index):
+    grid, scorer = karte(plan, raster)
+    wahr = LAGEN[plan][index]
+    rng = np.random.default_rng(40 + index)
+    punkte = T.scan(scorer.occupied, raster, wahr, rng)
+    geglaubt = T.versetzt(wahr, 0.2, rng.uniform(-3.0, 3.0), 5.0)
+    if not pc.possible_base_poses(scorer, [geglaubt[0]], [geglaubt[1]])[0]:
+        pytest.skip('Versatz endet in der Wand')
+    ziel = pc.nearest_good_pose(
+        scorer, geglaubt, punkte, laser_translation_x=T.LASER_X_M,
+        laser_translation_y=0.0, laser_yaw_rad=0.0, tolerance_m=TOLERANZ_M,
+        tolerance_yaw_rad=TOLERANZ_GIER)
+    fehler = math.dist(ziel[:2], wahr[:2])
+    if (plan, index) == ('b', 0):
+        # Laengs im langen Flur unterscheidet der Scan wenig: Dort bleibt ein
+        # Rest, quer nicht.
+        assert abs(ziel[1] - wahr[1]) <= 0.05 and fehler < 0.15
+    else:
+        assert fehler <= 0.08
+    assert abs(pc.normalize_angle(ziel[2] - wahr[2])) <= math.radians(2.5)
+
+
 # ---------------------------------------------------------------------------
 # Urteile
 # ---------------------------------------------------------------------------

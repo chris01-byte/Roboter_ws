@@ -108,6 +108,7 @@ class MapScorer:
         self.origin_yaw = float(origin_yaw)
         self.origin_cos = math.cos(self.origin_yaw)
         self.origin_sin = math.sin(self.origin_yaw)
+        self._lattice = None
 
     def grid_centers_to_world(self, rows, columns):
         local_x = (columns + 0.5) * self.resolution
@@ -129,6 +130,12 @@ class MapScorer:
             (columns >= 0) & (columns < self.width)
             & (rows >= 0) & (rows < self.height))
         return rows, columns, inside
+
+    def lattice(self, reach_m: float) -> '_LatticeScorer':
+        """Tabellen fuer Lagen auf dem Kartenraster, je Karte einmal gebaut."""
+        if self._lattice is None or self._lattice.reach_m < reach_m:
+            self._lattice = _LatticeScorer(self, reach_m)
+        return self._lattice
 
     def candidate_cells(self):
         """(Zeilen, Spalten) der Grobsuche: jede vierte zulaessige Zelle."""
@@ -264,12 +271,14 @@ class _LatticeScorer:
     Lagen sind ``(Spalte + Bruch, Zeile + Bruch)`` in Zellen; der Bruch ist
     fuer alle Lagen eines Aufrufs gleich. Dann verschiebt sich jeder Punkt
     der Wolke je Blickrichtung um eine feste Zahl ganzer Zellen. Der Rand der
-    Tabellen ist breiter als der weiteste Punkt: Ausserhalb der Karte zaehlt
-    ein Endpunkt null und ein Strahlweg als belegt, wie in ``score``.
+    Tabellen ist breiter als der weiteste Punkt (``reach_m`` ab einer Zelle
+    der Karte): Ausserhalb der Karte zaehlt ein Endpunkt null und ein
+    Strahlweg als belegt, wie in ``score``.
     """
 
     def __init__(self, scorer: MapScorer, reach_m: float):
         self.scorer = scorer
+        self.reach_m = float(reach_m)
         self.pad = int(math.ceil(reach_m / scorer.resolution)) + 2
         self.stride = scorer.width + 2 * self.pad
         likelihood = np.exp(
@@ -316,6 +325,33 @@ class _LatticeScorer:
             scores[:, index] += 0.22 * np.mean(self.free[cells], axis=1)
         return scores, endpoint_ratios
 
+    def score_places(self, columns, rows, place_column, place_row, yaws,
+                     endpoint_points, ray_points):
+        """Wertungen ``[Ort, Blickrichtung]`` fuer Orte neben dem Raster.
+
+        ``columns`` und ``rows`` sind die vorkommenden Spalten und Zeilen in
+        Zellen mit Bruch; Ort ``i`` steht bei ``columns[place_column[i]]``,
+        ``rows[place_row[i]]``. Je Spalte und je Zeile zaehlt so eine
+        Rechnung statt einer je Ort; die Schrittweite ist frei. Nur Karten
+        mit ungedrehtem Ursprung.
+        """
+        scores = np.zeros((len(place_column), yaws.size), dtype=np.float64)
+        for index, yaw in enumerate(yaws):
+            cosine = math.cos(yaw) / self.scorer.resolution
+            sine = math.sin(yaw) / self.scorer.resolution
+            for points, table, weight in (
+                    (endpoint_points, self.likelihood, 0.78),
+                    (ray_points, self.free, 0.22)):
+                column = np.floor(
+                    columns[:, None] + cosine * points[:, 0]
+                    - sine * points[:, 1]).astype(np.int64) + self.pad
+                row = np.floor(
+                    rows[:, None] + sine * points[:, 0]
+                    + cosine * points[:, 1]).astype(np.int64) + self.pad
+                cells = (row * self.stride)[place_row] + column[place_column]
+                scores[:, index] += weight * np.mean(table[cells], axis=1)
+        return scores
+
 
 @dataclass(frozen=True)
 class ScanCloud:
@@ -361,7 +397,7 @@ def search_cloud(scorer: MapScorer, cloud: ScanCloud) -> SearchResult:
     clouds = (
         cloud.coarse_endpoints, cloud.coarse_rays,
         cloud.refine_endpoints, cloud.refine_rays)
-    lattice = _LatticeScorer(scorer, REFINE_POSITION_M + max(
+    lattice = scorer.lattice(REFINE_POSITION_M + max(
         float(np.max(np.hypot(points[:, 0], points[:, 1])))
         for points in clouds))
     admissible = (

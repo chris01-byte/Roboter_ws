@@ -68,6 +68,11 @@ EDGE_MARGIN = 1.0 / REFINE_RAYS
 # haelt die Gleichheit fest.
 RAY_PATH_BEAMS = 120
 RAY_PATH_FRACTIONS = (0.2, 0.4, 0.6, 0.8)
+# Nachruecken (nearest_good_pose): So viel schlechter als die beste Lage darf
+# die naehere werten (rund vier von 720 Strahlen; gemessen, KONZEPT 10.42). Ein
+# Grad Drehung zaehlt dabei wie ein Zentimeter Weg.
+NEAREST_MARGIN = 0.006
+NEAREST_YAW_M_PER_RAD = 0.01 / math.radians(1.0)
 # Abtastung des Strahlwegs: halbe Zelle, damit duenne schraege Waende nicht
 # uebersprungen werden.
 RAY_TRACE_STEP_CELLS = 0.5
@@ -269,50 +274,65 @@ def _closest_best(scores, offsets, candidates):
     return int(tied[order[0]])
 
 
-def best_pose_in_window(scorer: MapScorer, pose: Pose2D, endpoints: np.ndarray,
-                        ray_points: np.ndarray, *, tolerance_m: float,
-                        tolerance_yaw_rad: float
-                        ) -> Tuple[Pose2D, bool, Optional[float]]:
-    """(beste Innenlage nach Feinsuche, am Rand ja/nein, Rand minus Innen).
+def _window_scores(scorer: MapScorer, pose: Pose2D, offsets: np.ndarray,
+                   possible: np.ndarray, endpoints: np.ndarray,
+                   ray_points: np.ndarray) -> np.ndarray:
+    """Wertung jeder moeglichen Fensterlage; -inf, wo keine sein kann.
 
-    Nur Lagen, an denen Amadeus stehen kann (in der Karte, nicht belegt).
-    Am Rand heisst: die beste Randlage wertet um mehr als EDGE_MARGIN besser
-    als die beste Innenlage. Bei Gleichstand gewinnt innen; die Reihenfolge
-    der Aufzaehlung entscheidet nichts.
+    Die Lagen des Fensters teilen sich Spalten, Zeilen und Blickrichtungen;
+    die Tabellen des Rasters rechnen sie deshalb gemeinsam (KONZEPT 10.42).
+    Die Wertungen sind die von ``MapScorer.score``; ein Test vergleicht beide.
+    Bei gedrehtem Kartenursprung rechnet ``score`` jede Lage fuer sich.
     """
-    x, y, yaw = _finite_pose(pose)
-    endpoints = _points(endpoints, 'Endpunkte')
-    ray_points = _points(ray_points, 'Strahlwege')
-    offsets, inner = window_offsets(tolerance_m, tolerance_yaw_rad)
-    pose_x = x + offsets[:, 0]
-    pose_y = y + offsets[:, 1]
-    pose_yaw = yaw + offsets[:, 2]
-    possible = possible_base_poses(scorer, pose_x, pose_y)
-    inner_possible = inner & possible
-    if not np.any(inner_possible):
-        raise ValueError('Im Fenster liegt keine Lage, an der Amadeus stehen kann')
     scores = np.full(offsets.shape[0], -np.inf, dtype=np.float64)
-    scores[possible], _ = scorer.score(
-        pose_x[possible], pose_y[possible], pose_yaw[possible],
-        endpoints, ray_points, chunk_size=128)
-    inner_best = float(np.max(scores[inner_possible]))
-    edge_possible = ~inner & possible
-    if np.any(edge_possible):
-        edge_margin = float(np.max(scores[edge_possible])) - inner_best
-    else:
-        edge_margin = None
-    at_edge = edge_margin is not None and edge_margin > EDGE_MARGIN
+    if scorer.origin_yaw != 0.0:
+        scores[possible], _ = scorer.score(
+            pose[0] + offsets[possible, 0], pose[1] + offsets[possible, 1],
+            pose[2] + offsets[possible, 2], endpoints, ray_points,
+            chunk_size=128)
+        return scores
+    step_x, column = np.unique(offsets[possible, 0], return_inverse=True)
+    step_y, row = np.unique(offsets[possible, 1], return_inverse=True)
+    step_yaw, turn = np.unique(offsets[possible, 2], return_inverse=True)
+    places, place = np.unique(
+        column * step_y.size + row, return_inverse=True)
+    reach = max(
+        float(np.max(np.hypot(points[:, 0], points[:, 1])))
+        for points in (endpoints, ray_points))
+    scores[possible] = scorer.lattice(reach).score_places(
+        (pose[0] + step_x - scorer.origin_x) / scorer.resolution,
+        (pose[1] + step_y - scorer.origin_y) / scorer.resolution,
+        places // step_y.size, places % step_y.size, pose[2] + step_yaw,
+        endpoints, ray_points)[place, turn]
+    return scores
 
-    index = _closest_best(scores, offsets, inner_possible)
+
+def _window(scorer: MapScorer, pose: Pose2D, endpoints: np.ndarray,
+            ray_points: np.ndarray, tolerance_m: float,
+            tolerance_yaw_rad: float):
+    """(Versaetze, Maske innen, Maske moeglich, Wertungen) um eine Lage."""
+    offsets, inner = window_offsets(tolerance_m, tolerance_yaw_rad)
+    possible = possible_base_poses(
+        scorer, pose[0] + offsets[:, 0], pose[1] + offsets[:, 1])
+    if not np.any(inner & possible):
+        raise ValueError('Im Fenster liegt keine Lage, an der Amadeus stehen kann')
+    return offsets, inner, possible, _window_scores(
+        scorer, pose, offsets, possible, endpoints, ray_points)
+
+
+def _refined(scorer: MapScorer, pose: Pose2D, offset: np.ndarray, choose,
+             endpoints: np.ndarray, ray_points: np.ndarray,
+             tolerance_m: float, tolerance_yaw_rad: float) -> Pose2D:
+    """Feinsuche um eine Innenlage; ``choose`` waehlt aus den Wertungen."""
+    x, y, yaw = pose
     fine_steps = np.asarray((-FINE_STEP_M, 0.0, FINE_STEP_M))
     fine_yaws = np.radians((-FINE_YAW_DEG, 0.0, FINE_YAW_DEG))
     fine_x, fine_y, fine_yaw = (
         values.ravel() for values in np.meshgrid(
             fine_steps, fine_steps, fine_yaws, indexing='ij'))
     fine_offsets = np.column_stack((
-        offsets[index, 0] + fine_x, offsets[index, 1] + fine_y,
-        offsets[index, 2] + fine_yaw))
-    # Die beste Lage bleibt innerhalb der Toleranz des Starts.
+        offset[0] + fine_x, offset[1] + fine_y, offset[2] + fine_yaw))
+    # Die Lage bleibt innerhalb der Toleranz des Starts.
     tolerance_m = _positive(tolerance_m, 'Positionstoleranz')
     tolerance_yaw_rad = _positive(tolerance_yaw_rad, 'Winkeltoleranz')
     fine_inner = (
@@ -325,12 +345,74 @@ def best_pose_in_window(scorer: MapScorer, pose: Pose2D, endpoints: np.ndarray,
         x + fine_offsets[fine_possible, 0], y + fine_offsets[fine_possible, 1],
         yaw + fine_offsets[fine_possible, 2], endpoints, ray_points)
     # Die Mitte der Feinsuche ist die gewaehlte Innenlage selbst.
-    fine_index = _closest_best(fine_scores, fine_offsets, fine_possible)
-    best = (
-        x + float(fine_offsets[fine_index, 0]),
-        y + float(fine_offsets[fine_index, 1]),
-        normalize_angle(yaw + float(fine_offsets[fine_index, 2])))
+    index = choose(fine_scores, fine_offsets, fine_possible)
+    return (
+        x + float(fine_offsets[index, 0]), y + float(fine_offsets[index, 1]),
+        normalize_angle(yaw + float(fine_offsets[index, 2])))
+
+
+def best_pose_in_window(scorer: MapScorer, pose: Pose2D, endpoints: np.ndarray,
+                        ray_points: np.ndarray, *, tolerance_m: float,
+                        tolerance_yaw_rad: float
+                        ) -> Tuple[Pose2D, bool, Optional[float]]:
+    """(beste Innenlage nach Feinsuche, am Rand ja/nein, Rand minus Innen).
+
+    Nur Lagen, an denen Amadeus stehen kann (in der Karte, nicht belegt).
+    Am Rand heisst: die beste Randlage wertet um mehr als EDGE_MARGIN besser
+    als die beste Innenlage. Bei Gleichstand gewinnt innen; die Reihenfolge
+    der Aufzaehlung entscheidet nichts.
+    """
+    pose = _finite_pose(pose)
+    endpoints = _points(endpoints, 'Endpunkte')
+    ray_points = _points(ray_points, 'Strahlwege')
+    offsets, inner, possible, scores = _window(
+        scorer, pose, endpoints, ray_points, tolerance_m, tolerance_yaw_rad)
+    inner_best = float(np.max(scores[inner & possible]))
+    edge_possible = ~inner & possible
+    if np.any(edge_possible):
+        edge_margin = float(np.max(scores[edge_possible])) - inner_best
+    else:
+        edge_margin = None
+    at_edge = edge_margin is not None and edge_margin > EDGE_MARGIN
+    best = _refined(
+        scorer, pose, offsets[_closest_best(scores, offsets, inner & possible)],
+        _closest_best, endpoints, ray_points, tolerance_m, tolerance_yaw_rad)
     return best, bool(at_edge), edge_margin
+
+
+def _closest_good(scores, offsets, candidates):
+    """Index der naechsten Lage, die fast so gut wertet wie die beste."""
+    indices = np.flatnonzero(candidates)
+    good = indices[scores[indices] >= np.max(scores[indices]) - NEAREST_MARGIN]
+    way = np.hypot(offsets[good, 0], offsets[good, 1]) + (
+        NEAREST_YAW_M_PER_RAD * np.abs(offsets[good, 2]))
+    return int(good[int(np.argmin(way))])
+
+
+def nearest_good_pose(scorer: MapScorer, pose: Pose2D, laser_points: np.ndarray,
+                      *, laser_translation_x: float, laser_translation_y: float,
+                      laser_yaw_rad: float, tolerance_m: float,
+                      tolerance_yaw_rad: float) -> Pose2D:
+    """Kleinstes Nachruecken, mit dem der Scan (fast) am besten passt.
+
+    Entlang eines Flurs oder einer glatten Wand passen viele Lagen gleich
+    gut; die beste ist dort Zufall. Verschoben wird deshalb nur, was der Scan
+    wirklich unterscheidet. Gemessen (540 Faelle, acht erfundene Grundrisse
+    und die Laborkarte): Fehler im Mittel 18 cm vorher, 4 cm danach; nie mehr als
+    5 cm schlechter als vorher, mit der besten Lage in 4 Faellen.
+    """
+    pose = _finite_pose(pose)
+    points = _points(laser_points, 'Laserpunkte')
+    laser = (
+        float(laser_translation_x), float(laser_translation_y),
+        float(laser_yaw_rad))
+    endpoints = transform_points(select_evenly(points, REFINE_RAYS), *laser)
+    ray_points = build_ray_samples(points, *laser, RAY_PATH_BEAMS)
+    offsets, inner, possible, scores = _window(
+        scorer, pose, endpoints, ray_points, tolerance_m, tolerance_yaw_rad)
+    return _refined(
+        scorer, pose, offsets[_closest_good(scores, offsets, inner & possible)],
+        _closest_good, endpoints, ray_points, tolerance_m, tolerance_yaw_rad)
 
 
 def majority_supports(hits: int, contradicting: int, rays: int) -> bool:
