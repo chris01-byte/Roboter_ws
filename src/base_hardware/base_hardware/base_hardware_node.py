@@ -33,6 +33,7 @@
 
 import json
 import math
+import os
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -48,7 +49,8 @@ from std_msgs.msg import String
 from tf2_ros import TransformBroadcaster
 
 from .encoder_shadow_reader import (EncoderShadowCore, EncoderPair, shadow_status_payload,
-    CheckedBaseAliases, CheckedUsbIdentity, EncoderShadowError, BASE_ALIAS, HWT601_ALIAS)
+    CheckedBaseAliases, CheckedUsbIdentity, EncoderShadowError, BASE_ALIAS, HWT601_ALIAS,
+    validate_base_usb_identity)
 from rclpy.time import Time
 
 from .encoder_odometry import (
@@ -68,6 +70,13 @@ except Exception:  # pragma: no cover - auf Entwicklungs-PC evtl. nicht installi
     ModbusSerialClient = None
 else:
     ModbusSerialClient = _ModbusSerialClient
+
+
+# Ein Stopp, den nicht beide Motoren bestaetigt haben, wird so oft wiederholt,
+# bis sie antworten (_stopp_wiederholen). Ein Motor, der den Befehl nicht
+# gehoert hat, dreht sonst mit dem letzten Sollwert weiter.
+STOPP_PAUSE_S = 0.3
+STOPP_NEUER_CLIENT_NACH = 3
 
 
 @dataclass
@@ -293,6 +302,11 @@ class BaseHardware(Node):
         self.last_modbus_write = 0.0
         self.last_sent_left_rpm = None
         self.last_sent_right_rpm = None
+        # True ab dem ersten Schreiben eines Fahrbefehls und nach jedem nicht
+        # bestaetigten Stopp; False erst, wenn beide Motoren Stopp bestaetigen.
+        self.stopp_offen = False
+        self.stopp_letzter_versuch = -math.inf
+        self.stopp_versuche = 0
         self.rs485_ready = False
         # Gemessene Rueckmeldung (None = noch keine gueltige Messung)
         self.last_feedback_read = 0.0
@@ -788,6 +802,42 @@ class BaseHardware(Node):
             'RS485 Initialisierung vollstaendig bestaetigt. '
             'Raeder muessen frei drehen, Not-Aus bereithalten.')
 
+    def _modbus_client_schliessen(self):
+        if self.modbus_client is not None:
+            try:
+                self.modbus_client.close()
+            except Exception as exc:
+                self.get_logger().warn(f'Alten RS485-Client schliessen fehlgeschlagen: {exc}')
+            self.modbus_client = None
+
+    def _modbus_client_oeffnen(self):
+        """Neuer, verbundener Client am festen Basisport oder None (nur Stopp)."""
+        if ModbusSerialClient is None:
+            return None
+        client = None
+        try:
+            # Nie auf einen fremden Adapter schreiben: Hinter dem Alias muss
+            # genau der abgenommene FTDI-Adapter (Seriennummer) stecken.
+            validate_base_usb_identity(os.path.realpath(self.rs485_port))
+            client = ModbusSerialClient(
+                port=self.rs485_port, baudrate=self.baudrate, bytesize=8,
+                parity='N', stopbits=1, timeout=self.modbus_timeout_s,
+                retries=self.modbus_retries)
+            if client.connect():
+                return client
+            grund = 'Port nicht zu oeffnen'
+        except Exception as exc:
+            grund = exc
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+        self.get_logger().error(
+            f'Stopp nicht zustellbar, {self.rs485_port}: {grund}',
+            throttle_duration_sec=5.0)
+        return None
+
     def _prepare_encoder_reconnect(self):
         if self.encoder_tracker is not None:
             self.encoder_tracker.reset_baseline()
@@ -865,6 +915,7 @@ class BaseHardware(Node):
         core = getattr(self, 'encoder_timing_core', None)
         if core is not None and core.fault_reason is not None:
             self._send_stop_if_needed()
+            self._stopp_wiederholen()
             return
         """Verbindung selbstheilend halten.
 
@@ -930,6 +981,7 @@ class BaseHardware(Node):
             last_left_setpoint not in (None, 0) or
             last_right_setpoint not in (None, 0))
 
+        self.stopp_offen = True
         if not self._write_motor_setpoint(self.left_motor_id, left_rpm):
             self._handle_drive_write_failure('sollwert_links')
             return False
@@ -964,7 +1016,8 @@ class BaseHardware(Node):
 
     def _stop_both_motors(self, force=False):
         if (not force and self.last_sent_left_rpm == 0.0 and
-                self.last_sent_right_rpm == 0.0):
+                self.last_sent_right_rpm == 0.0 and
+                not getattr(self, 'stopp_offen', False)):
             return True
         if not self.rs485_ready:
             return False
@@ -973,12 +1026,46 @@ class BaseHardware(Node):
         if left_ok and right_ok:
             self.last_sent_left_rpm = 0.0
             self.last_sent_right_rpm = 0.0
+            self.stopp_offen = False
             return True
+        self.stopp_offen = True
         self.get_logger().error(
             f'Stop nicht von beiden Motoren bestaetigt: '
             f'links={left_ok}, rechts={right_ok}; Reconnect erforderlich')
         self._mark_bus_fault('stop_nicht_bestaetigt')
         return False
+
+    def _stopp_wiederholen(self):
+        """Nicht bestaetigten Stopp wiederholen, bis beide Motoren antworten.
+
+        Mit encoder_timing_recovery verbindet _ensure_rs485 bei verriegeltem
+        Kern nicht mehr neu, und _stop_both_motors schreibt ohne rs485_ready
+        nichts. Bis K-6v blieb es deshalb nach EINEM unbeantworteten Stopp bis
+        zum Neustart dabei. Hier geht nur der Stopp noch einmal hinaus: zuerst
+        ueber den offenen Port, nach mehreren Fehlschlaegen ueber einen neu
+        geoeffneten. Fahren gibt das nicht frei; der Kern bleibt verriegelt.
+        """
+        if not getattr(self, 'stopp_offen', False):
+            return
+        now = time.monotonic()
+        if now - self.stopp_letzter_versuch < STOPP_PAUSE_S:
+            return
+        self.stopp_letzter_versuch = now
+        self.stopp_versuche += 1
+        if (self.modbus_client is None
+                or self.stopp_versuche % STOPP_NEUER_CLIENT_NACH == 0):
+            self._modbus_client_schliessen()
+            self.modbus_client = self._modbus_client_oeffnen()
+            if self.modbus_client is None:
+                return
+        self.rs485_ready = True         # nur fuer diesen Stoppversuch
+        bestaetigt = self._stop_both_motors(force=True)
+        self.rs485_ready = False
+        if bestaetigt:
+            self.get_logger().warn(
+                f'Stopp von beiden Motoren bestaetigt (nach {self.stopp_versuche} '
+                'Wiederholung(en)); Fahren bleibt gesperrt.')
+            self.stopp_versuche = 0
 
     def _handle_drive_write_failure(self, stage):
         self.get_logger().error(
@@ -1417,7 +1504,8 @@ class BaseHardware(Node):
 
     def destroy_node(self):
         try:
-            if self.rs485_ready:
+            if self.rs485_ready or (getattr(self, 'stopp_offen', False)
+                                    and self.modbus_client is not None):
                 self._write_motor_stop(self.left_motor_id)
                 self._write_motor_stop(self.right_motor_id)
             if self.modbus_client is not None:
