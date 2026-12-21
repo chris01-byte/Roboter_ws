@@ -3,11 +3,15 @@ from pathlib import Path
 import sys
 
 import numpy as np
+import pytest
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import lage_testdaten as lt  # noqa: E402
+from robot_navigation import global_scan_matcher as gsm  # noqa: E402
 from robot_navigation.global_scan_matcher import (  # noqa: E402
     MapScorer,
     ScanCandidate,
@@ -92,3 +96,108 @@ def test_two_independent_scans_must_agree_before_seeding_amcl():
         first, wrong,
         maximum_position_error_m=0.20,
         maximum_yaw_error_rad=math.radians(8.0))
+
+
+# --- Rechenweg der Suche (KONZEPT 10.42) --------------------------------------
+def _suche_wie_vorher(scorer, points, laser):
+    """Die Suche vor der Umstellung auf das Kartenraster, Zeile fuer Zeile."""
+    coarse_endpoints = gsm.transform_points(
+        gsm.select_evenly(points, gsm.COARSE_RAYS), *laser)
+    coarse_rays = gsm.build_ray_samples(points, *laser, 48)
+    positions_x, positions_y = scorer.candidate_positions()
+    yaws = np.radians(np.arange(-180, 180, gsm.COARSE_YAW_STEP_DEG))
+    pose_x = np.repeat(positions_x, yaws.size)
+    pose_y = np.repeat(positions_y, yaws.size)
+    pose_yaw = np.tile(yaws, positions_x.size)
+    coarse_scores, _ = scorer.score(
+        pose_x, pose_y, pose_yaw, coarse_endpoints, coarse_rays)
+    seeds = gsm._distinct_best(pose_x, pose_y, pose_yaw, coarse_scores, 12)
+    offsets = np.arange(
+        -gsm.REFINE_POSITION_M, gsm.REFINE_POSITION_M + 0.001, scorer.resolution)
+    yaw_offsets = np.radians(
+        np.arange(-gsm.REFINE_YAW_DEG, gsm.REFINE_YAW_DEG + 1))
+    refined = []
+    for seed_x, seed_y, seed_yaw, _, _ in seeds:
+        offset_x, offset_y, offset_yaw = np.meshgrid(
+            offsets, offsets, yaw_offsets, indexing='ij')
+        refined.append((
+            (seed_x + offset_x).ravel(), (seed_y + offset_y).ravel(),
+            (seed_yaw + offset_yaw).ravel()))
+    pose_x, pose_y, pose_yaw = (np.concatenate(v) for v in zip(*refined))
+    valid = scorer.valid_base_poses(pose_x, pose_y)
+    pose_x, pose_y, pose_yaw = pose_x[valid], pose_y[valid], pose_yaw[valid]
+    scores, ratios = scorer.score(
+        pose_x, pose_y, pose_yaw,
+        gsm.transform_points(
+            gsm.select_evenly(points, gsm.REFINE_RAYS), *laser),
+        gsm.build_ray_samples(points, *laser, 120), chunk_size=128)
+    best = gsm._distinct_best(pose_x, pose_y, pose_yaw, scores, 8)
+    return tuple(
+        ScanCandidate(
+            x, y, math.atan2(math.sin(yaw), math.cos(yaw)), score,
+            float(ratios[index]))
+        for x, y, yaw, score, index in best)
+
+
+@pytest.mark.parametrize('name, raster, saat', [
+    ('a', 0.05, 1), ('b', 0.05, 2), ('b', 0.03, 3), ('c', 0.05, 4)])
+def test_search_on_the_map_lattice_equals_the_former_search(name, raster, saat):
+    """Schneller, aber dieselben Kandidaten in derselben Reihenfolge."""
+    rng = np.random.default_rng(saat)
+    gitter = lt.GRUNDRISSE[name](raster)
+    scorer = MapScorer(gitter, raster, -1.37, 0.42)
+    rows, columns = np.nonzero(
+        (gitter == 0) & (scorer.clearance >= gsm.ROBOT_CLEARANCE_M))
+    index = rng.integers(rows.size)
+    lage = (
+        (columns[index] + 0.5) * raster, (rows[index] + 0.5) * raster,
+        float(rng.uniform(-3.0, 3.0)))
+    welt = lt.verstellt(gitter, raster, rng, 4, 4, meide=((*lage[:2], 0.45),))
+    points = lt.scan(welt, raster, lage, rng)
+    laser = (lt.LASER_X_M, 0.0, 0.0)
+    result = gsm.search_global_pose(
+        scorer, points, laser_translation_x=laser[0],
+        laser_translation_y=laser[1], laser_yaw_rad=laser[2])
+    former = _suche_wie_vorher(scorer, points, laser)
+    assert len(result.candidates) == len(former)
+    for new, old in zip(result.candidates, former):
+        assert (new.x_m, new.y_m, new.yaw_rad) == pytest.approx(
+            (old.x_m, old.y_m, old.yaw_rad), abs=1e-9)
+        assert new.score == pytest.approx(old.score, abs=1e-9)
+        assert new.endpoint_within_0_15_m_ratio == pytest.approx(
+            old.endpoint_within_0_15_m_ratio, abs=1e-9)
+    assert result.valid_scan_points == points.shape[0]
+
+
+def test_search_finds_the_place_on_a_rotated_map_origin():
+    """Ein gedrehter Kartenursprung verschiebt nur den Rahmen, nicht den Ort."""
+    raster, yaw = 0.05, 0.3
+    rng = np.random.default_rng(7)
+    gitter = lt.GRUNDRISSE['b'](raster)
+    lage = (7.5, 3.5, 0.8)
+    points = lt.scan(gitter == 100, raster, lage, rng)
+    scorer = MapScorer(gitter, raster, 2.0, -1.0, yaw)
+    best = gsm.search_global_pose(
+        scorer, points, laser_translation_x=lt.LASER_X_M,
+        laser_translation_y=0.0, laser_yaw_rad=0.0).best
+    expected = (
+        2.0 + math.cos(yaw) * lage[0] - math.sin(yaw) * lage[1],
+        -1.0 + math.sin(yaw) * lage[0] + math.cos(yaw) * lage[1])
+    assert math.hypot(best.x_m - expected[0], best.y_m - expected[1]) < 0.08
+    assert gsm.angular_difference(best.yaw_rad, lage[2] + yaw) < math.radians(2.0)
+
+
+def test_search_refuses_unusable_scans_and_maps():
+    gitter = lt.GRUNDRISSE['c'](0.05)
+    scorer = MapScorer(gitter, 0.05, 0.0, 0.0)
+    laser = dict(
+        laser_translation_x=0.0, laser_translation_y=0.0, laser_yaw_rad=0.0)
+    for points in (
+            np.zeros((49, 2)), np.zeros((60, 3)), np.full((60, 2), np.nan)):
+        with pytest.raises(ValueError):
+            gsm.search_global_pose(scorer, points, **laser)
+    eng = np.full((20, 20), 100, dtype=np.int16)
+    eng[8:12, 8:12] = 0
+    with pytest.raises(RuntimeError):
+        gsm.search_global_pose(
+            MapScorer(eng, 0.05, 0.0, 0.0), np.ones((60, 2)), **laser)

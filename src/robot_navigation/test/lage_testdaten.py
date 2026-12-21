@@ -175,3 +175,32 @@ def versetzt(lage, abstand, richtung, gier_deg):
     x, y, gier = lage
     return (x + abstand * math.cos(richtung), y + abstand * math.sin(richtung),
             gier + math.radians(gier_deg))
+
+
+def verstellt(gitter, raster, rng, neu, weg, meide=()):
+    """Welt = Karte mit ``neu`` neuen und ``weg`` fehlenden Dingen (Scheiben).
+
+    ``meide``: (x, y, Abstand) bleiben frei von neuen Dingen.
+    """
+    belegt = gitter == 100
+    welt = belegt.copy()
+    h, w = welt.shape
+    frei_r, frei_c = np.nonzero(gitter == 0)
+    belegt_r, belegt_c = np.nonzero(belegt)
+    yy, xx = np.mgrid[0:h, 0:w]
+    for _ in range(weg):
+        i = rng.integers(belegt_r.size)
+        radius = rng.uniform(0.10, 0.35) / raster
+        welt[(yy - belegt_r[i]) ** 2 + (xx - belegt_c[i]) ** 2
+             <= radius * radius] = False
+    for _ in range(neu):
+        for _ in range(50):
+            i = rng.integers(frei_r.size)
+            radius = rng.uniform(0.04, 0.25)
+            mx, my = (frei_c[i] + 0.5) * raster, (frei_r[i] + 0.5) * raster
+            if all(math.hypot(mx - x, my - y) > radius + abstand
+                   for x, y, abstand in meide):
+                welt[(yy - frei_r[i]) ** 2 + (xx - frei_c[i]) ** 2
+                     <= (radius / raster) ** 2] = True
+                break
+    return welt
