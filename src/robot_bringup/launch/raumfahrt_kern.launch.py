@@ -694,17 +694,22 @@ def _freikommen_wert(context):
 #    durch die enge Tür (NAV2_ANNAEHERUNG, dritte bzw. vierte Datei);
 #  - tuerweg_planer mit annaeherung true: Drehkreis und Punkt hinter der Tür aus
 #    der gepolsterten Kontur (einparken.DREHFORM_KONTUR), die gerade Strecke als
-#    eigene Etappe mit dem Regler „Gerade“.
+#    eigene Etappe mit dem Regler „Gerade“;
+#  - angelernte Durchfahrten (10.37) bleiben ungenutzt (KONZEPT 10.42): Auf ihnen
+#    weicht Amadeus nie aus und fährt gar nicht, sobald Laserbild und Standort
+#    nicht zusammenpassen. In K-6v stand er deshalb dreimal in der Labortür. Die
+#    Dateien bleiben liegen; ohne annaeherung gelten sie wie bisher.
 # Mit false (Vorgabe) startet alles wie vor dem Paket.
 ANNAEHERUNG = 'annaeherung'
 ANNAEHERUNG_VORGABE = 'false'
 KOLLISIONSMONITOR_ANNAEHERUNG = os.path.join(CONFIG, 'kollisionsmonitor_annaeherung.yaml')
 NAV2_ANNAEHERUNG = os.path.join(CONFIG, 'nav2_annaeherung.yaml')
-ANNAEHERUNG_PARAMETER = {'annaeherung': True}
+ANNAEHERUNG_PARAMETER = {'annaeherung': True, 'durchfahrten_ordner': ''}
 ANNAEHERUNG_MELDUNG = (
     'Annäherung (annaeherung:=true): Der Kollisionsmonitor bremst vor Hindernissen an der '
     'gepolsterten Kontur, statt 12 cm davor jede Bewegung anzuhalten; Drehen und '
-    'Zurückweichen bleiben möglich. Planer und Einparken rechnen mit der echten Kontur.')
+    'Zurückweichen bleiben möglich. Planer und Einparken rechnen mit der echten Kontur. '
+    'Angelernte Durchfahrten bleiben ungenutzt.')
 ANNAEHERUNG_GRUND_EINPARKEN = (
     'annaeherung:=true nur zusammen mit einparken:=true (Drehkreis, Punkt hinter der Tür '
     'und Regler „Gerade“ gehören zum Einparken); nichts gestartet.')

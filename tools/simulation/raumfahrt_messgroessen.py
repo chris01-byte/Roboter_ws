@@ -370,13 +370,14 @@ SCHALTER_NACHWEIS[('einparken', 'true')] = {
                                          '~/.local/share/amadeus/durchfahrten',
                                      'scan_thema': '/scan_normiert'}}}
 # Paket Annäherung (KONZEPT 10.40): kein Knoten mehr; der Türweg-Knoten bekommt annaeherung
-# true (raumfahrt_kern.launch.py ANNAEHERUNG_PARAMETER), der Kollisionsmonitor lädt
+# true und keinen Ordner für angelernte Durchfahrten (raumfahrt_kern.launch.py
+# ANNAEHERUNG_PARAMETER), der Kollisionsmonitor lädt
 # kollisionsmonitor_annaeherung.yaml (Annaeherung und Rückhalt StopKontur), der Regler
 # nav2_annaeherung.yaml als letzte Datei (Regler „Gerade“). Den Planer-Kreis (robot_radius
 # der globalen Kostenkarte, Knoten /global_costmap/global_costmap) prüft der Lauf nicht; ein
 # Vertragstest hält Datei und Start fest.
 SCHALTER_NACHWEIS[('annaeherung', 'true')] = {
-    'parameter': {EINPARKEN_KNOTEN: {'annaeherung': True},
+    'parameter': {EINPARKEN_KNOTEN: {'annaeherung': True, 'durchfahrten_ordner': ''},
                   'collision_monitor': {'polygons': ['Annaeherung', 'StopKontur']},
                   'controller_server': {'controller_plugins': ['FollowPath', 'Durchfahrt',
                                                                'Gerade']}}}

@@ -4,7 +4,8 @@ Mit annaeherung:=true (nur zusammen mit einparken:=true) dieselben Knoten wie
 mit einparken:=true; anders sind nur: der Kollisionsmonitor lädt
 kollisionsmonitor_annaeherung.yaml statt kollisionsmonitor_raumfahrt.yaml,
 planner_server und controller_server bekommen nav2_annaeherung.yaml als
-letzte Datei, tuerweg_planer den Parameter annaeherung, und eine Meldung mehr.
+letzte Datei, tuerweg_planer den Parameter annaeherung und keinen Ordner für
+angelernte Durchfahrten (KONZEPT 10.42), und eine Meldung mehr.
 Mit false oder ohne das Argument derselbe Lauf wie vorher.
 """
 import sys
@@ -31,7 +32,10 @@ AN = 'annaeherung'
 MELDUNG_AN = (
     'Annäherung (annaeherung:=true): Der Kollisionsmonitor bremst vor Hindernissen an der '
     'gepolsterten Kontur, statt 12 cm davor jede Bewegung anzuhalten; Drehen und '
-    'Zurückweichen bleiben möglich. Planer und Einparken rechnen mit der echten Kontur.')
+    'Zurückweichen bleiben möglich. Planer und Einparken rechnen mit der echten Kontur. '
+    'Angelernte Durchfahrten bleiben ungenutzt.')
+# für den Türweg-Knoten; ohne Ordner holt er keine angelernte Durchfahrt
+WERTE_AN = {'annaeherung': True, 'durchfahrten_ordner': ''}
 
 __all__ = ['karte']        # Fixture aus dem Vertrag des Einparkens
 
@@ -66,7 +70,7 @@ def _datei(knoten, ende):
 def test_konstanten_des_kerns():
     kern = _modul(KERN)
     assert kern.ANNAEHERUNG == AN and kern.ANNAEHERUNG_VORGABE == 'false'
-    assert kern.ANNAEHERUNG_PARAMETER == {'annaeherung': True}
+    assert kern.ANNAEHERUNG_PARAMETER == WERTE_AN
     assert kern.ANNAEHERUNG_MELDUNG == MELDUNG_AN
     assert Path(kern.KOLLISIONSMONITOR_ANNAEHERUNG).name == 'kollisionsmonitor_annaeherung.yaml'
     assert Path(kern.NAV2_ANNAEHERUNG).name == 'nav2_annaeherung.yaml'
@@ -217,10 +221,13 @@ def test_mit_annaeherung_monitor_planer_regler_und_knoten(karte, tmp_path, monke
     regler = [Path(str(p)).name for p in an.eins('controller_server').parameter
               if str(p).endswith('.yaml')]
     assert regler.index('nav2_einparken.yaml') < regler.index('nav2_annaeherung.yaml')
-    # Türweg-Knoten: Parameter annaeherung
+    # Türweg-Knoten: Parameter annaeherung, nach den Werten des Einparkens (die letzte
+    # Angabe gilt: kein Ordner für angelernte Durchfahrten)
     tw_ep, tw_an = ep.eins('tuerweg_planer'), an.eins('tuerweg_planer')
-    assert PARAMETER in tw_an.parameter and {'annaeherung': True} in tw_an.parameter
-    assert [p for p in tw_an.parameter if p != {'annaeherung': True}] == tw_ep.parameter
+    assert PARAMETER in tw_an.parameter and WERTE_AN in tw_an.parameter
+    assert tw_an.parameter.index(PARAMETER) < tw_an.parameter.index(WERTE_AN)
+    assert [p for p in tw_an.parameter if p != WERTE_AN] == tw_ep.parameter
+    assert PARAMETER['durchfahrten_ordner'] and WERTE_AN['durchfahrten_ordner'] == ''
     # alle anderen Knoten gleich
     geaendert = {'collision_monitor', 'planner_server', 'controller_server', 'tuerweg_planer'}
     assert ({k.name: k for k in an.knoten if k.name not in geaendert}

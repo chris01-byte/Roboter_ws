@@ -650,6 +650,7 @@ if [ "$ANNAEHERUNG" = "true" ]; then
     echo "Annäherung (annaeherung:=true) – der Kollisionsmonitor bremst vor Hindernissen an der"
     echo "gepolsterten Kontur statt 12 cm davor anzuhalten; Drehen und Zurückweichen bleiben"
     echo "möglich. Liegt etwas näher als etwa 2 cm am Gehäuse, hält er jede Bewegung an."
+    echo "Angelernte Durchfahrten bleiben dabei ungenutzt."
     ZUSTAND="$ZUSTAND --annaeherung"
 fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
