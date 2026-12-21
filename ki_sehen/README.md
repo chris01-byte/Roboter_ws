@@ -158,13 +158,13 @@ pip install transformers
 Zuerst der Sucher von heute:
 
 ```bash
-python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 --sucher yoloworld:yolov8s-worldv2.pt
+python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 --grau Glas --sucher yoloworld:yolov8s-worldv2.pt
 ```
 
 Dann die Anwärter. Jedes Paar aus Sucher und Prüfer wird mit ausgewertet:
 
 ```bash
-python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 \
+python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 --grau Glas \
   --sucher yoloworld:yolov8s-worldv2.pt --sucher yoloworld:yolov8l-worldv2.pt \
   --sucher yoloe:yoloe-26s-seg.pt --sucher yoloe:yoloe-26l-seg.pt \
   --pruefer gdino:tiny --pruefer gdino:base --pruefer llmdet:base \
@@ -193,7 +193,7 @@ an der Beschriftung: ein Foto ohne eingezeichnete Tasse, in dem doch eine
 steht. Diese Fotos nennt der Vergleich ohne neuen Modelllauf:
 
 ```bash
-python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 --nur-auswerten --nachpruefen 15 \
+python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 --grau Glas --nur-auswerten --nachpruefen 15 \
   --sucher yoloworld:yolov8s-worldv2.pt --sucher yoloworld:yolov8l-worldv2.pt \
   --sucher yoloe:yoloe-26s-seg.pt --sucher yoloe:yoloe-26l-seg.pt \
   --pruefer gdino:tiny --pruefer gdino:base --pruefer llmdet:base
@@ -211,7 +211,8 @@ Zwei Auswerteregeln, ebenfalls ohne Modelllauf (an denselben Befehl mit
   welcher Klasse. Hält ein Modell ein Glas eher für „drinking glass“ als für
   „cup“, zählt dort keine Tasse.
 - `--grau Glas`: Tassen-Treffer auf einem eingezeichneten Glas zählen weder
-  als Fund noch als Fehler.
+  als Fund noch als Fehler. Seit E-S9 (21.12.2026) gilt das immer; die
+  Befehle oben enthalten es schon.
 
 Der Bericht nennt in der Zeile „Regeln“, was gegolten hat.
 ## Sicherheit und Daten

@@ -4,11 +4,22 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.1).
 
 ## Nächster Schritt
 
-**Glas-Frage messen und entscheiden (E-S9):** Ohne Modelllauf drei
-Auswertungen auf dem KI-Rechner: `--eine-klasse-je-ort`, `--grau Glas` und
-beides zusammen (Befehle in der [README](README.md), Schritt 6). Danach
-entscheidet Christopher, ob ein als Tasse erkanntes Glas als Fehler zählt.
-Damit steht fest, welches Modell der Sucher wird.
+**Ergebnis mit dem Werkzeug bestätigen:** Christopher hat entschieden: „Glas
+ist kein Fehler“ (E-S9, 21.12.2026). Die Zahlen mit Glas als Grauklasse
+stammen bisher aus einem eigenen Skript des Agenten. Auf dem KI-Rechner ohne
+Modelllauf mit `vergleichen.py --nur-auswerten --grau Glas` bestätigen. Hält
+das Ergebnis, ist llmdet base allein der Sucher. Danach S-2: das Modell in
+den Knoten `semantic_perception` bringen (heute kennt er nur YOLO-World) und
+im Stand den Ort gegen das Maßband prüfen (B3).
+
+## 21.12.2026: Entscheidung E-S9 – Glas ist kein Fehler
+
+Christopher am 21.12.2026: „Glas ist kein Fehler“. Ein als Tasse erkanntes
+Glas zählt in S-1 weder als Fund noch als Fehler (`--grau Glas`). Begründung
+im Gespräch: Jeder Fund wird mit Bild in der App bestätigt (E-S4); fährt
+Amadeus zu einem Glas, lehnt Christopher ab. Mit dieser Regel erfüllte im
+Skript des Agenten llmdet base allein alle Kriterien (Abschnitt unten). Die
+Befehle in README und AUFTRAG enthalten jetzt `--grau Glas`.
 
 ## 21.12.2026: Nachprüfung der Beschriftung – die Modelle halten Gläser für Tassen
 

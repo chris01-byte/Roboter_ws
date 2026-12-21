@@ -180,7 +180,7 @@ Punkt 5 wiederholen und die Kamera bei Bedarf wie dort neu starten.
 1. Erst der Sucher von heute:
 
    ```bash
-   python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 --sucher yoloworld:yolov8s-worldv2.pt
+   python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 --grau Glas --sucher yoloworld:yolov8s-worldv2.pt
    ```
 
    Meldet das Werkzeug, dass noch Fotos unbeschriftet sind, Christopher
@@ -189,7 +189,7 @@ Punkt 5 wiederholen und die Kamera bei Bedarf wie dort neu starten.
    Umgebung (Regel 6). Dann alle Anwärter:
 
    ```bash
-   python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 \
+   python3 ki_sehen/werkzeuge/vergleichen.py ~/amadeus_bilder/s1 --grau Glas \
      --sucher yoloworld:yolov8s-worldv2.pt --sucher yoloworld:yolov8l-worldv2.pt \
      --sucher yoloe:yoloe-26s-seg.pt --sucher yoloe:yoloe-26l-seg.pt \
      --pruefer gdino:tiny --pruefer gdino:base --pruefer llmdet:base \
