@@ -44,6 +44,26 @@ Jede Fenster-Nummer wird hoechstens einmal bearbeitet (nur aufsteigend; ein
 Waechter-Neustart beginnt bei 1 und bleibt unbearbeitet). Im Leerlauf sendet
 der Knoten keine Fahrbefehle. Grenzen an drei Stellen unabhaengig: Fahrtor
 (zaehlt selbst), Waechter (Schritte je Verlust), dieser Knoten.
+
+Kurze Schritte vorwaerts (``forward_step``, Vorgabe false, KONZEPT 10.42):
+Der Projektinhaber will, dass Amadeus einen verlorenen Standort „durch kurze
+Fahrtwege“ selbst ermittelt. Drehen bringt am meisten (gemessen: von 41 auf
+79 % der Orte mit einer Vierteldrehung), geht aber nur mit 0,50 m Platz
+ringsum. Darum waehlt der Knoten je Fenster nach dem juengsten Scan:
+
+- zuerst zwei Vierteldrehungen, wo Platz ist;
+- sonst, und danach zuerst, gerade vorwaerts: 0,15 bis 0,30 m mit 0,05 m/s
+  (bestaetigte Grenze fuer Bewegung in ungesehenem Raum), so weit, dass vor
+  der gepolsterten Kontur 0,20 m frei bleiben; nie rueckwaerts, dort sieht
+  der Laser nichts;
+- die dritte Drehung bleibt fuer den Fall, dass vorn kein Platz ist.
+
+Hoechstens drei Drehungen und drei Schritte je Verlust; das Fahrtor zaehlt
+unabhaengig mit (allow_look_around_step). Ein Schritt vorwaerts endet
+ausserdem, wenn vorn weniger als 0,15 m frei sind, Amadeus schief faehrt
+oder die Raeder nicht folgen. Meldet das Fahrtor einen Halt der Radsensoren
+(``drive_status_topic``), lehnt der Knoten ab, statt gegen das geschlossene
+Tor zu senden.
 """
 
 import json
@@ -114,6 +134,30 @@ SETTLE_TIME_S = 1.0
 STOP_LEAD_DEG = 3.0
 # Nach dem Ziel oder einem Abbruch 0,5 s Nullbefehle, dann Schweigen.
 STOP_ZERO_S = 0.5
+# Schritte vorwaerts (forward_step, Kopf). Das Tempo ist die bestaetigte
+# Grenze fuer Bewegung in ungesehenem Raum: Dinge niedriger als die
+# Laserebene (etwa 0,75 m) sieht Amadeus auch vorn nicht.
+FORWARD_SPEED_MPS = LOOK_AROUND_BLIND_SPEED_MPS
+STEP_LENGTH_M = 0.30
+# Kuerzer bringt keine neue Ansicht (multi_view_match: ab 0,10 m).
+STEP_LENGTH_MIN_M = 0.15
+# So viel bleibt nach dem Schritt vor der gepolsterten Kontur frei: ueber dem
+# Halt waehrend der Fahrt (turn_area.LANE_STOP_M) und dem Haltebereich des
+# Kollisionsmonitors (0,10 m davor).
+STEP_RESERVE_M = 0.20
+# Nachlauf aus 0,05 m/s: Bremsrampe und Laufzeit, hoechstens 1 cm.
+STEP_LEAD_M = 0.01
+# Schiefer faehrt nur, wer auf einer Seite haengt (ein stehendes Rad dreht
+# ihn mit 8 Grad/s).
+FORWARD_MAX_YAW_DEG = 6.0
+MAX_TURNS = 3
+MAX_FORWARD_STEPS = 3
+# So viele Drehungen kommen vor dem ersten Schritt vorwaerts, wo beides geht.
+TURNS_FIRST = 2
+# Sensorstand des Fahrtors (/fusion/hwt601/status_json), etwa 5 Hz; Frist wie
+# mission_manager.weiterfahrt.
+DRIVE_STATUS_TIMEOUT_S = 1.5
+DRIVE_STATUS_MAX_BYTES = 256 * 1024
 # Fenster-Nummer kommt mit 5 Hz; aelter als 0,5 s heisst: weg.
 WINDOW_TIMEOUT_S = 0.5
 # Fristen wie im Fahrtor: localization_timeout_s, estop_timeout_s,
@@ -140,12 +184,23 @@ REASON_ODOM_STALE = 'Odometrie fehlt oder veraltet'
 REASON_ODOM_INVALID = 'Odometrie nicht endlich'
 REASON_NOT_STILL = 'Amadeus steht nicht still'
 REASON_TIMEOUT = 'Zeit für den Schritt abgelaufen'
+REASON_NO_ROOM = 'weder zum Drehen noch nach vorn genug Platz'
+REASON_USED_UP = 'Schritte für diesen Standortverlust aufgebraucht'
+REASON_LANE = 'Weg nach vorn nicht mehr frei'
+REASON_FORWARD_STALL = 'Räder folgen beim Vorwärtsfahren nicht'
+REASON_SKEW = 'Amadeus fährt schief, hängt vielleicht an etwas'
+REASON_DRIVE = 'Radsensoren noch nicht bereit'
+REASON_DRIVE_STALE = 'Meldung der Sensorprüfung fehlt'
+REASON_DRIVE_SILENT = (
+    'nach einer Unterbrechung der Motoren keine eigene Bewegung bis zur '
+    'nächsten Freigabe')
 SCAN_IMPLAUSIBLE = 'Laserscan nicht plausibel'
 LASER_POSE_UNKNOWN = 'Lage des Lasers unbekannt'
 RING_UNCOUNTABLE = 'Drehbereich nicht prüfbar'
 
-STATES = ('idle', 'waiting', 'turning', 'stopping', 'settling')
-_ACTIVE = ('waiting', 'turning', 'stopping', 'settling')
+STATES = ('idle', 'waiting', 'turning', 'driving', 'stopping', 'settling')
+_ACTIVE = ('waiting', 'turning', 'driving', 'stopping', 'settling')
+_MOVING = ('turning', 'driving')
 
 START_LOG_UNCONFIRMED = (
     'Umsehen-Knoten ohne Bestätigung des Hecks: kein Sender für Fahrbefehle, '
@@ -156,6 +211,11 @@ START_LOG_CONFIRMED = (
     'Amadeus dreht im Fenster des Wächters von selbst auf der Stelle. Den '
     'Bereich direkt hinter ihm sieht der Laser nicht; nach dem Absetzen nicht '
     'direkt hinter ihm stehen bleiben.')
+START_LOG_FORWARD = (
+    'Mit kurzen Schritten vorwärts (forward_step, KONZEPT 10.42): Amadeus '
+    'fährt dabei auch direkt nach dem Start und ohne Auftrag von selbst '
+    f'höchstens {MAX_FORWARD_STEPS} × {STEP_LENGTH_M:.2f} m vor. Dinge '
+    'niedriger als der Laser sieht er nicht.')
 
 
 def _number(value, label):
@@ -182,6 +242,23 @@ def _wrap(angle):
     return math.atan2(math.sin(angle), math.cos(angle))
 
 
+def drive_status(data):
+    """(bereit, Motoren haben geschwiegen) aus dem Sensorstand des Fahrtors.
+
+    None bei jedem Formfehler: Der letzte gueltige Stand altert dann aus.
+    """
+    if not isinstance(data, str) or len(data) > DRIVE_STATUS_MAX_BYTES:
+        return None
+    try:
+        payload = json.loads(data)
+    except (ValueError, TypeError, RecursionError):
+        return None
+    if not isinstance(payload, dict) or not isinstance(
+            payload.get('hwt_motion_ready'), bool):
+        return None
+    return payload['hwt_motion_ready'], payload.get('umsehen_gesperrt') is True
+
+
 class LookAroundStep:
     """ROS-freier Ablauf eines Umsehen-Schritts je Fenster (Entwurf 3.3).
 
@@ -191,6 +268,10 @@ class LookAroundStep:
     (Abbruch waehrend des Drehens, Ziel erreicht). ``tick`` liefert je Takt
     den Drehbefehl [rad/s], 0.0 fuer einen Nullbefehl oder None (nichts
     senden). ``status`` liefert den Status fuer den Waechter.
+
+    Mit ``forward`` auch kurze Schritte vorwaerts: ``kind`` sagt, ob der
+    Befehl ein Tempo [m/s] (``forward``) oder eine Drehrate (``turn``) ist.
+    Mit ``watch_drive`` zaehlt zusaetzlich ``drive`` (Sensorstand des Tors).
     """
 
     def __init__(self, *, confirmed, angular_speed=ANGULAR_SPEED,
@@ -199,10 +280,17 @@ class LookAroundStep:
                  stall_startup_s=STALL_STARTUP_S, max_drift_m=MAX_DRIFT_M,
                  settle_time_s=SETTLE_TIME_S,
                  ring_max_points=turn_area.RING_MAX_POINTS,
-                 own_max_points=turn_area.OWN_MAX_POINTS):
+                 own_max_points=turn_area.OWN_MAX_POINTS,
+                 forward=False, watch_drive=False):
         if not isinstance(confirmed, bool):
             raise ValueError('rear_unseen_confirmed muss true oder false sein')
+        if not isinstance(forward, bool) or not isinstance(watch_drive, bool):
+            raise ValueError('forward_step muss true oder false sein')
+        if forward and not confirmed:
+            raise ValueError('forward_step verlangt rear_unseen_confirmed')
         self.confirmed = confirmed
+        self.forward = forward
+        self.watch_drive = watch_drive
         self.angular_speed = _positive(angular_speed, 'angular_speed')
         # Wie die Startpruefung des Fahrtors: Die Heckecke laeuft beim Drehen
         # in nie gesehenen Raum, hoechstens mit der bestaetigten Grenze fuer
@@ -265,12 +353,23 @@ class LookAroundStep:
         self._samples = deque()
         self._stop_until = None
         self._pending_turned = False
+        # Schritte vorwaerts und Zaehler seit der letzten Freigabe
+        self.kind = 'turn'
+        self.moved = 0.0               # Weg in Fahrtrichtung [m]
+        self.turns = 0
+        self.forward_steps = 0
+        self.free_ahead = None         # freier Weg vor der Kontur [m]
+        self._start_pose = None
+        self._length = 0.0
+        self._drive_time = None
+        self._drive_ready = False
+        self._drive_silent = False
 
     # -- Zustand --------------------------------------------------------
     @property
     def commanding(self):
         """In diesen Zustaenden hat der Knoten Fahrbefehle gesendet."""
-        return self.state in ('turning', 'stopping')
+        return self.state in ('turning', 'driving', 'stopping')
 
     def _finish(self, result, reason=''):
         assert result in LOOK_AROUND_RESULTS
@@ -300,7 +399,7 @@ class LookAroundStep:
             self._finish('declined', reason)
             self._to_idle()
             return False
-        if self.state == 'turning':
+        if self.state in _MOVING:
             self._finish('aborted', reason)
             self._start_stop(now, turned=False)
             return True
@@ -339,6 +438,7 @@ class LookAroundStep:
         if self._ready and was is not True:
             # Freigabe: der Verlust ist vorbei, ein NOT-AUS darin vergessen.
             self.estop_latched = False
+            self.turns = self.forward_steps = 0
         if self._ready and self.state in _ACTIVE:
             # Freigabe beendet das Umsehen sofort mit einer Null.
             return self._abort(now, REASON_READY)
@@ -356,7 +456,17 @@ class LookAroundStep:
             return self._abort(now, REASON_ESTOP)
         return False
 
-    def scan(self, now, ring_points, problem=None, own_points=0):
+    def drive(self, now, motion_ready, silent=False):
+        """Sensorstand des Fahrtors: Kaeme ein Fahrbefehl gerade durch?"""
+        self._drive_time = now
+        self._drive_ready = motion_ready is True
+        self._drive_silent = silent is not False
+        if self.state in _MOVING and self._drive_problem(now) is not None:
+            return self._abort(now, self._drive_problem(now))
+        return False
+
+    def scan(self, now, ring_points, problem=None, own_points=0,
+             free_ahead=None):
         """Punkte im Drehbereich aus einem plausiblen Scan, sonst None mit Grund.
 
         ``own_points``: Punkte in der gepolsterten Kontur (erste Zahl von
@@ -365,6 +475,8 @@ class LookAroundStep:
         echte Kontur dreht hinein; dann ist der Drehbereich nicht frei.
         Ein nicht zaehlbarer Scan erneuert die Frische nicht; nach
         SCAN_TIMEOUT_S ohne zaehlbaren Scan bricht der Schritt ab.
+        ``free_ahead``: freier Weg vor der Kontur (turn_area.free_ahead) fuer
+        den Schritt vorwaerts; None: unbekannt, nicht frei.
         """
         if (ring_points is None or isinstance(ring_points, bool)
                 or not isinstance(ring_points, int) or ring_points < 0
@@ -376,8 +488,11 @@ class LookAroundStep:
         self._scan_problem = None
         self.ring_points = ring_points
         self.own_points = own_points
+        self.free_ahead = free_ahead
         if self.state == 'turning' and not self._ring_clear():
             return self._abort(now, REASON_RING)
+        if self.state == 'driving' and not self._lane_clear():
+            return self._abort(now, REASON_LANE)
         return False
 
     def odom(self, now, x, y, yaw, v, w):
@@ -400,6 +515,8 @@ class LookAroundStep:
             self._standing_since = now
         current = (float(x), float(y), float(yaw))
         self._pose = current
+        if self.state == 'driving':
+            return self._drive_progress(now)
         if self.state != 'turning':
             return False
         reference = self._reference
@@ -408,13 +525,30 @@ class LookAroundStep:
             self.path += math.hypot(current[0] - reference[0],
                                     current[1] - reference[1])
         self._reference = current
-        self._samples.append((now, self.turned))
-        while (len(self._samples) > 2
-               and now - self._samples[1][0] >= self.stall_time_s):
-            self._samples.popleft()
+        self._sample(now, self.turned)
         if self.path > self.max_drift_m:
             return self._abort(now, REASON_DRIFT)
         if self.turned >= self.target:
+            self._start_stop(now, turned=True)
+            return True
+        return False
+
+    def _sample(self, now, value):
+        self._samples.append((now, value))
+        while (len(self._samples) > 2
+               and now - self._samples[1][0] >= self.stall_time_s):
+            self._samples.popleft()
+
+    def _drive_progress(self, now):
+        """Weg und Schraeglage seit Beginn des Schritts vorwaerts."""
+        x, y, yaw = self._pose
+        x0, y0, yaw0 = self._start_pose
+        self.moved = (math.cos(yaw0) * (x - x0) + math.sin(yaw0) * (y - y0))
+        self.turned = _wrap(yaw - yaw0)
+        self._sample(now, self.moved)
+        if abs(self.turned) > math.radians(FORWARD_MAX_YAW_DEG):
+            return self._abort(now, REASON_SKEW)
+        if self.moved >= self._length - STEP_LEAD_M:
             self._start_stop(now, turned=True)
             return True
         return False
@@ -425,8 +559,51 @@ class LookAroundStep:
             self.own_points, self.ring_points, max_own=self.own_max_points,
             max_ring=self.ring_max_points)
 
+    def _lane_clear(self):
+        """Waehrend der Fahrt: vorn bleibt der Halteabstand frei."""
+        return (self.free_ahead is not None
+                and self.free_ahead >= turn_area.LANE_STOP_M)
+
+    def _forward_length(self):
+        """Laenge eines Schritts vorwaerts nach dem juengsten Scan (0: keiner)."""
+        if self.free_ahead is None:
+            return 0.0
+        length = min(STEP_LENGTH_M, self.free_ahead - STEP_RESERVE_M)
+        return length if length >= STEP_LENGTH_MIN_M else 0.0
+
+    def _choose(self):
+        """Art des naechsten Schritts nach dem juengsten Scan; None: keiner."""
+        turn = self._ring_clear()
+        if not self.forward:
+            return 'turn' if turn else None
+        turn = turn and self.turns < MAX_TURNS
+        ahead = (self._forward_length() > 0.0
+                 and self.forward_steps < MAX_FORWARD_STEPS)
+        if turn and (self.turns < TURNS_FIRST or not ahead):
+            return 'turn'
+        return 'forward' if ahead else None
+
+    def _choice_problem(self):
+        """Warum kein Schritt geht (leer, wenn einer geht)."""
+        if self._choose() is not None:
+            return None
+        if not self.forward:
+            return REASON_RING
+        room = self._ring_clear() or self._forward_length() > 0.0
+        return REASON_USED_UP if room else REASON_NO_ROOM
+
+    def _drive_problem(self, now):
+        """Liesse das Fahrtor gerade fahren (nur mit watch_drive)?"""
+        if not self.watch_drive:
+            return None
+        if not _fresh(self._drive_time, now, DRIVE_STATUS_TIMEOUT_S):
+            return REASON_DRIVE_STALE
+        if self._drive_silent:
+            return REASON_DRIVE_SILENT
+        return None if self._drive_ready else REASON_DRIVE
+
     def _common_problem(self, now):
-        """Gruende fuer Vorpruefung und Drehen, in dieser Rangfolge."""
+        """Gruende fuer Vorpruefung und Bewegung, in dieser Rangfolge."""
         if not _fresh(self._estop_time, now, ESTOP_TIMEOUT_S):
             return REASON_ESTOP_STALE
         if self._estop_pressed is not False:
@@ -443,9 +620,14 @@ class LookAroundStep:
             return self._scan_problem or REASON_SCAN_STALE
         if not _fresh(self._odom_time, now, ODOM_TIMEOUT_S) or self._pose is None:
             return REASON_ODOM_STALE
-        if not self._ring_clear():
-            return REASON_RING
-        return None
+        problem = self._drive_problem(now)
+        if problem is not None:
+            return problem
+        if self.state == 'driving':
+            return None if self._lane_clear() else REASON_LANE
+        if self.state == 'turning':
+            return None if self._ring_clear() else REASON_RING
+        return self._choice_problem()
 
     def _begin(self, now, window_id):
         self._active_window = window_id
@@ -454,6 +636,8 @@ class LookAroundStep:
         self.reason = ''
         self.turned = 0.0
         self.path = 0.0
+        self.moved = 0.0
+        self.kind = 'turn'
         self.revision += 1
         if not self.confirmed:
             self._finish('declined', REASON_REAR_UNSEEN)
@@ -488,11 +672,36 @@ class LookAroundStep:
         if span <= 0.0:
             return True
         rate = (latest - earlier[1]) / span
-        return rate < self.stall_ratio * self.angular_speed
+        return rate < self.stall_ratio * self.command_speed
+
+    @property
+    def command_speed(self):
+        """Tempo [m/s] oder Drehrate [rad/s] des laufenden Schritts."""
+        return (FORWARD_SPEED_MPS if self.kind == 'forward'
+                else self.angular_speed)
+
+    def _start_motion(self, now):
+        self.kind = self._choose()
+        self._turn_started = now
+        self.turned = 0.0
+        self.path = 0.0
+        self.moved = 0.0
+        self._reference = self._pose
+        self._start_pose = self._pose
+        self._samples.clear()
+        self._samples.append((now, 0.0))
+        if self.kind == 'forward':
+            self._length = self._forward_length()
+            self.forward_steps += 1
+            self.state = 'driving'
+        else:
+            self.turns += 1
+            self.state = 'turning'
+        return self.command_speed
 
     # -- Takt -----------------------------------------------------------
     def tick(self, now):
-        """Befehl dieses Takts: Drehrate, 0.0 (Null) oder None (nichts)."""
+        """Befehl dieses Takts (Achse: ``kind``), 0.0 (Null) oder None (nichts)."""
         if self.state == 'waiting':
             problem = self._common_problem(now)
             if problem is not None:
@@ -506,20 +715,14 @@ class LookAroundStep:
             if (self._standing_since is None
                     or now - self._standing_since < self.settle_time_s):
                 return None
-            self.state = 'turning'
-            self._turn_started = now
-            self.turned = 0.0
-            self.path = 0.0
-            self._reference = self._pose
-            self._samples.clear()
-            self._samples.append((now, 0.0))
-            return self.angular_speed
-        if self.state == 'turning':
+            return self._start_motion(now)
+        if self.state in _MOVING:
+            driving = self.state == 'driving'
             problem = self._common_problem(now)
             if problem is None and self.path > self.max_drift_m:
                 problem = REASON_DRIFT
             if problem is None and self._stalled(now):
-                problem = REASON_STALL
+                problem = REASON_FORWARD_STALL if driving else REASON_STALL
             if problem is None and now - self._turn_started > self.step_timeout_s:
                 problem = REASON_TIMEOUT
             if problem is not None:
@@ -527,10 +730,10 @@ class LookAroundStep:
                     self.estop_latched = True
                 self._abort(now, problem)
                 return 0.0
-            if self.turned >= self.target:
+            if not driving and self.turned >= self.target:
                 self._start_stop(now, turned=True)
                 return 0.0
-            return self.angular_speed
+            return self.command_speed
         if self.state == 'stopping':
             if now < self._stop_until:
                 return 0.0
@@ -572,6 +775,15 @@ class LookAroundStep:
 
     def status(self, now, wall_time):
         """Status fuer den Waechter (/localization/look_around_json)."""
+        extra = {} if not self.forward else {
+            'forward_step': True,
+            'step_kind': self.kind,
+            'moved_m': round(self.moved, 3),
+            'free_ahead_m': (None if self.free_ahead is None
+                             else round(self.free_ahead, 2)),
+            'turns': self.turns,
+            'forward_steps': self.forward_steps,
+        }
         return {
             'schema_version': STATUS_SCHEMA,
             'ok': self.inputs_ok(now),
@@ -585,6 +797,7 @@ class LookAroundStep:
             'reason': self.reason or None,
             'estop_latched': self.estop_latched,
             'time': wall_time,
+            **extra,
         }
 
 
@@ -617,6 +830,15 @@ class LocalizationLookAround(Node):
         self._min_valid_points = parameter(
             'scan_min_valid_points', ROOM_SCAN_MIN_VALID_POINTS)
         self._base_frame = parameter('base_frame', 'base_link')
+        # Kurze Schritte vorwaerts (Kopf); der Sensorstand des Fahrtors nur
+        # mit ihnen, leer: nicht pruefen (Simulation ohne HWT).
+        forward_step = parameter('forward_step', False)
+        drive_status_topic = ''
+        if forward_step is True:
+            drive_status_topic = parameter('drive_status_topic', '')
+            if not isinstance(drive_status_topic, str):
+                raise ValueError('drive_status_topic muss ein Name sein')
+            drive_status_topic = drive_status_topic.strip()
         for name, value in (('window_topic', window_topic),
                             ('status_topic', status_topic),
                             ('scan_topic', scan_topic), ('odom_topic', odom_topic),
@@ -635,7 +857,8 @@ class LocalizationLookAround(Node):
             step_angle_deg=step_angle_deg, step_timeout_s=step_timeout_s,
             stall_ratio=stall_ratio, stall_time_s=stall_time_s,
             stall_startup_s=stall_startup_s, max_drift_m=max_drift_m,
-            settle_time_s=settle_time_s)
+            settle_time_s=settle_time_s, forward=forward_step,
+            watch_drive=bool(drive_status_topic))
         self._laser_pose = None
         self._published_revision = -1
 
@@ -655,21 +878,29 @@ class LocalizationLookAround(Node):
         self.create_subscription(
             LaserScan, scan_topic, self._on_scan, qos_profile_sensor_data)
         self.create_subscription(Odometry, odom_topic, self._on_odom, 20)
+        if drive_status_topic:
+            self.create_subscription(
+                String, drive_status_topic, self._on_drive_status, 1)
         self.create_timer(1.0 / COMMAND_RATE_HZ, self._on_tick)
         self.create_timer(1.0 / STATUS_RATE_HZ, self._publish_status)
         if self.step.confirmed:
             self.get_logger().warn(
                 f'{START_LOG_CONFIRMED} Schritt {step_angle_deg:.0f} Grad bei '
                 f'{self.step.angular_speed:.2f} rad/s auf {COMMAND_TOPIC}.')
+            if self.step.forward:
+                self.get_logger().warn(START_LOG_FORWARD)
         else:
             self.get_logger().info(START_LOG_UNCONFIRMED)
 
     # -- Ausgaben -------------------------------------------------------
-    def _send(self, angular_z):
+    def _send(self, command):
         if self._command_publisher is None:
             return
         message = Twist()
-        message.angular.z = float(angular_z)
+        if self.step.kind == 'forward':
+            message.linear.x = float(command)
+        else:
+            message.angular.z = float(command)
         self._command_publisher.publish(message)
 
     def _after_input(self, zero):
@@ -685,7 +916,9 @@ class LocalizationLookAround(Node):
             if step.result is not None:
                 text = (f'Umsehen-Fenster {step.status_window}: {step.result}'
                         + (f' ({step.reason})' if step.reason else '')
-                        + f', {math.degrees(step.turned):.1f} Grad.')
+                        + (f', {step.moved:.2f} m vorwärts.'
+                           if step.kind == 'forward' else
+                           f', {math.degrees(step.turned):.1f} Grad.'))
                 if step.result == 'turned':
                     self.get_logger().info(text)
                 else:
@@ -708,6 +941,11 @@ class LocalizationLookAround(Node):
         except (AttributeError, TypeError, ValueError):
             window_id = 0
         self._after_input(self.step.window(time.monotonic(), window_id))
+
+    def _on_drive_status(self, message):
+        state = drive_status(message.data)
+        if state is not None:
+            self._after_input(self.step.drive(time.monotonic(), *state))
 
     def _on_ready(self, message):
         self._after_input(self.step.ready(time.monotonic(), message.data is True))
@@ -746,10 +984,14 @@ class LocalizationLookAround(Node):
             own, points = turn_area.near_points(
                 message.ranges, message.angle_min, message.angle_increment,
                 message.range_min, message.range_max, laser_pose)
+            ahead = None if not self.step.forward else turn_area.free_ahead(
+                message.ranges, message.angle_min, message.angle_increment,
+                message.range_min, message.range_max, laser_pose)
         except (AttributeError, TypeError, ValueError):
             self._after_input(self.step.scan(now, None, RING_UNCOUNTABLE))
             return
-        self._after_input(self.step.scan(now, points, own_points=own))
+        self._after_input(self.step.scan(
+            now, points, own_points=own, free_ahead=ahead))
 
     def _laser(self):
         """Lage des Lasers base_link <- scan_frame, einmal aus TF."""
@@ -775,6 +1017,11 @@ def main(args=None):
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        # Humble kann beim Stoppen mitten in take_message() statt der
+        # vorgesehenen Ausnahme einen RuntimeError werfen (wie im Fahrtor).
+        if rclpy.ok():
+            raise
     finally:
         # Nur wenn er gerade Fahrbefehle sendete: zum Schluss eine Null.
         if rclpy.ok() and node.step.commanding:

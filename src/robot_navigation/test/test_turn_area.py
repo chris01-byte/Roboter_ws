@@ -7,6 +7,8 @@
   RING_MAX_POINTS = max_points von StopVorne, Mastsektor wie stl27l.yaml.
 - Blinder Bogen auf dem Halbmesser der Heckecken: 117 bis 243 Grad
   (Rechnung nur hier im Test).
+- Freier Weg geradeaus (free_ahead, KONZEPT 10.42): Streifen vor der Kontur,
+  Zaehlregel wie im Ring, Vorfilter ohne Wirkung.
 - Gleichheit alt gegen neu: die Zaehlung des Pruefwerkzeugs vor diesem
   Commit (``laser_naehe`` aus raumfahrt_pruefen.py, Stand 47cfb64, unten
   woertlich eingefroren) gegen das neue ``laser_naehe`` (ruft turn_area) und
@@ -29,8 +31,9 @@ sys.path.insert(0, str(PACKAGE_ROOT))
 
 from robot_navigation import turn_area  # noqa: E402
 from robot_navigation.turn_area import (  # noqa: E402
-    BODY, MAST_SECTOR_DEG, RING_M, RING_MAX_POINTS, body_polygon,
-    in_mast_sector, near_points, ring_points, turn_area_clear)
+    BODY, LANE_MARGIN_M, LANE_REACH_M, LANE_STOP_M, MAST_SECTOR_DEG, RING_M,
+    RING_MAX_POINTS, body_polygon, free_ahead, in_mast_sector, near_points,
+    ring_points, turn_area_clear)
 
 # Montagepose des Lasers (stl27l.launch.py): 0,245 m vor base_link, um +90
 # Grad gedreht; in der Ebene (x, y, Gier).
@@ -543,3 +546,135 @@ def test_strahl_genau_auf_der_mastgrenze_wie_bisher():
             scan = _scan(ranges, angle_min)
             alt, neu, direkt = _alle_drei(scan, wt.LASER_TF, wt.KONTUR)
             assert alt == neu == direkt, (angle_min, index)
+
+
+# ---------------------------------------------------------------------------
+# Freier Weg geradeaus (Schritt vorwaerts, KONZEPT 10.42)
+# ---------------------------------------------------------------------------
+def _vorn(scan, laser_pose=LASER_POSE, **kwargs):
+    return free_ahead(
+        scan['ranges'], scan['angle_min'], scan['angle_increment'],
+        scan['range_min'], scan['range_max'], laser_pose, **kwargs)
+
+
+def _punkte(*orte, je_ort=4):
+    """Scan mit je_ort Strahlen auf jeden Ort (x, y in base_link).
+
+    Nachbarstrahlen treffen je 1/6 Grad daneben: hoechstens 3 mm Versatz."""
+    ranges = [math.nan] * STRAHLEN
+    for x, y in orte:
+        dx, dy = x - LASER_POSE[0], y - LASER_POSE[1]
+        mitte = round((math.atan2(dy, dx) - LASER_POSE[2])
+                      / (2 * math.pi / STRAHLEN))
+        for k in range(je_ort):
+            ranges[(mitte + k - je_ort // 2) % STRAHLEN] = math.hypot(dx, dy)
+    return _scan(ranges)
+
+
+def test_freier_weg_ab_der_vorderkante():
+    leer = _scan([math.nan] * STRAHLEN)
+    assert _vorn(leer) == LANE_REACH_M == 1.0
+    for x in (0.40, 0.55, 0.90, 1.30):
+        assert _vorn(_punkte((x, 0.0))) == pytest.approx(x - BODY[1], abs=0.003)
+    # weiter als die Reichweite: frei bis zur Reichweite
+    assert _vorn(_punkte((1.40, 0.0))) == LANE_REACH_M
+    assert _vorn(_punkte((0.90, 0.0)), reach_m=0.40) == 0.40
+    # das Naechste zaehlt
+    assert _vorn(_punkte((0.90, 0.1), (0.60, -0.1))) == pytest.approx(
+        0.60 - BODY[1], abs=0.004)
+
+
+def test_freier_weg_zaehlt_wie_der_ring():
+    """Drei einzelne Punkte sind Rauschen, vier ein Gegenstand."""
+    assert LANE_STOP_M == 0.15 and LANE_MARGIN_M == 0.03
+    for anzahl, frei in ((1, 1.0), (3, 1.0), (4, 0.27), (40, 0.27)):
+        assert _vorn(_punkte((0.60, 0.0), je_ort=anzahl)) == pytest.approx(
+            frei, abs=0.02), anzahl
+    # drei nahe Punkte plus einer weiter hinten: erst der vierte gilt
+    gemischt = _punkte((0.45, 0.0), je_ort=3)
+    hinten = _punkte((0.80, 0.2), je_ort=1)
+    ranges = [a if math.isfinite(a) else b
+              for a, b in zip(gemischt['ranges'], hinten['ranges'])]
+    assert _vorn(_scan(ranges)) == pytest.approx(0.47, abs=0.01)
+
+
+def test_freier_weg_streifen_und_was_danebensteht():
+    grenze = BODY[2] + LANE_MARGIN_M          # 0,28 m
+    for y in (0.27, -0.27):
+        # vor Amadeus am Rand des Streifens
+        assert _vorn(_punkte((0.70, y))) == pytest.approx(0.37, abs=0.004)
+        # dicht neben ihm: kein Weg, auch wenn vorn nichts steht
+        for x in (0.0, 0.15, 0.32):
+            assert _vorn(_punkte((x, y))) == 0.0, (x, y)
+    for y in (grenze + 0.01, -grenze - 0.01):
+        for x in (0.0, 0.15, 0.70):
+            assert _vorn(_punkte((x, y))) == LANE_REACH_M, (x, y)
+    # in der gepolsterten Kontur: kein Weg
+    assert _vorn(_punkte((0.30, 0.10))) == 0.0
+    # hinter der Heckkante der Kontur liegt nichts im Weg nach vorn
+    assert _vorn(_punkte((-0.16, 0.24))) == LANE_REACH_M
+
+
+def test_freier_weg_ohne_mast_und_ungueltige_strahlen():
+    # Der Mast steht 0,1 m hinter dem Laser: seine Strahlen zaehlen nie
+    for richtung in (146.5, 180.0, 213.5):
+        assert _vorn(_strahl(richtung, 0.10), max_points=0) == LANE_REACH_M
+        assert _vorn(_strahl(richtung, 0.10), max_points=0,
+                     mast_sector_deg=(0.0, 0.0)) == 0.0
+    for wert in (math.nan, math.inf, -math.inf, 0.01, 30.0, -0.2):
+        assert _vorn(_strahl(0.0, wert), max_points=0) == LANE_REACH_M, wert
+    assert _vorn(_strahl(0.0, 0.25), max_points=0) == pytest.approx(0.165)
+    with pytest.raises(ValueError):
+        _vorn(_strahl(0.0, 0.25), body=(0.33, -0.13, 0.25))
+    with pytest.raises(ValueError):
+        _vorn(_strahl(0.0, 0.25), laser_pose=(0.0, 0.0))
+
+
+def test_freier_weg_gleich_einer_rechnung_ohne_vorfilter(monkeypatch):
+    """Erfundene Scans, auch mit geneigtem oder versetztem Laser: kein Punkt
+    faellt weg."""
+    rnd = random.Random(42)
+    kleiner = 0
+    for lauf in range(120):
+        if lauf % 3 == 0:
+            pose = LASER_POSE
+        elif lauf % 3 == 1:
+            # nach vorn geneigt: Strahlen nach vorn reichen weniger weit
+            pitch = rnd.uniform(-1.1, 1.1)
+            pose = ((0.245, 0.0, 0.66),
+                    (0.0, math.sin(pitch / 2), 0.0, math.cos(pitch / 2)))
+        else:
+            # hinter der Kontur und seitlich versetzt
+            pose = (rnd.uniform(-0.8, -0.2), rnd.uniform(-0.4, 0.4), 0.0)
+        ranges = [rnd.uniform(0.0, 3.0) if rnd.random() < 0.3 else math.nan
+                  for _ in range(720)]
+        scan = _scan(ranges)
+        mit = _vorn(scan, laser_pose=pose)
+        with monkeypatch.context() as m:
+            m.setattr(turn_area, '_smallest_horizontal_scale', lambda q: 0.0)
+            assert _vorn(scan, laser_pose=pose) == mit
+        (lx, ly, _), q = turn_area.laser_transform(pose)
+        orte = []
+        for index, r in enumerate(ranges):
+            if not (math.isfinite(r) and 0.02 <= r <= 25.0):
+                continue
+            winkel = index * 2 * math.pi / 720
+            ux, uy, _ = turn_area.rotate(
+                q, (math.cos(winkel), math.sin(winkel), 0.0))
+            x, y = lx + r * ux, ly + r * uy
+            if (BODY[0] <= x <= BODY[1] + 1.0 and abs(y) <= 0.28
+                    and not in_mast_sector(
+                        math.degrees(math.atan2(uy, ux)) % 360.0)):
+                orte.append(max(0.0, x - BODY[1]))
+        erwartet = sorted(orte)[3] if len(orte) > 3 else 1.0
+        assert mit == pytest.approx(erwartet)
+        kleiner += erwartet < 1.0
+    assert kleiner > 60                       # die Probe prueft etwas
+    # Laser um 1 rad nach unten geneigt: Der Strahl ist fast doppelt so lang
+    # wie der Weg am Boden und zaehlt trotzdem.
+    geneigt = ((0.245, 0.0, 0.66), (0.0, math.sin(0.5), 0.0, math.cos(0.5)))
+    ranges = [math.nan] * STRAHLEN
+    for index in (-2, -1, 0, 1):
+        ranges[index] = (1.25 - 0.245) / math.cos(1.0)
+    assert _vorn(_scan(ranges), laser_pose=geneigt) == pytest.approx(
+        1.25 - BODY[1], abs=0.001)

@@ -31,6 +31,9 @@ dort schlicht nichts. Ob trotz dieses Abschnitts gedreht werden darf, ist
 eine eigene, bestaetigte Bedingung am Fahrtor
 (``allow_look_around_unseen_rear``), nicht Teil dieser Rechnung.
 
+Fuer den kurzen Schritt vorwaerts (KONZEPT 10.42) misst ``free_ahead`` den
+freien Weg vor der gepolsterten Kontur mit denselben Punkten.
+
 Reine Python-Schleife ohne numpy (im Fahrtor tragbar); nur Strahlen, die
 den Ring oder die Kontur erreichen koennen, werden umgerechnet.
 """
@@ -57,6 +60,14 @@ OWN_MAX_POINTS = 3
 # gespiegelt und um +90 Grad gedreht; wie MAST_SEKTOR_GRAD im
 # Pruefwerkzeug).
 MAST_SECTOR_DEG = (146.0, 214.0)
+# Kurzer Schritt vorwaerts: Streifen in Fahrtrichtung, je Seite 3 cm breiter
+# als die gepolsterte Kontur (3 Grad Schraeglage auf 0,30 m, vordere Ecke).
+LANE_MARGIN_M = 0.03
+# Weiter voraus muss niemand sehen (Schritt 0,30 m plus Abstand).
+LANE_REACH_M = 1.0
+# Naeher als so an etwas heran faehrt kein Schritt (Knoten und Fahrtor). Mit
+# 0,05 m/s kommt Amadeus in der Frist des Scans (0,8 s) 4 cm weit.
+LANE_STOP_M = 0.15
 
 
 def body_polygon(body: Tuple[float, float, float] = BODY):
@@ -200,6 +211,51 @@ def near_points(ranges: Sequence[float], angle_min: float,
                   mast_sector_deg)):
             ring += 1
     return own, ring
+
+
+def free_ahead(ranges: Sequence[float], angle_min: float,
+               angle_increment: float, range_min: float, range_max: float,
+               laser_pose, *,
+               body: Tuple[float, float, float] = BODY,
+               margin_m: float = LANE_MARGIN_M,
+               reach_m: float = LANE_REACH_M,
+               max_points: int = RING_MAX_POINTS,
+               mast_sector_deg: Sequence[float] = MAST_SECTOR_DEG) -> float:
+    """Freier Weg geradeaus vor der gepolsterten Kontur [m], hoechstens reach_m.
+
+    Abstand des (max_points + 1)-ten Laserpunkts im Streifen vor Amadeus von
+    seiner Vorderkante. Punkte in der Kontur oder dicht daneben zaehlen als
+    Abstand 0: Dort steht schon etwas. Gueltige Punkte und Mastsektor wie in
+    ``near_points``. Was der Laser nicht zeigt (Dinge niedriger als seine
+    Ebene), zeigt auch diese Zahl nicht.
+    """
+    body_polygon(body)
+    rear, front, half_width = (float(value) for value in body)
+    half_width += float(margin_m)
+    end = front + float(reach_m)
+    (lx, ly, _lz), q = laser_transform(laser_pose)
+    scale = _smallest_horizontal_scale(q)
+    limit = ((math.hypot(max(end, -rear), half_width) + math.hypot(lx, ly))
+             / scale + 1e-6 if scale > 1e-6 else math.inf)
+    r_min, r_max = float(range_min), float(range_max)
+    start, step = float(angle_min), float(angle_increment)
+    distances = []
+    for index, value in enumerate(ranges):
+        r = float(value)
+        if not (math.isfinite(r) and r_min <= r <= r_max) or r > limit:
+            continue
+        angle = start + index * step
+        ux, uy, _ = rotate(q, (math.cos(angle), math.sin(angle), 0.0))
+        x, y = lx + r * ux, ly + r * uy
+        if (rear <= x <= end and abs(y) <= half_width
+                and not in_mast_sector(
+                    math.degrees(math.atan2(uy, ux)) % 360.0,
+                    mast_sector_deg)):
+            distances.append(max(0.0, x - front))
+    if len(distances) <= max_points:
+        return float(reach_m)
+    distances.sort()
+    return distances[max_points]
 
 
 def ring_points(ranges: Sequence[float], angle_min: float,

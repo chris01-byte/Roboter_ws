@@ -882,6 +882,8 @@ PARAMETER = {
     'ready_topic': '/localization/ready', 'estop_topic': '/safety/estop',
     'scan_frame': 'laser_frame', 'scan_min_valid_points': 50,
     'base_frame': 'base_link',
+    # kurze Schritte vorwaerts (test_umsehen_schritt_vor.py): Vorgabe aus
+    'forward_step': False,
 }
 
 
