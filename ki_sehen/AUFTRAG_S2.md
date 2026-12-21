@@ -11,11 +11,12 @@ Abschnitte 5, 8 und 9. Ablauf von S-1 zum Vergleich: [AUFTRAG.md](AUFTRAG.md).
 2. Der neue Sucher läuft auf dem KI-Rechner: llmdet base im Knoten
    `semantic_perception`, als zweite Instanz `ki_sehen_sucher` neben allem,
    was es schon gibt.
-3. An 12 Stellen ist der Ort einer Tasse gegen das Maßband geprüft
+3. An 4 Standplätzen mit je 3 Tassen ist der Ort gegen das Maßband geprüft
    (Kriterium B3). Der Bericht steht im Chat.
 
-Christopher stellt die Tasse hin, schiebt Amadeus von Markierung zu
-Markierung und tippt auf seinem Handy. Alles andere machst du.
+Christopher stellt die Tasse hin, schiebt Amadeus grob von Standplatz zu
+Standplatz, nimmt dort je ein Maß und tippt auf seinem Handy. Alles andere
+machst du.
 
 ## Regeln, die immer gelten
 
@@ -182,6 +183,18 @@ nicht gebraucht und nicht berührt.
 
 ## Schritt 5: Ort prüfen
 
+Zuerst die Arbeitskopie auf den neuesten Stand bringen: Der Ablauf dieses
+Schritts wurde am 21.12.2026 vereinfacht (Ausrichten ist nicht mehr nötig).
+Der Knoten ist unverändert, ein neuer Bau ist nicht nötig.
+
+```bash
+cd ~/roboter_ws && git fetch origin claude/ki-sehen-s2
+git -C ~/roboter_ws_sehen status --short
+git -C ~/roboter_ws_sehen checkout --detach origin/claude/ki-sehen-s2
+```
+
+Wie in Schritt 1 nur bei leerem `status --short`. Dann die Seite starten:
+
 ```bash
 nohup python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0 \
   > ~/amadeus_bilder/s2_ort.log 2>&1 < /dev/null & echo $! > ~/amadeus_bilder/s2_ort.pid
@@ -193,19 +206,21 @@ WLAN-Adresse ersetzen) und nur Christopher geben, gern auch als QR-Code.
 
 Sag Christopher, wie es geht:
 
-- **Aufbau:** Die Tasse steht auf dem Tisch. Amadeus steht gerade vor dem
-  Tisch. Ein Klebeband auf dem Boden zeigt von der Mitte der Gehäusefront
-  geradeaus zum Tisch; auf dem Tisch drei Marken für die Tasse: auf dieser
-  Linie, 30 cm links und 30 cm rechts davon (von Amadeus aus gesehen), alle
-  gleich weit von der Tischkante.
-- **Abstände:** „vorne“ heißt waagerecht von der Gehäusefront bis zur
-  Vorderkante der Tasse. Für 1,5, 2, 2,5 und 3 m Amadeus entlang des
-  Klebebands schieben; die Bodenmarken vorher mit dem Maßband setzen. Genau
-  ausrichten: 1° schief sind 5 cm seitlich auf 3 m.
-- **Messen:** Die Seite nennt die Stelle. Tasse auf die Marke, „Messen in
-  3 s“ tippen, aus dem Bild gehen und kurz warten. Die Seite zeigt die
-  Abweichung und springt zur nächsten Stelle. Eine falsche Messung lässt
-  sich verwerfen und neu messen.
+- **Gerade ausrichten ist nicht nötig.** Amadeus steht nur grob mit der
+  Front zum Tisch. Wie schräg er steht, rechnet die Seite aus den drei
+  Tassen heraus.
+- **Aufbau, einmal:** drei Marken an der Tischkante, links, Mitte, rechts,
+  je 30 cm auseinander (auf dem Tisch messen). Die Tasse steht immer mit der
+  Vorderkante an der Tischkante, mittig auf der Marke.
+- **Je Standplatz** (etwa 1,5, 2, 2,5 und 3 m; genau ist egal): Amadeus
+  hinschieben, dann ein Maß auf dem Boden nehmen: Mitte der Gehäusefront bis
+  senkrecht unter die mittlere Marke, auf 1 cm genau. Das Maß in die Seite
+  tippen.
+- **Messen:** Die Seite nennt die Marke. Tasse hinstellen, „Messen in 3 s“
+  tippen, aus dem Bild gehen, kurz warten. Danach kommt die nächste Marke,
+  nach drei Marken der nächste Standplatz.
+- Wird Amadeus zwischendurch verschoben: „Standplatz neu beginnen“. Eine
+  einzelne falsche Messung lässt sich verwerfen.
 - Am Ende „fertig“ in den Chat schreiben.
 
 Danach wartest du. Fragt Christopher nach dem Stand:

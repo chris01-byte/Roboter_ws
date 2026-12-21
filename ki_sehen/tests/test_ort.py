@@ -1,4 +1,5 @@
-"""Ort gegen das Maßband (S-2, B3): Vergleich, Proben, Ablage und die Seite."""
+"""Ort gegen das Maßband (S-2, B3): Schätzung der Aufstellung, Proben,
+Ablage und die Seite."""
 import http.client
 import io
 import json
@@ -14,37 +15,82 @@ from hilfe import MitOrdner
 import ort_pruefen
 from ort_pruefen import Dienst, Pruefung
 from sehen import ort
-from sehen.ort import FRONT_X_M, STANDARD_PLAN, Messung, Probe, Stelle
+from sehen.ort import ABSTAND_MARKEN_M, FRONT_X_M, MARKEN, Ablage, Messung, Probe
+
+S = ABSTAND_MARKEN_M
 
 
-def messung(vorne, seitlich=0.0, dx=0.0, dy=0.0):
-    stelle = Stelle(vorne, seitlich)
-    x, y = ort.erwartet(stelle)
-    return Messung(stelle, x + dx, y + dy, 0.75, 5, 0.6)
+def aufstellung(abstand, richtung_grad=0.0, schraeg_grad=0.0):
+    """Wahre Orte der drei Marken in base_link, wenn Amadeus schräg steht."""
+    r, k = math.radians(richtung_grad), math.radians(schraeg_grad)
+    mitte = (FRONT_X_M + abstand * math.cos(r), abstand * math.sin(r))
+    kante = (math.sin(k), math.cos(k))          # entlang der Tischkante nach links
+    return {m: (mitte[0] + m * S * kante[0], mitte[1] + m * S * kante[1]) for m in MARKEN}
 
 
-class Grundlagen(unittest.TestCase):
+def weiter(punkte, um):
+    """Alle Punkte von der Gehäusefront aus um ``um`` Meter weiter weg."""
+    aus = {}
+    for m, (x, y) in punkte.items():
+        d = math.hypot(x - FRONT_X_M, y)
+        aus[m] = (FRONT_X_M + (x - FRONT_X_M) * (d + um) / d, y * (d + um) / d)
+    return aus
 
-    def test_plan_und_grenzen(self):
-        self.assertEqual(len(STANDARD_PLAN), 12)
-        self.assertEqual(STANDARD_PLAN[0], Stelle(1.5, 0.3))
-        self.assertEqual(ort.grenze_m(Stelle(1.5)), 0.05)
-        self.assertEqual(ort.grenze_m(Stelle(2.0)), 0.10)
-        self.assertEqual(ort.erwartet(Stelle(2.0, -0.3)), (FRONT_X_M + 2.0, -0.3))
-        self.assertEqual(Stelle(2.0, 0.3).name(), '2,0 m, 0,30 m links')
-        self.assertEqual(Stelle(2.5, -0.3).name(), '2,5 m, 0,30 m rechts')
 
-    def test_plan_lesen(self):
-        self.assertEqual(ort.plan_lesen('1,5 2', '0'), (Stelle(1.5), Stelle(2.0)))
-        for vorne, seitlich in (('', '0'), ('x', '0'), ('0.1', '0'), ('2', '3'), ('2', '')):
-            with self.subTest(vorne=vorne, seitlich=seitlich), self.assertRaises(ValueError):
-                ort.plan_lesen(vorne, seitlich)
+def messungen(platz, punkte):
+    return [Messung(platz, m, x, y, 0.75, 5, 0.6) for m, (x, y) in punkte.items()]
 
-    def test_grenze_genau_auf_der_kante_zaehlt(self):
-        self.assertTrue(messung(1.5, dx=0.05).ok)
-        self.assertFalse(messung(1.5, dx=0.03, dy=0.041).ok)        # 5,1 cm
-        self.assertTrue(messung(3.0, dx=-0.06, dy=0.08).ok)        # 10 cm
-        self.assertAlmostEqual(messung(2.0, dx=0.03, dy=-0.04).abweichung, 0.05)
+
+class Aufstellung(unittest.TestCase):
+
+    def test_schraeg_stehen_kostet_nichts(self):
+        for richtung, schraeg in ((0, 0), (6, -8), (-10, 15)):
+            with self.subTest(richtung=richtung, schraeg=schraeg):
+                e = ort.platz_auswerten(2.0, aufstellung(2.0, richtung, schraeg))
+                self.assertTrue(all(w['abweichung'] < 1e-9 for w in e['marken'].values()))
+                self.assertAlmostEqual(e['schraeg_grad'], abs(schraeg), places=6)
+                self.assertAlmostEqual(e['fehler_entfernung'], 0.0, places=9)
+
+    def test_entfernungsfehler_bleibt_sichtbar(self):
+        e = ort.platz_auswerten(2.0, weiter(aufstellung(2.0, 5, 10), 0.04))
+        self.assertAlmostEqual(e['fehler_entfernung'], 0.04, places=6)
+        for w in e['marken'].values():
+            self.assertAlmostEqual(w['abweichung'], 0.04, delta=0.002)
+        self.assertTrue(all(w['ok'] for w in e['marken'].values()))           # Grenze 10 cm
+
+    def test_nah_gilt_die_engere_grenze(self):
+        e = ort.platz_auswerten(1.52, weiter(aufstellung(1.52), 0.06))
+        self.assertEqual(e['grenze'], 0.05)
+        self.assertFalse(any(w['ok'] for w in e['marken'].values()))
+        self.assertEqual(ort.grenze_m(1.75), 0.05)
+        self.assertEqual(ort.grenze_m(1.9), 0.10)
+
+    def test_seitlicher_fehler_einer_tasse_bleibt_sichtbar(self):
+        punkte = aufstellung(2.5, 4, 6)
+        punkte[1] = (punkte[1][0], punkte[1][1] + 0.12)
+        e = ort.platz_auswerten(2.5, punkte)
+        self.assertGreater(e['marken'][1]['abweichung'], 0.07)
+        self.assertGreater(e['abstaende'][1], S + 0.08)
+
+    def test_ohne_mass_oder_mitte_keine_wertung(self):
+        punkte = aufstellung(2.0)
+        self.assertIsNone(ort.platz_auswerten(None, punkte))
+        self.assertIsNone(ort.platz_auswerten(2.0, {1: punkte[1], -1: punkte[-1]}))
+        nur_mitte = ort.platz_auswerten(2.0, {0: (FRONT_X_M + 2.03, 0.1)})
+        self.assertAlmostEqual(nur_mitte['marken'][0]['abweichung'], math.hypot(2.03, 0.1) - 2.0, places=9)
+        self.assertIsNone(nur_mitte['schraeg_grad'])
+
+    def test_zahlen_lesen(self):
+        self.assertEqual(ort.zahl_lesen('1,52'), 1.52)
+        self.assertEqual(ort.zahl_lesen(' 2.5 m'), 2.5)
+        self.assertEqual(ort.plaetze_lesen('1,5 2'), (1.5, 2.0))
+        for falsch in ('', 'x', True, float('nan')):
+            with self.subTest(falsch=falsch), self.assertRaises(ValueError):
+                ort.zahl_lesen(falsch)
+        with self.assertRaises(ValueError):
+            ort.abstand_pruefen(0.2)
+        with self.assertRaises(ValueError):
+            ort.plaetze_lesen(' ')
 
 
 class Proben(unittest.TestCase):
@@ -75,63 +121,73 @@ class Proben(unittest.TestCase):
         self.assertGreaterEqual(lesen(), 2.0)
 
     def test_median_und_mindestzahl(self):
-        stelle = Stelle(2.0)
-        self.assertIsNone(ort.messung_aus_proben(stelle, [Probe(2.3, 0, .7, .5, 1), Probe(2.3, 0, .7, .5, 2)]))
+        self.assertIsNone(ort.messung_aus_proben(0, 0, [Probe(2.3, 0, .7, .5, 1), Probe(2.3, 0, .7, .5, 2)]))
         proben = [Probe(x, y, .7, w, z) for x, y, w, z in
                   ((2.27, 0.01, .5, 1), (2.29, 0.02, .6, 2), (3.50, 0.40, .4, 3))]
-        m = ort.messung_aus_proben(stelle, proben)
-        self.assertEqual((m.x, m.y, m.proben, m.wert), (2.29, 0.02, 3, .5))
-        self.assertAlmostEqual(m.gemessen_vorne(), 2.02)
+        m = ort.messung_aus_proben(1, -1, proben)
+        self.assertEqual((m.platz, m.marke, m.x, m.y, m.proben, m.wert), (1, -1, 2.29, 0.02, 3, .5))
+        self.assertAlmostEqual(m.entfernung(), math.hypot(2.02, 0.02))
 
 
 class Auswertung(unittest.TestCase):
 
-    def test_b3_erst_wenn_alle_stellen_gemessen(self):
-        plan = (Stelle(1.5), Stelle(3.0))
-        a = ort.auswerten([messung(1.5, dx=0.02)], plan)
+    def test_b3_erst_wenn_alles_gemessen(self):
+        a = ort.auswerten([1.5, 2.5], messungen(0, aufstellung(1.5, 3, 5)))
         self.assertIsNone(a['b3'])
-        self.assertEqual((a['gemessen'], a['in_grenze']), (1, 1))
-        self.assertTrue(ort.auswerten([messung(1.5, dx=0.02), messung(3.0, dx=0.09)], plan)['b3'])
-        self.assertFalse(ort.auswerten([messung(1.5, dx=0.06), messung(3.0)], plan)['b3'])
+        self.assertEqual((a['noetig'], a['gemessen'], a['in_grenze']), (6, 3, 3))
+        alles = messungen(0, aufstellung(1.5, 3, 5)) + messungen(1, weiter(aufstellung(2.5, -2, 9), 0.08))
+        self.assertTrue(ort.auswerten([1.5, 2.5], alles)['b3'])
+        alles = messungen(0, weiter(aufstellung(1.5), 0.06)) + messungen(1, aufstellung(2.5))
+        self.assertFalse(ort.auswerten([1.5, 2.5], alles)['b3'])
+        self.assertIsNone(ort.auswerten([1.5, None], alles)['b3'])            # Maß fehlt
 
     def test_hinweis_auf_neigung_bei_wachsender_abweichung(self):
-        # Je Meter 6 cm zu weit: das Muster einer zu kleinen Neigung.
-        messungen = [messung(v, s, dx=0.06 * (v - 1.0)) for v, s in ((1.5, 0), (2.0, 0), (2.5, 0), (3.0, 0))]
-        a = ort.auswerten(messungen, tuple(m.stelle for m in messungen))
-        self.assertAlmostEqual(a['steigung_dx'], 0.06)
+        # Je Meter 6 cm zu weit: das Muster einer falschen Neigung.
+        abstaende = [1.5, 2.0, 2.5, 3.0]
+        alles = [m for i, d in enumerate(abstaende)
+                 for m in messungen(i, weiter(aufstellung(d, 2, 7), 0.06 * (d - 1.0)))]
+        a = ort.auswerten(abstaende, alles)
+        self.assertAlmostEqual(a['steigung_entfernung'], 0.06, places=6)
         texte = ort.hinweise(a)
         self.assertEqual(len(texte), 1)
         self.assertIn('Neigung', texte[0])
-        self.assertIn('zu weit', texte[0])
 
-    def test_hinweis_auf_festen_versatz_und_ausrichtung(self):
-        messungen = [messung(v, dx=-0.05, dy=0.04) for v in (1.5, 2.0, 3.0)]
-        texte = ort.hinweise(ort.auswerten(messungen, tuple(m.stelle for m in messungen)))
+    def test_hinweis_auf_festen_versatz_und_marken(self):
+        abstaende = [1.5, 2.5]
+        alles = []
+        for i, d in enumerate(abstaende):
+            punkte = weiter(aufstellung(d), -0.05)
+            punkte[1] = (punkte[1][0], punkte[1][1] + 0.04)
+            punkte[-1] = (punkte[-1][0], punkte[-1][1] - 0.04)
+            alles += messungen(i, punkte)
+        texte = ort.hinweise(ort.auswerten(abstaende, alles))
         self.assertEqual(len(texte), 2)
-        self.assertIn('5 cm zu nah', texte[0])
+        self.assertIn('5 cm zu klein', texte[0])
         self.assertIn('--front-x', texte[0])
-        self.assertIn('links', texte[1])
+        self.assertIn('zu weit auseinander', texte[1])
 
     def test_keine_hinweise_bei_kleinen_fehlern(self):
-        messungen = [messung(v, dx=0.01, dy=-0.01) for v in (1.5, 2.0, 3.0)]
-        self.assertEqual(ort.hinweise(ort.auswerten(messungen, tuple(m.stelle for m in messungen))), [])
+        alles = messungen(0, weiter(aufstellung(1.5), 0.01)) + messungen(1, weiter(aufstellung(3.0), 0.02))
+        self.assertEqual(ort.hinweise(ort.auswerten([1.5, 3.0], alles)), [])
 
     def test_bericht(self):
-        plan = (Stelle(1.5, 0.3), Stelle(3.0))
-        text = ort.bericht([messung(1.5, 0.3, dx=0.07)], plan)
-        self.assertIn('1,5 m, 0,30 m links', text)
-        self.assertIn('NEIN', text)
+        alles = messungen(0, weiter(aufstellung(1.5, 0, 12), 0.07))[:2]
+        text = ort.bericht([1.5, None], alles, (1.5, 3.0))
+        self.assertRegex(text, r'Standplatz 1 \(etwa 1,5 m\): Maßband 1,50 m, Grenze 5 cm, Amadeus 1[12]° schräg')
+        self.assertIn('in Grenze NEIN', text)
+        self.assertIn('Standplatz 2 (etwa 3,0 m): Maß fehlt', text)
         self.assertIn('noch nicht gemessen', text)
-        self.assertIn('B3: offen, 1 von 2', text)
+        self.assertIn('B3: offen, 2 von 6', text)
         self.assertIn('0,84 m', text)                 # Höhe über dem Boden: 0,75 + 0,09
+        self.assertIn('Nicht geprüft', text)
 
 
-class Ablage(MitOrdner):
+class Ablagetest(MitOrdner):
 
     def test_nur_zahlen_und_zurueck(self):
-        plan = (Stelle(1.5, 0.3), Stelle(2.0))
         pfad = self.ordner / 'unter' / 's2_ort.json'
-        ort.speichern(pfad, [messung(1.5, 0.3, dx=0.01)], plan, {'front_x': 0.27})
+        stand = Ablage((1.5, 2.0), [1.52, None], messungen(0, aufstellung(1.52)))
+        ort.speichern(pfad, stand)
         daten = json.loads(pfad.read_text(encoding='utf-8'))
 
         def nur_zahlen(wert):
@@ -139,12 +195,18 @@ class Ablage(MitOrdner):
                 return all(isinstance(k, str) and nur_zahlen(v) for k, v in wert.items())
             if isinstance(wert, list):
                 return all(nur_zahlen(v) for v in wert)
-            return isinstance(wert, (int, float, bool))
+            return wert is None or isinstance(wert, (int, float, bool))
         self.assertTrue(nur_zahlen(daten))
-        messungen, gelesen = ort.laden(pfad)
-        self.assertEqual(gelesen, plan)
-        self.assertAlmostEqual(messungen[0].dx, 0.01)
+        gelesen = ort.laden(pfad)
+        self.assertEqual((gelesen.ungefaehr, gelesen.abstaende), ((1.5, 2.0), [1.52, None]))
+        self.assertEqual(len(gelesen.messungen), 3)
         self.assertEqual(list(self.ordner.joinpath('unter').iterdir()), [pfad])
+
+    def test_altes_format_wird_abgelehnt(self):
+        pfad = self.ordner / 'alt.json'
+        pfad.write_text(json.dumps({'schema_version': 1, 'plan': [], 'messungen': []}), encoding='utf-8')
+        with self.assertRaises(ValueError):
+            ort.laden(pfad)
 
 
 class Sucher(Dienst):
@@ -168,9 +230,9 @@ class Seite(MitOrdner):
     def setUp(self):
         super().setUp()
         self.ablage = self.ordner / 's2_ort.json'
-        self.plan = (Stelle(1.5, 0.3), Stelle(2.0))
-        self.sucher = Sucher(FRONT_X_M + 1.52, 0.29)
-        self.pruefung = Pruefung(self.plan, self.sucher, self.ablage, schluessel='geheim',
+        self.orte = aufstellung(1.5, 4, 9)
+        self.sucher = Sucher(*self.orte[0])
+        self.pruefung = Pruefung((1.5, 2.5), self.sucher, self.ablage, schluessel='geheim',
                                  wanduhr=lambda: self.sucher.zeit, frist_s=1.0)
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), ort_pruefen.baue_bearbeiter(self.pruefung))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -186,58 +248,77 @@ class Seite(MitOrdner):
         verbindung.close()
         return antwort.status, json.loads(inhalt) if inhalt.startswith(b'{') else inhalt
 
+    def messen(self, platz, marke, ort_xy):
+        self.sucher.x, self.sucher.y = ort_xy
+        return self.frage('POST', '/api/messen', {'platz': platz, 'marke': marke})
+
     def test_ohne_schluessel_nichts(self):
         for methode, pfad in (('GET', '/'), ('GET', '/live.jpg'), ('GET', '/api/zustand'),
-                              ('POST', '/api/messen'), ('POST', '/api/verwerfen')):
+                              ('POST', '/api/messen'), ('POST', '/api/verwerfen'), ('POST', '/api/abstand')):
             with self.subTest(pfad):
                 self.assertEqual(self.frage(methode, pfad, {} if methode == 'POST' else None, schluessel=None)[0], 403)
 
     def test_seite_wird_ausgeliefert(self):
         status, inhalt = self.frage('GET', '/')
         self.assertEqual(status, 200)
-        self.assertIn(b'/api/messen', inhalt)
+        self.assertIn(b'/api/abstand', inhalt)
 
-    def test_messen_ablegen_verwerfen(self):
-        status, daten = self.frage('POST', '/api/messen', {'stelle': 0})
-        self.assertEqual(status, 200, daten)
-        m = daten['messung']
-        self.assertEqual(m['proben'], ort_pruefen.PROBEN_JE_STELLE)
-        self.assertAlmostEqual(m['abweichung'], math.hypot(0.02, 0.01), places=3)
-        self.assertTrue(m['ok'])
-        status, zustand = self.frage('GET', '/api/zustand')
-        self.assertEqual(zustand['stellen'][0]['messung']['ok'], True)
-        self.assertIsNone(zustand['auswertung']['b3'])
-        self.assertAlmostEqual(zustand['sicht']['vorne'], 1.52)
-        self.assertTrue(self.ablage.exists())
-        # Eine neue Prüfung liest die abgelegten Messungen wieder ein.
-        wieder = Pruefung(self.plan, self.sucher, self.ablage)
-        self.assertEqual(list(wieder.messungen), [Stelle(1.5, 0.3)])
-        self.assertEqual(self.frage('POST', '/api/verwerfen', {'stelle': 0})[0], 200)
-        self.assertEqual(self.frage('POST', '/api/verwerfen', {'stelle': 0})[0], 409)
-        self.assertEqual(Pruefung(self.plan, self.sucher, self.ablage).messungen, {})
+    def test_mass_messen_verwerfen(self):
+        status, daten = self.frage('POST', '/api/abstand', {'platz': 0, 'abstand': '1,5'})
+        self.assertEqual((status, daten['abstand']), (200, 1.5))
+        for marke in MARKEN:
+            status, daten = self.messen(0, marke, self.orte[marke])
+            self.assertEqual(status, 200, daten)
+            self.assertEqual(daten['proben'], ort_pruefen.PROBEN_JE_STELLE)
+        zustand = self.frage('GET', '/api/zustand')[1]
+        platz = zustand['plaetze'][0]
+        self.assertAlmostEqual(platz['schraeg_grad'], 9.0, places=1)
+        self.assertTrue(all(m['ok'] and m['abweichung'] < 0.001 for m in platz['marken']))
+        self.assertIsNone(zustand['auswertung']['b3'])                        # Standplatz 2 fehlt
+        rechts = self.orte[-1]                                                # zuletzt gemessen
+        self.assertAlmostEqual(zustand['sicht']['entfernung'], math.hypot(rechts[0] - FRONT_X_M, rechts[1]), places=3)
+        # Eine neue Prüfung liest das Abgelegte wieder ein.
+        wieder = Pruefung((1.5, 2.5), self.sucher, self.ablage)
+        self.assertEqual((wieder.stand.abstaende, len(wieder.stand.messungen)), ([1.5, None], 3))
+        self.assertEqual(self.frage('POST', '/api/verwerfen', {'platz': 0, 'marke': 1})[0], 200)
+        self.assertEqual(self.frage('POST', '/api/verwerfen', {'platz': 0, 'marke': 1})[0], 409)
+        self.assertEqual(self.frage('POST', '/api/verwerfen', {'platz': 0})[0], 200)
+        leer = Pruefung((1.5, 2.5), self.sucher, self.ablage).stand
+        self.assertEqual((leer.abstaende, leer.messungen), ([None, None], []))
 
     def test_b3_ueber_die_seite(self):
-        self.frage('POST', '/api/messen', {'stelle': 0})
-        self.sucher.x, self.sucher.y = FRONT_X_M + 2.12, 0.0        # 12 cm zu weit: über der Grenze
-        self.frage('POST', '/api/messen', {'stelle': 1})
+        self.frage('POST', '/api/abstand', {'platz': 0, 'abstand': 1.5})
+        self.frage('POST', '/api/abstand', {'platz': 1, 'abstand': 2.5})
+        for marke in MARKEN:
+            self.messen(0, marke, self.orte[marke])
+        fern = weiter(aufstellung(2.5, -3, 4), 0.12)                          # 12 cm zu weit
+        for marke in MARKEN:
+            self.messen(1, marke, fern[marke])
         zustand = self.frage('GET', '/api/zustand')[1]
         self.assertIs(zustand['auswertung']['b3'], False)
+        self.assertEqual(zustand['auswertung']['in_grenze'], 3)
         self.assertIn('B3 erfüllt: NEIN', zustand['bericht'])
 
-    def test_falsche_stelle_und_sucher_aus(self):
-        for eingabe in ({}, {'stelle': 2}, {'stelle': -1}, {'stelle': True}, {'stelle': '0'}):
-            with self.subTest(eingabe=eingabe):
-                self.assertEqual(self.frage('POST', '/api/messen', eingabe)[0], 400)
+    def test_falsche_eingaben(self):
+        for pfad, eingabe in (('/api/messen', {}), ('/api/messen', {'platz': 2, 'marke': 0}),
+                              ('/api/messen', {'platz': 0, 'marke': 2}), ('/api/messen', {'platz': True, 'marke': 0}),
+                              ('/api/messen', {'platz': 0, 'marke': True}),
+                              ('/api/abstand', {'platz': 0}), ('/api/abstand', {'platz': 0, 'abstand': 'x'}),
+                              ('/api/abstand', {'platz': 0, 'abstand': 9}), ('/api/verwerfen', {'platz': -1})):
+            with self.subTest(pfad=pfad, eingabe=eingabe):
+                self.assertEqual(self.frage('POST', pfad, eingabe)[0], 400)
+
+    def test_sucher_aus(self):
         self.sucher._bereit = False
-        status, daten = self.frage('POST', '/api/messen', {'stelle': 0})
+        status, daten = self.frage('POST', '/api/messen', {'platz': 0, 'marke': 0})
         self.assertEqual(status, 503)
         self.assertIn('ki_sehen_sucher', daten['fehler'])
 
     def test_alte_erkennung_zaehlt_nicht(self):
         # Der Sucher antwortet nur noch aus dem Gedächtnis, mit dem Stempel von vorhin.
-        alt = Probe(FRONT_X_M + 1.5, 0.3, 0.75, 0.6, 50.0)
+        alt = Probe(FRONT_X_M + 1.5, 0.0, 0.75, 0.6, 50.0)
         self.sucher.frage = lambda: alt
-        status, daten = self.frage('POST', '/api/messen', {'stelle': 0})
+        status, daten = self.frage('POST', '/api/messen', {'platz': 0, 'marke': 0})
         self.assertEqual(status, 503)
         self.assertIn('Nur 0 frische Erkennungen', daten['fehler'])
         self.assertFalse(self.ablage.exists())
@@ -245,9 +326,14 @@ class Seite(MitOrdner):
     def test_zweite_messung_gleichzeitig_abgelehnt(self):
         self.pruefung._sperre.acquire()
         try:
-            self.assertEqual(self.frage('POST', '/api/messen', {'stelle': 0})[0], 409)
+            self.assertEqual(self.frage('POST', '/api/messen', {'platz': 0, 'marke': 0})[0], 409)
         finally:
             self.pruefung._sperre.release()
+
+    def test_andere_standplaetze_als_in_der_ablage(self):
+        self.frage('POST', '/api/abstand', {'platz': 0, 'abstand': 1.5})
+        with self.assertRaises(ValueError):
+            Pruefung((1.5, 2.0, 2.5), self.sucher, self.ablage)
 
 
 class Start(MitOrdner):
@@ -265,18 +351,23 @@ class Start(MitOrdner):
 
     def test_bericht_ohne_ros(self):
         pfad = self.ordner / 's2_ort.json'
-        plan = (Stelle(1.5), Stelle(2.0))
-        ort.speichern(pfad, [messung(1.5, dx=0.01), messung(2.0, dy=0.02)], plan)
+        alles = messungen(0, aufstellung(1.5, 2, 5)) + messungen(1, weiter(aufstellung(2.0), 0.03))
+        ort.speichern(pfad, Ablage((1.5, 2.0), [1.5, 2.0], alles))
         code, aus, _ = self.lauf('--ablage', str(pfad), '--bericht')
         self.assertEqual(code, 0)
-        self.assertIn('B3 erfüllt: ja (2 von 2', aus)
-        ort.speichern(pfad, [messung(1.5, dx=0.01)], plan)
+        self.assertIn('B3 erfüllt: ja (6 von 6', aus)
+        ort.speichern(pfad, Ablage((1.5, 2.0), [1.5, None], alles))
         self.assertEqual(self.lauf('--ablage', str(pfad), '--bericht')[0], 1)
 
     def test_bericht_ohne_ablage(self):
         code, _, fehler = self.lauf('--ablage', str(self.ordner / 'fehlt.json'), '--bericht')
         self.assertEqual(code, 2)
         self.assertIn('nicht lesbar', fehler)
+
+    def test_falsche_angaben(self):
+        for argumente in (('--plaetze', 'x'), ('--abstand-marken', '0.01'), ('--front-x', '2')):
+            with self.subTest(argumente=argumente):
+                self.assertEqual(self.lauf('--ablage', str(self.ordner / 'o.json'), *argumente, '--bericht')[0], 2)
 
     def test_ohne_ros_klare_meldung(self):
         with hilfe.module_ersetzen({'rclpy': None}):

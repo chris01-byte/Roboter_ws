@@ -238,11 +238,15 @@ python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0
 python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht     # Bericht B3, ohne ROS
 ```
 
-`ort_pruefen.py` zählt je Stelle nur Erkennungen, die nach dem Tippen auf
-„Messen“ entstanden sind: Der Knoten antwortet sonst aus seinem Gedächtnis,
-also womöglich mit dem Ort von vorhin. Die Gehäusefront liegt 0,27 m vor
-`base_link` (URDF); abweichend mit `--front-x`. Andere Stellen mit
-`--vorne` und `--seitlich`.
+Für `ort_pruefen.py` muss Amadeus nicht genau ausgerichtet sein. Je
+Standplatz zählt ein Maß auf dem Boden (Mitte der Gehäusefront bis senkrecht
+unter die mittlere Marke an der Tischkante) und drei Tassen auf Marken im
+Abstand von 30 cm; wie schräg Amadeus steht, schätzt das Werkzeug aus den
+Tassen. Je Tasse zählen nur Erkennungen, die nach dem Tippen auf „Messen“
+entstanden sind: Der Knoten antwortet sonst aus seinem Gedächtnis, also
+womöglich mit dem Ort von vorhin. Die Gehäusefront liegt 0,27 m vor
+`base_link` (URDF); abweichend mit `--front-x`. Andere Standplätze mit
+`--plaetze`, anderer Abstand der Marken mit `--abstand-marken`.
 
 ## Sicherheit und Daten
 

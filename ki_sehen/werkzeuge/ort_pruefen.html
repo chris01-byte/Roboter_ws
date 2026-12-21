@@ -22,25 +22,29 @@ aside{display:flex;flex-direction:column;gap:12px}
 .karte h2{font-size:13px;color:var(--mut);margin:0 0 8px;font-weight:600}
 #jetzt{font-size:21px;font-weight:800;line-height:1.25}
 #jetzt small{display:block;font-size:15px;font-weight:400;color:var(--mut);margin-top:4px}
+#mass{display:none;margin-top:10px;gap:8px;align-items:center;flex-wrap:wrap}
+#mass input{font:inherit;font-size:22px;font-weight:700;width:6.5em;padding:8px 10px;border:2px solid var(--em);border-radius:8px;background:var(--bg);color:var(--ink)}
 #sucher{font-size:17px}
 #sucher .schlecht{color:var(--red);font-weight:700}
 button{font:inherit;color:inherit;border:1px solid var(--rule);background:var(--fl);border-radius:8px;padding:9px 12px;cursor:pointer}
-button:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--em);outline-offset:2px}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button:disabled{opacity:.45;cursor:not-allowed}
-#messen{width:100%;font-size:24px;font-weight:800;padding:20px 12px;background:var(--em);color:var(--emink);border-color:var(--em);border-radius:12px}
+.gross{width:100%;font-size:24px;font-weight:800;padding:20px 12px;background:var(--em);color:var(--emink);border-color:var(--em);border-radius:12px}
+#mass button{background:var(--em);color:var(--emink);border-color:var(--em);font-weight:700;padding:12px 14px}
 #meldung{min-height:1.5em;font-weight:600}
 #meldung.gut{color:var(--em)}#meldung.schlecht{color:var(--red)}
-#stellen{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-#stellen button{text-align:left;line-height:1.2;padding:7px 9px}
-#stellen button small{display:block;font-size:12px;opacity:.85}
-#stellen button.ok small{color:var(--em);font-weight:700}
-#stellen button.nein small{color:var(--red);font-weight:700}
-#stellen button[aria-pressed=true] small{color:inherit}
+.reihe{display:grid;grid-template-columns:minmax(0,1.15fr) repeat(3,minmax(0,1fr));gap:6px;margin-bottom:6px}
+.reihe button{text-align:left;line-height:1.2;padding:7px 8px}
+.reihe button small{display:block;font-size:12px;opacity:.85}
+.reihe button.ok small{color:var(--em);font-weight:700}
+.reihe button.nein small{color:var(--red);font-weight:700}
+.reihe button[aria-pressed=true] small{color:inherit}
 #bericht{white-space:pre-wrap;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;margin:0;overflow-x:auto}
 .klein{font-size:13px;color:var(--mut);margin:0}
 #ergebnis{display:none;border:2px solid var(--em);font-weight:700}
 #ergebnis.nein{border-color:var(--red)}
+.knoepfe{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -60,20 +64,26 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <aside>
  <div class="karte">
   <div id="jetzt">lädt …</div>
+  <form id="mass"><input id="mass_feld" inputmode="decimal" autocomplete="off" aria-label="Maß in Metern" placeholder="0,00"> <span>m</span> <button type="submit">Maß übernehmen</button></form>
  </div>
  <div class="karte"><h2>Was der Sucher gerade meldet</h2><div id="sucher">…</div></div>
- <button id="messen" disabled>Messen</button>
+ <button id="messen" class="gross" disabled>Messen</button>
  <div id="meldung" role="status"></div>
  <div class="karte" id="ergebnis"></div>
  <div class="karte">
-  <h2>Stellen (antippen zum Wählen)</h2>
-  <div id="stellen"></div>
-  <div style="margin-top:10px"><button id="verwerfen" disabled>Messung dieser Stelle verwerfen</button></div>
+  <h2>Standplätze und Marken (antippen zum Wählen)</h2>
+  <div id="tabelle"></div>
+  <div class="knoepfe">
+   <button id="verwerfen" disabled>Diese Messung verwerfen</button>
+   <button id="neu" disabled>Standplatz neu beginnen</button>
+  </div>
  </div>
  <div class="karte">
-  <p class="klein"><b>vorne</b>: waagerecht von der Gehäusefront bis zur Vorderkante der Tasse.
-  <b>links/rechts</b>: von der Mittellinie des Roboters bis zur Mitte der Tasse, von Amadeus aus gesehen.
-  Vor dem Messen aus dem Bild treten. Je Stelle zählen mindestens 3 frische Erkennungen.</p>
+  <p class="klein"><b>Gerade ausrichten ist nicht nötig.</b> Je Standplatz zählt ein Maß:
+  auf dem Boden von der Mitte der Gehäusefront bis senkrecht unter die mittlere Marke an der Tischkante,
+  auf 1 cm genau. Die drei Marken liegen <span id="marken_abstand">30</span> cm auseinander.
+  Die Tasse steht mit der Vorderkante an der Tischkante, mittig auf der Marke.
+  Wird Amadeus verschoben: „Standplatz neu beginnen“. Vor dem Messen aus dem Bild treten.</p>
  </div>
 </aside>
 </main>
@@ -83,8 +93,8 @@ const schluessel = new URLSearchParams(location.search).get('s') || '';
 const kopf = {'X-Schluessel': schluessel};
 const $ = id => document.getElementById(id);
 const de = (z, n) => z.toFixed(n).replace('.', ',');
-const seitlich = y => Math.abs(y) < 0.005 ? 'mittig' : `${de(Math.abs(y), 2)} m ${y > 0 ? 'links' : 'rechts'}`;
-let zustand = null, gewaehlt = null, laeuft = false, letzteUrl = null;
+const MARKEN_TEXT = {1: 'linke', 0: 'mittlere', '-1': 'rechte'};
+let zustand = null, platz = null, marke = null, massModus = false, laeuft = false, letzteUrl = null, massPlatz = null;
 
 function melde(text, art) { $('meldung').textContent = text || ''; $('meldung').className = art || ''; }
 
@@ -96,33 +106,66 @@ async function hole(pfad, daten) {
   return inhalt;
 }
 
-function offeneStelle() {
-  const s = zustand.stellen.find(e => !e.messung);
-  return s ? s.nummer : null;
+function naechster() {
+  for (const p of zustand.plaetze) {
+    if (p.abstand === null) return [p.nummer, null];
+    const offen = p.marken.find(m => m.entfernung === null);
+    if (offen) return [p.nummer, offen.marke];
+  }
+  return [zustand.plaetze.length - 1, -1];
 }
 
 function zeichne() {
   if (!zustand) return;
-  if (gewaehlt === null) gewaehlt = offeneStelle() ?? 0;
-  const s = zustand.stellen[gewaehlt];
-  const j = $('jetzt'); j.textContent = `Stelle ${gewaehlt + 1} von ${zustand.stellen.length}: ${de(s.vorne, 1)} m vorne, ${s.seitlich_text}`;
+  if (platz === null) [platz, marke] = naechster();
+  const p = zustand.plaetze[platz];
+  const fragtMass = p.abstand === null || massModus;
+  if (!fragtMass && marke === null) marke = (p.marken.find(m => m.entfernung === null) || p.marken[0]).marke;
+  const j = $('jetzt'); j.textContent = '';
   const k = document.createElement('small');
-  k.textContent = s.messung
-    ? `Gemessen: ${de(s.messung.vorne, 2)} m vorne, ${seitlich(s.messung.seitlich)} · Abweichung ${de(s.messung.abweichung * 100, 1)} cm (Grenze ${de(s.grenze * 100, 0)} cm) ${s.messung.ok ? '✓' : '✗'}`
-    : `Tasse mit der Vorderkante ${de(s.vorne, 2)} m vor die Gehäusefront stellen, ${s.seitlich === 0 ? 'mittig auf die Mittellinie' : s.seitlich_text + ' der Mittellinie'}. Grenze ${de(s.grenze * 100, 0)} cm.`;
+  if (fragtMass) {
+    j.append(`Standplatz ${platz + 1} von ${zustand.plaetze.length}: etwa ${de(p.ungefaehr, 1)} m`);
+    k.textContent = 'Amadeus etwa so weit vor die Tischkante schieben; gerade ausrichten ist nicht nötig. ' +
+      'Dann auf dem Boden messen: Mitte der Gehäusefront bis senkrecht unter die mittlere Marke. Maß eintippen.';
+  } else {
+    const m = p.marken.find(x => x.marke === marke);
+    j.append(`Tasse auf die ${MARKEN_TEXT[marke]} Marke`);
+    k.textContent = `Standplatz ${platz + 1}, Maß ${de(p.abstand, 2)} m. Vorderkante an der Tischkante, mittig auf der Marke. Grenze ${de(p.grenze * 100, 0)} cm.`;
+    if (m.entfernung !== null) k.textContent += ` Gemessen: ${de(m.entfernung, 2)} m von der Gehäusefront` +
+      (m.abweichung !== null ? `, Abweichung ${de(m.abweichung * 100, 1)} cm ${m.ok ? '✓' : '✗'}` : '');
+  }
   j.append(k);
-  // Stellen
-  const box = $('stellen'); box.textContent = '';
-  zustand.stellen.forEach(e => {
-    const b = document.createElement('button');
-    b.append(`${de(e.vorne, 1)} m · ${e.seitlich === 0 ? 'Mitte' : (e.seitlich > 0 ? 'links' : 'rechts')}`);
-    const k = document.createElement('small');
-    k.textContent = e.messung ? `${de(e.messung.abweichung * 100, 1)} cm ${e.messung.ok ? '✓' : '✗'}` : 'offen';
-    b.append(k);
-    if (e.messung) b.classList.add(e.messung.ok ? 'ok' : 'nein');
-    b.setAttribute('aria-pressed', e.nummer === gewaehlt);
-    b.onclick = () => { gewaehlt = e.nummer; melde(''); zeichne(); };
-    box.append(b);
+  const form = $('mass');
+  form.style.display = fragtMass ? 'flex' : 'none';
+  if (fragtMass && massPlatz !== platz) {
+    $('mass_feld').value = p.abstand === null ? '' : de(p.abstand, 2);
+    massPlatz = platz;
+  }
+  // Tabelle
+  const tab = $('tabelle'); tab.textContent = '';
+  zustand.plaetze.forEach(e => {
+    const reihe = document.createElement('div'); reihe.className = 'reihe';
+    const kopfKnopf = document.createElement('button');
+    kopfKnopf.append(`≈ ${de(e.ungefaehr, 1)} m`);
+    const s = document.createElement('small');
+    s.textContent = e.abstand === null ? 'Maß fehlt' : `Maß ${de(e.abstand, 2)} m` + (e.schraeg_grad !== null ? ` · ${de(e.schraeg_grad, 0)}°` : '');
+    kopfKnopf.append(s);
+    kopfKnopf.setAttribute('aria-pressed', e.nummer === platz && fragtMass);
+    kopfKnopf.onclick = () => { platz = e.nummer; marke = null; massModus = true; massPlatz = null; melde(''); zeichne(); };
+    reihe.append(kopfKnopf);
+    e.marken.forEach(m => {
+      const b = document.createElement('button');
+      b.append(m.name);
+      const k2 = document.createElement('small');
+      k2.textContent = m.entfernung === null ? 'offen' : (m.abweichung === null ? `${de(m.entfernung, 2)} m` : `${de(m.abweichung * 100, 1)} cm ${m.ok ? '✓' : '✗'}`);
+      b.append(k2);
+      if (m.ok !== null) b.classList.add(m.ok ? 'ok' : 'nein');
+      b.setAttribute('aria-pressed', e.nummer === platz && m.marke === marke && !fragtMass);
+      b.disabled = e.abstand === null;
+      b.onclick = () => { platz = e.nummer; marke = m.marke; massModus = false; melde(''); zeichne(); };
+      reihe.append(b);
+    });
+    tab.append(reihe);
   });
   // Sucher
   const su = $('sucher'), sicht = zustand.sicht; su.textContent = '';
@@ -130,29 +173,33 @@ function zeichne() {
   if (!sicht.bereit) zeile('Der Sucher antwortet nicht. Läuft die Instanz ki_sehen_sucher?', true);
   else if (!sicht.gefunden) zeile('Keine Tasse gemeldet.', true);
   else {
-    zeile(`Tasse bei ${de(sicht.vorne, 2)} m vorne, ${seitlich(sicht.seitlich)}`);
+    zeile(`Tasse ${de(sicht.entfernung, 2)} m von der Gehäusefront` +
+      (!fragtMass && marke === 0 ? ` (Maßband ${de(p.abstand, 2)} m)` : ''));
     zeile(`zuletzt erkannt vor ${de(sicht.alter_s, 1)} s · Sicherheit ${de(sicht.wert, 2)}`, sicht.alter_s > 5);
   }
   if (sicht.meldung) zeile(sicht.meldung, true);
   // Knöpfe
   const bild = zustand.bild;
-  $('messen').disabled = laeuft || zustand.misst || !sicht.bereit || !bild.da || !bild.frisch;
-  $('messen').textContent = laeuft ? 'Misst …' : (s.messung ? 'Neu messen in 3 s' : 'Messen in 3 s');
-  $('verwerfen').disabled = laeuft || !s.messung;
+  const gemessen = !fragtMass && p.marken.find(x => x.marke === marke).entfernung !== null;
+  $('messen').disabled = fragtMass || laeuft || zustand.misst || !sicht.bereit || !bild.da || !bild.frisch;
+  $('messen').textContent = laeuft ? 'Misst …' : (fragtMass ? 'Erst das Maß eintippen' : (gemessen ? 'Neu messen in 3 s' : 'Messen in 3 s'));
+  $('verwerfen').disabled = laeuft || !gemessen;
+  $('neu').disabled = laeuft || (p.abstand === null && p.marken.every(x => x.entfernung === null));
   // Ergebnis
   const a = zustand.auswertung, erg = $('ergebnis');
   if (a.b3 === null) erg.style.display = 'none';
   else {
     erg.style.display = 'block'; erg.className = 'karte' + (a.b3 ? '' : ' nein');
-    erg.textContent = a.b3 ? `B3 erfüllt: alle ${a.stellen} Stellen in der Grenze. Seite schließen und im Terminal mit Strg+C beenden.`
-      : `B3 nicht erfüllt: ${a.in_grenze} von ${a.stellen} Stellen in der Grenze. Hinweise im Bericht.`;
+    erg.textContent = a.b3 ? `B3 erfüllt: alle ${a.noetig} Tassen in der Grenze. Fertig – im Chat „fertig“ schreiben.`
+      : `B3 nicht erfüllt: ${a.in_grenze} von ${a.noetig} Tassen in der Grenze. Hinweise im Bericht.`;
   }
   $('bericht').textContent = zustand.bericht;
+  $('marken_abstand').textContent = de(zustand.abstand_marken * 100, 0);
   const st = $('status'); st.textContent = '';
   const teil = (text, schlecht) => { const x = document.createElement('span'); x.textContent = text; if (schlecht) x.className = 'schlecht'; st.append(x); };
   if (!bild.da) teil('Noch kein Bild von der Kamera', true);
   else teil(bild.frisch ? 'Kamera: live' : `Kein neues Bild seit ${Math.round(bild.alter_s)} s`, !bild.frisch);
-  teil(`${a.gemessen} von ${a.stellen} Stellen gemessen`);
+  teil(`${a.gemessen} von ${a.noetig} Tassen gemessen`);
 }
 
 async function zustandHolen() {
@@ -175,39 +222,54 @@ async function liveSchleife() {
   }
 }
 
+async function massUebernehmen(ereignis) {
+  ereignis.preventDefault();
+  const text = $('mass_feld').value.trim();
+  if (!text) { melde('Bitte das Maß in Metern eintippen, etwa 1,52.', 'schlecht'); return; }
+  try {
+    const antwort = await hole('/api/abstand', {platz, abstand: text});
+    melde(`Maß für Standplatz ${platz + 1}: ${de(antwort.abstand, 2)} m`, 'gut');
+    marke = null; massModus = false; massPlatz = null;
+    await zustandHolen();
+  } catch (fehler) { melde(fehler.message, 'schlecht'); }
+}
+
 async function messen() {
   if (laeuft || $('messen').disabled) return;
   laeuft = true; melde(''); zeichne();
-  const stelle = gewaehlt;
+  const ziel = {platz, marke};
   for (let s = 3; s > 0; s--) {
     $('zaehler').style.display = 'flex'; $('zaehler').textContent = s;
     await new Promise(r => setTimeout(r, 1000));
   }
   $('zaehler').style.display = 'none';
-  melde('Misst … (einige Sekunden stillhalten)');
+  melde('Misst … (einige Sekunden aus dem Bild bleiben)');
   try {
-    const antwort = await hole('/api/messen', {stelle});
-    const m = antwort.messung;
-    melde(`Gemessen aus ${m.proben} Erkennungen: Abweichung ${de(m.abweichung * 100, 1)} cm ${m.ok ? '✓' : '✗'}`, m.ok ? 'gut' : 'schlecht');
+    const antwort = await hole('/api/messen', ziel);
+    melde(`Gemessen aus ${antwort.proben} Erkennungen: ${de(antwort.entfernung, 2)} m von der Gehäusefront`, 'gut');
     if (navigator.vibrate) navigator.vibrate(80);
     await zustandHolen();
-    const naechste = offeneStelle();
-    if (naechste !== null) gewaehlt = naechste;
+    [platz, marke] = naechster(); massModus = false;
   } catch (fehler) { melde('Nicht gemessen: ' + fehler.message, 'schlecht'); }
   laeuft = false; zustandHolen();
 }
 
-async function verwerfen() {
+async function verwerfen(ganz) {
   if (laeuft) return;
-  try { await hole('/api/verwerfen', {stelle: gewaehlt}); melde('Messung verworfen.', 'gut'); }
-  catch (fehler) { melde(fehler.message, 'schlecht'); }
+  if (ganz && !confirm(`Standplatz ${platz + 1} neu beginnen? Maß und Messungen dieses Standplatzes werden verworfen.`)) return;
+  try {
+    await hole('/api/verwerfen', ganz ? {platz} : {platz, marke});
+    melde(ganz ? 'Standplatz verworfen. Maß neu nehmen.' : 'Messung verworfen.', 'gut');
+    if (ganz) { marke = null; massModus = false; massPlatz = null; }
+  } catch (fehler) { melde(fehler.message, 'schlecht'); }
   zustandHolen();
 }
 
+$('mass').onsubmit = massUebernehmen;
 $('messen').onclick = messen;
-$('verwerfen').onclick = verwerfen;
-addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); messen(); } });
-zustandHolen(); setInterval(() => { if (!laeuft) zustandHolen(); }, 1000); liveSchleife();
+$('verwerfen').onclick = () => verwerfen(false);
+$('neu').onclick = () => verwerfen(true);
+zustandHolen(); setInterval(() => { if (!laeuft && document.activeElement !== $('mass_feld')) zustandHolen(); }, 1000); liveSchleife();
 </script>
 </body>
 </html>

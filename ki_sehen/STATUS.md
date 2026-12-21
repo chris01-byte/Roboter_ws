@@ -6,7 +6,8 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.1).
 
 **S-2 ist gebaut, aber noch nicht am Roboter gelaufen.** Der lokale Agent
 richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
-Instanz des Suchers starten, mit Christopher an 12 Stellen B3 messen. Erst
+Instanz des Suchers starten, mit Christopher an 4 Standplätzen je 3 Tassen
+B3 messen (Ausrichten nicht nötig). Erst
 wenn B3 erfüllt ist: die gemessene Neigung als eigener Sensor-Schritt in
 `oak.launch.py` eintragen und den Dienst `amadeus-ki` auf llmdet umstellen.
 Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
@@ -34,16 +35,26 @@ Auftrag des Projektinhabers im Gespräch: „S-2 bauen“. Branch
 
 **Werkzeuge:** `neigung_messen.py` (Boden im Tiefenbild: Neigung,
 Rollwinkel, Kamerahöhe; nennt das Startargument `cam_pitch:=…`) und
-`ort_pruefen.py` mit Seite (12 Stellen von 1,5 bis 3 m, Median aus
-mindestens 3 frischen Erkennungen je Stelle, Bericht mit Hinweisen auf
-Neigung, Versatz und Ausrichtung).
+`ort_pruefen.py` mit Seite (4 Standplätze von etwa 1,5 bis 3 m, je 3
+Tassen, Median aus mindestens 3 frischen Erkennungen je Tasse, Bericht mit
+Hinweisen auf Neigung, Versatz und Bildwinkel).
 
-**Geprüft:** 168 Tests in `ki_sehen/tests` (Python 3.11 und 3.13, auch wie
+Nachgebessert am selben Tag auf Christophers Einwand („wie soll ich aufs
+Grad genau ausrichten? das ist leider ziemlich unrealistisch“): Die erste
+Fassung verlangte, Amadeus genau zur Mittellinie auszurichten (1° schief
+sind 5 cm auf 3 m). Jetzt zählt je Standplatz nur ein Maß auf dem Boden und
+drei Marken an der Tischkante im Abstand von 30 cm; Schrägstand und Richtung
+schätzt das Werkzeug aus den Tassen. Nicht mehr prüfbar ist damit ein fester
+seitlicher Drehfehler der Kamera.
+
+**Geprüft:** 175 Tests in `ki_sehen/tests` (Python 3.11 und 3.13, auch wie
 auf dem KI-Rechner), 26 Tests der S-2-Teile des Knotens (ROS nachgebaut),
 alle Tests des Pakets bis auf den schon vorher fehlenden `cv_bridge` hier.
 Die Neigung trifft auf erfundenen Tiefenbildern 4°, 19° und 25° auf 0,1°
-genau, auch mit Wand im Bild. Die Seite lief in Chromium mit nachgestelltem
-Sucher.
+genau, auch mit Wand im Bild. Bei der Ortsprüfung kostet Schrägstand bis 15°
+nichts, ein Entfernungsfehler bleibt voll sichtbar. Die Seite lief in
+Chromium mit nachgestelltem Sucher (Maß eintippen, drei Marken, nächster
+Standplatz).
 
 **Nicht geprüft:** kein Lauf mit echtem ROS, echter Kamera oder Grafikkarte;
 die Knotentests mit echtem ROS führt der Agent nach dem Bau aus (Schritt 1

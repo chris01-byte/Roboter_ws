@@ -3,13 +3,18 @@
 
 Fragt den Sucher-Knoten (zweite Instanz ``ki_sehen_sucher`` mit
 ``semantic_perception_s2_params.yaml``) nach der Tasse und vergleicht den
-Ort in ``base_link`` mit Stellen, die mit dem Maßband gemessen sind. Auf
-dem Jetson läuft dafür nur die Kamera; kein Antrieb, keine Fahrt.
+Ort in ``base_link`` mit dem Maßband. Auf dem Jetson läuft dafür nur die
+Kamera; kein Antrieb, keine Fahrt.
+
+Amadeus muss nicht genau ausgerichtet sein. Je Standplatz zählt ein Maß auf
+dem Boden (Mitte der Gehäusefront bis unter die mittlere Marke an der
+Tischkante) und drei Tassen auf Marken im Abstand von 30 cm. Wie schräg
+Amadeus steht, wird aus den Tassen geschätzt (``sehen/ort.py``).
 
 Ohne weitere Angabe startet eine Seite für den Browser, auch fürs Handy:
-Live-Bild, die nächste Stelle, was der Sucher gerade sieht, und ein Knopf
-„Messen“. Je Stelle zählen mindestens drei frische Erkennungen, der Median
-geht in die Wertung.
+Live-Bild, ein Feld für das Maß, die nächste Marke, was der Sucher gerade
+sieht, und ein Knopf „Messen“. Je Tasse zählen mindestens drei frische
+Erkennungen, der Median geht in die Wertung.
 
     # in der ROS-Umgebung des KI-Rechners, Sucher-Instanz läuft
     python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0
@@ -24,13 +29,14 @@ robot_interfaces), außer mit ``--bericht``.
 from __future__ import annotations
 
 import argparse
+import math
 import signal
 import sys
 import threading
 import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import Callable, Dict, Optional, Sequence
+from typing import Callable, Optional, Sequence
 from urllib.parse import urlsplit
 
 ORDNER = Path(__file__).resolve().parents[1]
@@ -38,9 +44,10 @@ sys.path.insert(0, str(ORDNER))
 
 from aufnehmen import MAX_ALTER_S, Eingang  # noqa: E402
 from sehen.bildsatz import im_repository  # noqa: E402
-from sehen.ort import (FRONT_X_M, STANDARD_PLAN, Messung, Probe, Stelle, auswerten, bericht,  # noqa: E402
-                       erwartet, grenze_m, hinweise, laden, messung_aus_proben, plan_lesen,
-                       proben_sammeln, seitlich_text, speichern)
+from sehen.ort import (ABSTAND_MARKEN_M, FRONT_X_M, MARKEN, STANDARD_PLAETZE, Ablage,  # noqa: E402
+                       Messung, Probe, abstand_pruefen, auswerten, bericht, grenze_m, hinweise, laden,
+                       marke_name, messung_aus_proben, plaetze_lesen, proben_sammeln, speichern,
+                       zahl_lesen)
 from sehen.seite import (Abgelehnt, Grundbearbeiter, adresse_fuer_menschen, neuer_schluessel,  # noqa: E402
                          schluessel_passt)
 
@@ -75,43 +82,55 @@ def ablage_pruefen(pfad: Path) -> None:
 
 
 class Pruefung:
-    """Zustand der Seite: Plan, Messungen, Kamerabild, Sucher."""
+    """Zustand der Seite: Standplätze, Maße, Messungen, Kamerabild, Sucher."""
 
-    def __init__(self, plan: Sequence[Stelle], dienst: Dienst, ablage: Path,
+    def __init__(self, ungefaehr: Sequence[float], dienst: Dienst, ablage: Path,
                  eingang: Optional[Eingang] = None, front_x: float = FRONT_X_M,
-                 schluessel: Optional[str] = None, proben: int = PROBEN_JE_STELLE,
-                 frist_s: float = FRIST_S, wanduhr: Callable[[], float] = time.time,
-                 sammeln: Callable[..., list] = proben_sammeln):
-        self.plan = tuple(plan)
+                 abstand_marken: float = ABSTAND_MARKEN_M, schluessel: Optional[str] = None,
+                 proben: int = PROBEN_JE_STELLE, frist_s: float = FRIST_S,
+                 wanduhr: Callable[[], float] = time.time, sammeln: Callable[..., list] = proben_sammeln):
         self.dienst = dienst
         self.ablage = ablage
         self.eingang = eingang or Eingang()
-        self.front_x = front_x
         self.schluessel = schluessel or neuer_schluessel()
         self.proben = proben
         self.frist_s = frist_s
         self.wanduhr = wanduhr
         self.sammeln = sammeln
-        self.messungen: Dict[Stelle, Messung] = {}
+        self.stand = Ablage(tuple(ungefaehr), [None] * len(ungefaehr), [], front_x, abstand_marken)
         self._sperre = threading.Lock()
         self._sicht: Optional[dict] = None
         self._sicht_zeit = -1e9
         if ablage.exists():
-            alte, _ = laden(ablage)
-            self.messungen = {m.stelle: m for m in alte if m.stelle in self.plan}
+            alt = laden(ablage)
+            if alt.ungefaehr == self.stand.ungefaehr and alt.abstand_marken == abstand_marken \
+                    and alt.front_x == front_x:
+                self.stand = alt
+            else:
+                raise ValueError('in der Ablage stehen andere Standplätze, Marken oder --front-x')
+
+    @property
+    def front_x(self) -> float:
+        return self.stand.front_x
 
     def passt(self, schluessel: Optional[str]) -> bool:
         return schluessel_passt(self.schluessel, schluessel)
 
     # ------------------------------------------------------------ Lesen
 
-    def _stelle(self, eingabe: object) -> Stelle:
-        if not isinstance(eingabe, dict) or 'stelle' not in eingabe:
-            raise Abgelehnt(400, 'Angabe „stelle“ fehlt')
-        nummer = eingabe['stelle']
-        if isinstance(nummer, bool) or not isinstance(nummer, int) or not 0 <= nummer < len(self.plan):
-            raise Abgelehnt(400, f'Stelle 0 bis {len(self.plan) - 1} erwartet')
-        return self.plan[nummer]
+    def _platz(self, eingabe: object) -> int:
+        if not isinstance(eingabe, dict) or 'platz' not in eingabe:
+            raise Abgelehnt(400, 'Angabe „platz“ fehlt')
+        nummer = eingabe['platz']
+        if isinstance(nummer, bool) or not isinstance(nummer, int) or not 0 <= nummer < len(self.stand.ungefaehr):
+            raise Abgelehnt(400, f'Standplatz 0 bis {len(self.stand.ungefaehr) - 1} erwartet')
+        return nummer
+
+    def _marke(self, eingabe: dict) -> int:
+        marke = eingabe.get('marke')
+        if isinstance(marke, bool) or marke not in MARKEN:
+            raise Abgelehnt(400, 'Marke 1 (links), 0 (Mitte) oder -1 (rechts) erwartet')
+        return marke
 
     def sicht(self, jetzt: Optional[float] = None) -> dict:
         """Was der Sucher gerade meldet; höchstens alle 2 s gefragt."""
@@ -124,8 +143,8 @@ class Pruefung:
             probe = self.dienst.frage()
             sicht = {'bereit': True, 'gefunden': probe is not None, 'meldung': self.dienst.meldung}
             if probe is not None:
-                sicht.update({'vorne': round(probe.x - self.front_x, 3), 'seitlich': round(probe.y, 3),
-                              'hoehe': round(probe.z, 3), 'wert': round(probe.wert, 3),
+                sicht.update({'entfernung': round(math.hypot(probe.x - self.front_x, probe.y), 3),
+                              'seitlich': round(probe.y, 3), 'wert': round(probe.wert, 3),
                               'alter_s': round(max(0.0, self.wanduhr() - probe.zeit), 1)})
         self._sicht, self._sicht_zeit = sicht, jetzt
         return sicht
@@ -137,36 +156,65 @@ class Pruefung:
         _, alter, nummer = letztes
         return {'da': True, 'alter_s': round(alter, 2), 'frisch': alter <= MAX_ALTER_S, 'nummer': nummer}
 
+    def _messung(self, platz: int, marke: int) -> Optional[Messung]:
+        return next((m for m in self.stand.messungen if m.platz == platz and m.marke == marke), None)
+
     def zustand(self) -> dict:
         laeuft = self._sperre.locked()
-        stellen = []
-        for nummer, s in enumerate(self.plan):
-            m = self.messungen.get(s)
-            stellen.append({
-                'nummer': nummer, 'vorne': s.vorne, 'seitlich': s.seitlich, 'name': s.name(),
-                'seitlich_text': seitlich_text(s.seitlich), 'grenze': grenze_m(s),
-                'messung': None if m is None else {
-                    'vorne': round(m.gemessen_vorne(), 3), 'seitlich': round(m.y, 3),
-                    'dx': round(m.dx, 3), 'dy': round(m.dy, 3), 'abweichung': round(m.abweichung, 3),
-                    'ok': m.ok, 'proben': m.proben, 'wert': round(m.wert, 3)},
-            })
-        a = auswerten(list(self.messungen.values()), self.plan)
+        s = self.stand
+        a = auswerten(s.abstaende, s.messungen, s.front_x, s.abstand_marken)
+        plaetze = []
+        for i, etwa in enumerate(s.ungefaehr):
+            p = a['plaetze'][i]
+            marken = []
+            for marke in MARKEN:
+                m = self._messung(i, marke)
+                w = p['marken'].get(marke) if p else None
+                marken.append({
+                    'marke': marke, 'name': marke_name(marke),
+                    'entfernung': None if m is None else round(m.entfernung(s.front_x), 3),
+                    'proben': None if m is None else m.proben,
+                    'abweichung': None if w is None else round(w['abweichung'], 3),
+                    'ok': None if w is None else w['ok']})
+            plaetze.append({'nummer': i, 'ungefaehr': etwa, 'abstand': s.abstaende[i],
+                            'grenze': grenze_m(s.abstaende[i] if s.abstaende[i] is not None else etwa),
+                            'schraeg_grad': None if not p or p['schraeg_grad'] is None else round(p['schraeg_grad'], 1),
+                            'marken': marken})
+        zusammen = {k: a[k] for k in ('noetig', 'gemessen', 'bewertet', 'in_grenze', 'b3')}
         return {
-            'stellen': stellen, 'auswertung': a, 'hinweise': hinweise(a),
-            'bericht': bericht(list(self.messungen.values()), self.plan),
+            'plaetze': plaetze, 'auswertung': zusammen, 'hinweise': hinweise(a),
+            'bericht': bericht(s.abstaende, s.messungen, s.ungefaehr, s.front_x, s.abstand_marken),
             'bild': self._bild_info(), 'misst': laeuft,
             'sicht': self._sicht if laeuft and self._sicht is not None else self.sicht(),
-            'ablage': str(self.ablage), 'front_x': self.front_x, 'proben': self.proben,
+            'ablage': str(self.ablage), 'front_x': s.front_x, 'abstand_marken': s.abstand_marken,
+            'proben': self.proben,
         }
 
     # ------------------------------------------------------------ Ändern
 
-    def _ablegen(self) -> None:
-        speichern(self.ablage, [self.messungen[s] for s in self.plan if s in self.messungen], self.plan,
-                  {'front_x': self.front_x})
+    def _ablegen(self, rueckgaengig: Callable[[], None]) -> None:
+        try:
+            speichern(self.ablage, self.stand)
+        except OSError as fehler:
+            rueckgaengig()
+            raise Abgelehnt(500, f'Nicht abgelegt: {fehler}') from None
+
+    def abstand(self, eingabe: object) -> dict:
+        """Das Maßband-Maß eines Standplatzes eintragen oder ändern."""
+        platz = self._platz(eingabe)
+        try:
+            wert = abstand_pruefen(zahl_lesen(eingabe.get('abstand'), 'Abstand'))
+        except ValueError as fehler:
+            raise Abgelehnt(400, str(fehler)) from None
+        with self._sperre:
+            alt = self.stand.abstaende[platz]
+            self.stand.abstaende[platz] = wert
+            self._ablegen(lambda: self.stand.abstaende.__setitem__(platz, alt))
+            return {'ok': True, 'platz': platz, 'abstand': wert}
 
     def messen(self, eingabe: object) -> dict:
-        stelle = self._stelle(eingabe)
+        platz = self._platz(eingabe)
+        marke = self._marke(eingabe)
         if not self._sperre.acquire(blocking=False):
             raise Abgelehnt(409, 'Es wird gerade schon gemessen')
         try:
@@ -175,36 +223,37 @@ class Pruefung:
                                      'ki_sehen_sucher?')
             ab = self.wanduhr()
             proben = self.sammeln(self.dienst.frage, ab, anzahl=self.proben, frist_s=self.frist_s)
-            messung = messung_aus_proben(stelle, proben, self.front_x)
+            messung = messung_aus_proben(platz, marke, proben)
             if messung is None:
                 zusatz = f' {self.dienst.meldung}' if self.dienst.meldung else ''
                 raise Abgelehnt(503, f'Nur {len(proben)} frische Erkennungen in {self.frist_s:g} s '
                                      f'(nötig sind 3). Steht die Tasse ganz im Bild?{zusatz}')
-            alt = self.messungen.get(stelle)
-            self.messungen[stelle] = messung
-            try:
-                self._ablegen()
-            except OSError as fehler:
-                if alt is None:
-                    self.messungen.pop(stelle, None)
-                else:
-                    self.messungen[stelle] = alt
-                raise Abgelehnt(500, f'Nicht abgelegt: {fehler}') from None
-            return {'ok': True, 'stelle': self.plan.index(stelle), 'messung': messung.als_daten()}
+            vorher = list(self.stand.messungen)
+            self.stand.messungen = [m for m in vorher if (m.platz, m.marke) != (platz, marke)] + [messung]
+            self._ablegen(lambda: setattr(self.stand, 'messungen', vorher))
+            return {'ok': True, 'platz': platz, 'marke': marke,
+                    'entfernung': round(messung.entfernung(self.front_x), 3), 'proben': messung.proben}
         finally:
             self._sperre.release()
 
     def verwerfen(self, eingabe: object) -> dict:
-        stelle = self._stelle(eingabe)
+        """Eine Messung verwerfen, oder ohne Marke den ganzen Standplatz samt Maß."""
+        platz = self._platz(eingabe)
+        ganz = eingabe.get('marke') is None
+        marke = None if ganz else self._marke(eingabe)
         with self._sperre:
-            if stelle not in self.messungen:
-                raise Abgelehnt(409, 'An dieser Stelle wurde noch nicht gemessen')
-            alt = self.messungen.pop(stelle)
-            try:
-                self._ablegen()
-            except OSError as fehler:
-                self.messungen[stelle] = alt
-                raise Abgelehnt(500, f'Nicht abgelegt: {fehler}') from None
+            vorher, abstand_vorher = list(self.stand.messungen), self.stand.abstaende[platz]
+            bleibt = [m for m in vorher if m.platz != platz or (not ganz and m.marke != marke)]
+            if len(bleibt) == len(vorher) and (not ganz or abstand_vorher is None):
+                raise Abgelehnt(409, 'Hier ist noch nichts gemessen')
+            self.stand.messungen = bleibt
+            if ganz:
+                self.stand.abstaende[platz] = None
+
+            def zurueck():
+                self.stand.messungen = vorher
+                self.stand.abstaende[platz] = abstand_vorher
+            self._ablegen(zurueck)
             return {'ok': True}
 
 
@@ -240,15 +289,14 @@ def baue_bearbeiter(pruefung: Pruefung, gespraechig: bool = False):
             if not pruefung.passt(self.schluessel(anfrage)):
                 self.ablehnen_ohne_inhalt(403, 'Schlüssel fehlt')
                 return
-            if anfrage.path not in ('/api/messen', '/api/verwerfen'):
+            if anfrage.path not in ('/api/messen', '/api/verwerfen', '/api/abstand'):
                 self.ablehnen_ohne_inhalt(404, 'unbekannte Adresse')
                 return
             try:
                 eingabe = self.json_lesen()
-                if anfrage.path == '/api/messen':
-                    self.json_antwort(200, pruefung.messen(eingabe))
-                else:
-                    self.json_antwort(200, pruefung.verwerfen(eingabe))
+                aktion = {'/api/messen': pruefung.messen, '/api/verwerfen': pruefung.verwerfen,
+                          '/api/abstand': pruefung.abstand}[anfrage.path]
+                self.json_antwort(200, aktion(eingabe))
             except Abgelehnt as fehler:
                 self.json_antwort(fehler.status, {'fehler': fehler.meldung})
 
@@ -315,10 +363,10 @@ def ros_starten(eingang: Eingang, dienst_name: str = STANDARD_DIENST, klasse: st
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description='Ort der Tasse gegen das Maßband prüfen (Stufe S-2, B3).')
     p.add_argument('--ablage', default=str(STANDARD_ABLAGE), help=f'Zahlen hierhin (Vorgabe {STANDARD_ABLAGE})')
-    p.add_argument('--vorne', default='1.5 2 2.5 3',
-                   help='Abstände Gehäusefront bis Vorderkante der Tasse in m (Vorgabe „1.5 2 2.5 3“)')
-    p.add_argument('--seitlich', default='0.3 0 -0.3',
-                   help='Versatz zur Mittellinie in m, links positiv (Vorgabe „0.3 0 -0.3“)')
+    p.add_argument('--plaetze', default=' '.join(f'{m:g}' for m in STANDARD_PLAETZE),
+                   help='ungefähre Abstände der Standplätze in m (Vorgabe „1.5 2 2.5 3“); es zählt das Maß')
+    p.add_argument('--abstand-marken', type=float, default=ABSTAND_MARKEN_M,
+                   help=f'Abstand der Marken an der Tischkante in m (Vorgabe {ABSTAND_MARKEN_M})')
     p.add_argument('--front-x', type=float, default=FRONT_X_M,
                    help=f'Gehäusefront vor base_link in m (Vorgabe {FRONT_X_M})')
     p.add_argument('--dienst', default=STANDARD_DIENST, help=f'Vorgabe {STANDARD_DIENST}')
@@ -332,20 +380,22 @@ def main(argv=None) -> int:
     ablage = Path(a.ablage).expanduser()
     try:
         ablage_pruefen(ablage)
-        plan = plan_lesen(a.vorne, a.seitlich)
+        plaetze = plaetze_lesen(a.plaetze)
         if not 0.0 <= a.front_x <= 1.0:
             raise ValueError('--front-x: 0 bis 1 m erwartet')
+        if not 0.1 <= a.abstand_marken <= 1.0:
+            raise ValueError('--abstand-marken: 0,1 bis 1 m erwartet')
     except ValueError as fehler:
         print(f'Fehler: {fehler}', file=sys.stderr)
         return 2
     if a.bericht:
         try:
-            messungen, gespeichert = laden(ablage)
-        except (OSError, ValueError, KeyError) as fehler:
+            s = laden(ablage)
+        except (OSError, ValueError, KeyError, TypeError) as fehler:
             print(f'Fehler: {ablage} nicht lesbar ({fehler})', file=sys.stderr)
             return 2
-        print(bericht(messungen, gespeichert))
-        b3 = auswerten(messungen, gespeichert)['b3']
+        print(bericht(s.abstaende, s.messungen, s.ungefaehr, s.front_x, s.abstand_marken))
+        b3 = auswerten(s.abstaende, s.messungen, s.front_x, s.abstand_marken)['b3']
         return 0 if b3 else 1
     eingang = Eingang()
     try:
@@ -356,8 +406,8 @@ def main(argv=None) -> int:
         return 2
     try:
         try:
-            pruefung = Pruefung(plan, dienst, ablage, eingang, a.front_x)
-        except (OSError, ValueError, KeyError) as fehler:
+            pruefung = Pruefung(plaetze, dienst, ablage, eingang, a.front_x, a.abstand_marken)
+        except (OSError, ValueError, KeyError, TypeError) as fehler:
             print(f'Fehler: {ablage} nicht lesbar ({fehler}). Andere --ablage wählen.', file=sys.stderr)
             return 2
         try:
@@ -380,7 +430,8 @@ def main(argv=None) -> int:
             pass
         finally:
             server.server_close()
-        print(bericht(list(pruefung.messungen.values()), pruefung.plan))
+        s = pruefung.stand
+        print(bericht(s.abstaende, s.messungen, s.ungefaehr, s.front_x, s.abstand_marken))
     finally:
         beenden()
     return 0

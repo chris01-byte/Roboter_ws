@@ -224,15 +224,25 @@ Rahmen genug überdeckt (IoU ab 0,3). Die Schwelle eines Modells wird
 gesucht, nicht geraten: die kleinste, die B2 einhält.
 
 **B3 in S-2 (Werkzeug `werkzeuge/ort_pruefen.py`):** Amadeus steht still,
-auf dem Jetson läuft nur die Kamera. Die Tasse steht auf dem Tisch an 12
-Stellen: 1,5, 2, 2,5 und 3 m vor der Gehäusefront (gemessen bis zur
-Vorderkante der Tasse), je auf der Mittellinie und 30 cm links und rechts
-davon. Je Stelle zählt der Median aus mindestens 3 frischen Erkennungen des
-Suchers, verglichen in `base_link`. B3 ist erfüllt, wenn jede Stelle in ihrer
-Grenze liegt. Wächst die Abweichung mit der Entfernung, spricht das für eine
-falsche Neigung; ein fester Versatz für die Lage von Gehäusefront oder
-Kamera; ein seitlicher Versatz für schiefes Ausrichten. Der Bericht nennt
-das als Hinweis.
+auf dem Jetson läuft nur die Kamera. Gemessen wird mit dem Maßband nur, was
+ohne Winkel genau geht, denn Amadeus aufs Grad gerade hinzustellen ist im
+Alltag nicht machbar (Christopher, 21.12.2026). An der Tischkante liegen drei
+Marken im Abstand von 30 cm; die Tasse steht mit der Vorderkante an der
+Kante. Je Standplatz (etwa 1,5, 2, 2,5 und 3 m) ein Maß auf dem Boden: Mitte
+der Gehäusefront bis unter die mittlere Marke. Wie schräg Amadeus steht und
+in welcher Richtung die Mitte liegt, wird aus den drei Tassen geschätzt
+(kleinste Quadrate). Was dann noch abweicht, zählt: die Entfernung gegen das
+Maß und die Abstände der Tassen gegen 30 cm. Je Tasse der Median aus
+mindestens 3 frischen Erkennungen des Suchers in `base_link`. B3 ist
+erfüllt, wenn jede der 12 Tassen in ihrer Grenze liegt (ein Maß bis 1,75 m
+zählt als nah).
+
+Grenzen dieser Prüfung: Ein fester seitlicher Drehfehler der Kamera sieht aus
+wie schräges Hinstellen und bleibt unentdeckt. Ein seitlicher Fehler einer
+einzelnen Tasse verteilt sich zum Teil auf die anderen zwei. Wächst der
+Entfernungsfehler mit dem Abstand, spricht das für eine falsche Neigung; ein
+fester Fehler für die Lage von Gehäusefront oder Kamera; falsche Abstände der
+Tassen für den Bildwinkel. Der Bericht nennt das als Hinweis.
 
 ## 10. Entscheidungen des Projektinhabers
 
