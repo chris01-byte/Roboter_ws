@@ -306,9 +306,11 @@ NEUE_SCHALTER_AUS = {
     # Themen nur mit true. KONZEPT 10.22: HWT-Sperre ohne Erkunder loesbar
     # (Raumfahrt setzt true; mit false wie vorher). Commit G2: Unterschalter
     # gebogenes Freikommen (nur mit allow_freikommen; Themen nur mit true).
+    # KONZEPT 10.42: Selbstheilung der HWT-Pruefung (nur Raumfahrt).
     'cmd_vel_mission_gate': {'allow_look_around_unseen_rear': False,
                              'allow_freikommen': False,
                              'hwt_release_without_explorer': False,
+                             'hwt_selbstheilung': False,
                              'allow_freikommen_gebogen': False},
     # Paket Wiederfinden, Commit 10: Lagepruefung als Freigabebedingung;
     # Commit 11: Bewegung ohne Befehl als Schatten; Commit 17: im Stand neu

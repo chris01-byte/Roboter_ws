@@ -887,6 +887,76 @@ def hwt_release_without_explorer_ready(gate, now, health_status):
     return hwt_wheels_at_rest(guard.health, now)
 
 
+# Selbstheilung (KONZEPT 10.42, 21.12.2026), Parameter hwt_selbstheilung. Zwei
+# Dinge aendern sich gegenueber 10.22 (Vorgabe false: nichts):
+# 1. Die Pruefung verriegelt nach einer Unterbrechung nicht mehr bis zum
+#    Neustart (Hwt601FusionHealth self_healing), und das Tor holt mit Antrieb
+#    vor jeder Entscheidung die neueste Messung selbst ab
+#    (prefer_latest_wheel, wie beim Kartieren der alten Hauptlinie). In K-6v
+#    lag die Radmessung vor, kam im einzigen Faden des Tores aber zu spaet an
+#    die Reihe; daraus wurden 13 gescheiterte Fahrten und drei Neustarts.
+# 2. Eine laufende Raumfahrt geht nach der Heilung von selbst weiter, wenn
+#    HWT_WEITERFAHRT_RUHE_S lang ununterbrochen gilt: Quellen gesund
+#    (HEALTHY), Raumfahrt laeuft und ist frisch gemeldet, kein Abbruch
+#    anhaengig, NOT-AUS frei, Lage freigegeben, Raeder in Ruhe. Auch hier
+#    zaehlt danach nur ein Befehl nach der Freigabe (_hwt_resume_at). Ein
+#    NOT-AUS, ein Abbruch in der App oder ein Verlust der Lage beendet die
+#    Fahrt wie bisher im Missionsdienst; dann gilt wieder der Weg nach 10.22.
+HWT_WEITERFAHRT_RUHE_S = 0.3
+
+
+def hwt_healing_checked(value, require_hwt, release_without_explorer):
+    """Schalter hwt_selbstheilung beim Start pruefen.
+
+    true nur mit der HWT-Pruefung und mit der Freigabe ohne Erkunder: Deren
+    eigene Bedingungen (kein Erkunder, keine alte Suche, keine
+    Stage-3-Diagnose) gelten damit auch hier.
+    """
+    if not isinstance(value, bool):
+        raise ValueError('hwt_selbstheilung muss true oder false sein')
+    if not value:
+        return False
+    if require_hwt is not True:
+        raise ValueError(
+            'hwt_selbstheilung:=true verlangt require_hwt601_fusion:=true')
+    if release_without_explorer is not True:
+        raise ValueError(
+            'hwt_selbstheilung:=true verlangt hwt_release_without_explorer:=true')
+    return True
+
+
+def _hwt_health_released(health_status):
+    """Quellen gesund und nichts verriegelt (Stand dieses Takts)."""
+    return (isinstance(health_status, dict)
+            and health_status.get('recovery_state') == 'HEALTHY'
+            and health_status.get('latched_fault') is None
+            and health_status.get('sources_ready') is True)
+
+
+def hwt_running_trip_release_ready(gate, now, health_status):
+    """Alle Bedingungen, um eine laufende Raumfahrt fortzusetzen (ein Takt)."""
+    if getattr(gate, '_hwt_selbstheilung', False) is not True:
+        return False
+    if getattr(gate, '_hwt_resume_pending', False) is not True:
+        return False
+    if not _hwt_health_released(health_status):
+        return False
+    status = gate._status
+    if (not room_motion_authorized(status)
+            or status.get('cancel_pending') is not False
+            or not 0.0 <= now - gate._status_time <= gate._status_timeout):
+        return False
+    if not estop_motion_authorized(gate._estop_clear, gate._estop_time, now,
+                                   gate._estop_timeout):
+        return False
+    if not localization_motion_authorized(
+            gate._require_localization, gate._localization_ready,
+            gate._localization_time, now, gate._localization_timeout):
+        return False
+    guard = getattr(gate, '_hwt_guard', None)
+    return guard is not None and hwt_wheels_at_rest(guard.health, now)
+
+
 def _values_finite(values):
     return len(values) == 6 and all(
         not isinstance(value, bool) and isinstance(value, (int, float))
@@ -1211,6 +1281,10 @@ class CmdVelMissionGate(Node):
         hwt_drive = self.declare_parameter('hwt601_active_drive', False).value
         mapping = self.declare_parameter('allow_explore_mission', False).value
         diagnostic = self.declare_parameter('allow_stage3_motion_diagnostic', False).value
+        # Selbstheilung (KONZEPT 10.42); nur beim Start setzbar, Vorgabe
+        # false: wie vorher. Geprueft unten mit hwt_release_without_explorer.
+        healing = self.declare_parameter(
+            'hwt_selbstheilung', False, ParameterDescriptor(read_only=True)).value
         self._hwt_guard = None
         self._hwt_source_cb = None
         self._hwt_wheel_cb = None
@@ -1230,7 +1304,9 @@ class CmdVelMissionGate(Node):
                 self._hwt_wheel_cb = MutuallyExclusiveCallbackGroup()
             self._hwt_guard = Hwt601FusionGuard(
                 self, hwt_drive, self._hwt_source_cb, self._hwt_wheel_cb,
-                prefer_latest_wheel=bool(mapping or diagnostic))
+                prefer_latest_wheel=bool(
+                    mapping or diagnostic or (healing is True and hwt_drive)),
+                self_healing=healing is True)
             self._hwt_status_pub = self.create_publisher(
                 String, '/fusion/hwt601/status_json', 10)
             self._hwt_status_worker = DeferredJsonPublisher(self._hwt_status_pub)
@@ -1433,7 +1509,14 @@ class CmdVelMissionGate(Node):
             self.get_parameter('hwt_release_without_explorer').value,
             self._allow_explore, self._allow_localization_search,
             self._allow_stage3_diagnostic)
-        if self._hwt_release_without_explorer:
+        self._hwt_selbstheilung = hwt_healing_checked(
+            healing, require_hwt, self._hwt_release_without_explorer)
+        if self._hwt_selbstheilung:
+            self.get_logger().info(
+                'Selbstheilung der Sensoren: Eine Unterbrechung von Kreisel oder '
+                'Radsensoren haelt an, sperrt aber nicht bis zum Neustart; eine '
+                'laufende Raumfahrt geht nach der Heilung von selbst weiter.')
+        elif self._hwt_release_without_explorer:
             self.get_logger().info(
                 'HWT-Sperre ohne Erkunder: nach einem HOLD gibt das Tor erst '
                 f'nach {HWT_FREIGABE_RUHE_S:.1f} s mit gesunden Quellen, ohne '
@@ -3511,24 +3594,32 @@ class CmdVelMissionGate(Node):
         """HWT-Sperre ohne Erkunder nach HWT_FREIGABE_RUHE_S Ruhe loesen.
 
         Jede verletzte Bedingung setzt die Dauer zurueck. Ein Fehler in
-        diesem Zweig laesst die Sperre stehen (fail closed).
+        diesem Zweig laesst die Sperre stehen (fail closed). Mit
+        hwt_selbstheilung geht eine laufende Raumfahrt nach
+        HWT_WEITERFAHRT_RUHE_S weiter (hwt_running_trip_release_ready); beide
+        Wege schliessen sich ueber den Zustand des Missionsdienstes aus.
         """
+        fahrt = False
         try:
             ready = hwt_release_without_explorer_ready(self, now, health_status)
+            if not ready:
+                fahrt = hwt_running_trip_release_ready(self, now, health_status)
         except Exception as error:  # noqa: BLE001 - neuer Zweig, fail closed
             self._hwt_release_since = None
             self.get_logger().warn(
                 f'HWT-Sperre ohne Erkunder: Pruefung fehlgeschlagen ({error!r}); '
                 'Sperre bleibt.')
             return
-        if not ready:
+        if not (ready or fahrt):
             self._hwt_release_since = None
             return
         since = getattr(self, '_hwt_release_since', None)
-        if since is None or now < since:
+        if (since is None or now < since
+                or fahrt is not getattr(self, '_hwt_release_fahrt', False)):
             self._hwt_release_since = now
+            self._hwt_release_fahrt = fahrt
             return
-        if now - since < HWT_FREIGABE_RUHE_S:
+        if now - since < (HWT_WEITERFAHRT_RUHE_S if fahrt else HWT_FREIGABE_RUHE_S):
             return
         self._hwt_release_since = None
         if getattr(self, '_look_around_enabled', False) is True:
@@ -3538,6 +3629,14 @@ class CmdVelMissionGate(Node):
         self._hwt_resume_pending = False
         self._hwt_hold_sequence = None
         self._hwt_resume_at = now
+        if fahrt:
+            stand = (health_status.get('selbstheilung') or {})
+            self.get_logger().warn(
+                'Sensoren wieder gesund: Die laufende Raumfahrt geht weiter '
+                f"(Halt {stand.get('letzter_halt_s') or 0.0:.1f} s, "
+                f"{stand.get('halte_im_fenster')} Halt(e) in "
+                f"{stand.get('fenster_s') or 0.0:.0f} s).")
+            return
         self.get_logger().info(
             'HWT-Sperre ohne Erkunder geloest: Quellen gesund, kein Auftrag, '
             f'{HWT_FREIGABE_RUHE_S:.1f} s Stillstand; erst ein neuer Auftrag faehrt.')
@@ -3577,6 +3676,12 @@ class CmdVelMissionGate(Node):
                     'recovery_events_tail': list(guard.health.recovery_events[-16:]),
                     'source_contract': guard.health.contract_diagnostics(time.monotonic()),
                 }
+                if getattr(self, '_hwt_selbstheilung', False) is True:
+                    # keine Hoechstzahl, keine Gesamtfrist
+                    health_status['recovery_attempt_limit_per_source'] = None
+                    health_status['recovery_budget_s'] = None
+                    health_status['selbstheilung'] = guard.health.healing_state(
+                        time.monotonic())
         if (health_status is not None and health_status['recovery_state'] in
                 ('HOLD', 'RECOVERY_VALIDATION', 'TERMINAL_FAULT')):
             if not getattr(self, '_hwt_resume_pending', False):

@@ -16,12 +16,15 @@ from .hwt601_fusion_health import Hwt601FusionHealth
 
 class Hwt601FusionGuard:
     def __init__(self, node, active_drive, callback_group=None,
-                 wheel_callback_group=None, *, prefer_latest_wheel=False):
+                 wheel_callback_group=None, *, prefer_latest_wheel=False,
+                 self_healing=False):
         self.node = node
         development = node.declare_parameter('hwt_development_contract', False,
             ParameterDescriptor(read_only=True)).value
+        # self_healing gibt der Besitzer vor (Fahrtor, hwt_selbstheilung); der
+        # Erkunder bleibt ohne (KONZEPT 10.42).
         self.health = Hwt601FusionHealth(active_drive, observer=node.get_name(),
-            development_contract=development)
+            development_contract=development, self_healing=self_healing)
         self.subscriptions = []
         self.active_drive = bool(active_drive)
         self.wheel_subscription = None
