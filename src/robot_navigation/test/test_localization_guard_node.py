@@ -102,6 +102,7 @@ NEUE_PARAMETER = {
     'auto_relocalization': {'typ': 'BOOL', 'wert': False, 'read_only': False},
     'unbidden_motion_loss': {'typ': 'BOOL', 'wert': False, 'read_only': False},
     'allow_look_around': {'typ': 'BOOL', 'wert': False, 'read_only': False},
+    'several_views': {'typ': 'BOOL', 'wert': False, 'read_only': False},
 }
 SCHATTEN_PARAMETER = {
     'unbidden_motion_watch': {'typ': 'BOOL', 'wert': True, 'read_only': False},
@@ -2931,3 +2932,60 @@ def test_umsehen_drehen_von_hand_im_fenster_wertet_der_ablauf():
         status = lauf.takt()
         assert status['phase'] == 'lost' and fenster[-1] == 0
         assert status['relocalization']['episode'] == episode + 1
+
+
+# ---------------------------------------------------------------------------
+# Suchtreffer mit Belegen (several_views, KONZEPT 10.42)
+# ---------------------------------------------------------------------------
+BELEG = {'views': 2, 'turn_deg': 90.0, 'contradiction_max': 0.01,
+         'occluded_max': 0.05, 'rival_margin': 0.04}
+
+
+def _treffer_mit_beleg(lauf, **aenderung):
+    guard = lauf.guard
+    payload = json.loads(R.vollscan_status_angenommen(
+        guard._global_fingerprint, guard._global_generation,
+        guard._global_initialization_id))
+    payload.update(score_ratio=1.02, rule='views', proof=dict(BELEG))
+    payload.update(aenderung)
+    guard._on_global_scan_status(lauf.String(data=json.dumps(payload)))
+
+
+@pytest.mark.parametrize('schalter, aenderung, erwartet', [
+    (True, {}, True),
+    (True, {'proof': {**BELEG, 'rival_margin': 0.0}}, False),
+    (True, {'proof': None}, False),
+    (True, {'rule': 'neu'}, False),
+    (False, {}, False)])
+def test_treffer_mit_beleg_nur_mit_schalter_und_gueltigem_beleg(
+        schalter, aenderung, erwartet):
+    parameter = SCHALTER + (
+        f'several_views:={"true" if schalter else "false"}',)
+    with waechter(parameter) as lauf:
+        lauf.schritt(vollscan=False)
+        assert lauf.guard._global_state == 'scan_matching'
+        lauf.zeit.now += 0.2
+        lauf.eingaben(vollscan=False)
+        _treffer_mit_beleg(lauf, **aenderung)
+        lauf.takt()
+        assert (lauf.guard._global_state == 'completed') is erwartet
+        if not erwartet:
+            for _ in range(20):
+                lauf.zeit.now += 0.2
+                lauf.eingaben(vollscan=False)
+                _treffer_mit_beleg(lauf, **aenderung)
+                lauf.probe('confirmed')
+                assert lauf.takt()['ready'] is False
+
+
+@pytest.mark.parametrize('wert', ["'true'", '1'])
+def test_several_views_nur_als_wahrheitswert(wert):
+    with pytest.raises(Exception) as fehler:
+        with waechter(SCHALTER + (f'several_views:={wert}',)):
+            pass
+    assert 'several_views' in str(fehler.value)
+
+
+def test_several_views_nur_mit_lagepruefung():
+    with waechter(('several_views:=true',)) as lauf:
+        assert lauf.guard._proof_holds is None

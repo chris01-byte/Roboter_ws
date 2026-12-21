@@ -57,6 +57,7 @@ from robot_navigation.relocalization_policy import (
     RelocalizationPolicy,
     UnbiddenMotion,
 )
+from robot_navigation.search_proof import proof_holds
 
 
 # Paket Wiederfinden, Stufe pruefen (continuous_pose_check): Logzeilen
@@ -304,6 +305,8 @@ class LocalizationGuard(Node):
             # schliesst suchen ein).
             raise ValueError(
                 'allow_look_around verlangt auto_relocalization true')
+        # Nur mit several_views (_setup_pose_check) nicht None.
+        self._proof_holds = None
 
         self._status_timeout = self._positive_parameter('status_timeout_s')
         self._global_scan_timeout = self._positive_parameter(
@@ -724,6 +727,15 @@ class LocalizationGuard(Node):
         # Kennung der Stetigkeit (Entwurf 2.13) fuer das Paket Freikommen.
         self.declare_parameter(
             'continuity_topic', '/localization/continuity_epoch')
+        # Suchtreffer mit Belegen aus mehreren Ansichten oder vom letzten
+        # bestaetigten Ort annehmen (KONZEPT 10.42). Mit false (Vorgabe) zaehlt
+        # wie bisher nur der Bestenabstand.
+        self.declare_parameter('several_views', False)
+        several_views = self.get_parameter('several_views').value
+        if not isinstance(several_views, bool):
+            raise ValueError('several_views muss true oder false sein')
+        if several_views:
+            self._proof_holds = proof_holds
         pose_check_topic = self._string_parameter('pose_check_status_topic')
         odom_topic = self._string_parameter('odom_topic')
         continuity_topic = self._string_parameter('continuity_topic')
@@ -1726,7 +1738,8 @@ class LocalizationGuard(Node):
             expected_initialization_id=self._global_initialization_id,
             minimum_score=self._global_scan_minimum_score,
             minimum_endpoint_ratio=self._global_scan_minimum_endpoint_ratio,
-            minimum_score_ratio=self._global_scan_minimum_score_ratio)
+            minimum_score_ratio=self._global_scan_minimum_score_ratio,
+            proof_holds=self._proof_holds)
         self._global_scan_match = match
         self._global_scan_error = error or ''
         if error:

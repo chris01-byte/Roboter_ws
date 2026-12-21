@@ -38,6 +38,8 @@ NEUE_PARAMETER = {
     'pose_check_tolerance_yaw_deg': {
         'typ': 'DOUBLE', 'wert': 12.0, 'read_only': False},
     'pose_check_tf_timeout_s': {'typ': 'DOUBLE', 'wert': 1.5, 'read_only': False},
+    'several_views': {'typ': 'BOOL', 'wert': False, 'read_only': False},
+    'settle_pose': {'typ': 'BOOL', 'wert': False, 'read_only': False},
 }
 STATUS_QOS = {'depth': 1, 'durability': 'TRANSIENT_LOCAL', 'history': 'KEEP_LAST',
               'reliability': 'RELIABLE'}

@@ -39,6 +39,7 @@ from robot_navigation.localization_contract import (
     transform_window_motion,
     transform_window_stable,
 )
+from robot_navigation.search_proof import proof_holds
 
 
 FINGERPRINT = 'a' * 64
@@ -1130,3 +1131,99 @@ def test_vertrag_bleibt_ros_frei_und_sendet_nichts():
     quelle = (PAKET / 'robot_navigation' / 'localization_contract.py').read_text(
         encoding='utf-8')
     assert 'rclpy' not in quelle and 'create_publisher' not in quelle
+
+
+# ---------------------------------------------------------------------------
+# Belege statt Bestenabstand (several_views, KONZEPT 10.42)
+# ---------------------------------------------------------------------------
+VIEWS_PROOF = {
+    'views': 2, 'turn_deg': 90.0, 'contradiction_max': 0.01,
+    'occluded_max': 0.05, 'rival_margin': 0.04}
+RATIO_PROOF = {**VIEWS_PROOF, 'contradiction_max': 0.04, 'rival_margin': 0.0}
+LAST_PLACE_PROOF = {
+    'last_place_distance_m': 0.2, 'last_place_yaw_deg': 5.0,
+    'last_place_path_m': 1.2}
+
+
+def decode_scan_with_proof(**overrides):
+    return decode_global_scan_match(
+        global_scan_status(**overrides), expected_fingerprint=FINGERPRINT,
+        expected_generation=3, expected_initialization_id=INITIALIZATION_ID,
+        minimum_score=0.85, minimum_endpoint_ratio=0.85,
+        minimum_score_ratio=1.15, proof_holds=proof_holds)
+
+
+@pytest.mark.parametrize('rule, proof, ratio', [
+    ('views', VIEWS_PROOF, 1.02), ('last_place', LAST_PLACE_PROOF, 1.0),
+    ('ratio', RATIO_PROOF, 1.15)])
+def test_a_rule_counts_only_with_the_switch(rule, proof, ratio):
+    changed = dict(rule=rule, proof=proof, score_ratio=ratio)
+    match, error = decode_scan_with_proof(**changed)
+    assert error is None and match.generation == 3
+    # Ohne Schalter zaehlt allein der Bestenabstand, wie bisher.
+    match, error = decode_scan(global_scan_status(**changed))
+    assert (match is None) == (ratio < 1.15)
+    # Die uebrigen Grenzen und die Bindung gelten unveraendert.
+    for limit, reason in (
+            ({'score': 0.84}, 'Gesamtscore'),
+            ({'endpoint_within_0_15_m_ratio': 0.84}, 'Wandtrefferquote'),
+            ({'map_fingerprint': 'b' * 64}, 'aktuellen Karte'),
+            ({'global_initialization_id': '2' * 32}, 'Global-Reset')):
+        match, error = decode_scan_with_proof(**{**changed, **limit})
+        assert match is None and reason in error
+
+
+@pytest.mark.parametrize('rule, proof, change', [
+    ('views', VIEWS_PROOF, {'views': 1}),
+    ('views', VIEWS_PROOF, {'turn_deg': 59.0}),
+    ('views', VIEWS_PROOF, {'contradiction_max': 0.031}),
+    ('views', VIEWS_PROOF, {'contradiction_max': -0.01}),
+    ('views', VIEWS_PROOF, {'occluded_max': 0.16}),
+    ('views', VIEWS_PROOF, {'rival_margin': 0.029}),
+    ('ratio', RATIO_PROOF, {'contradiction_max': 0.051}),
+    ('ratio', RATIO_PROOF, {'views': 1}),
+    ('last_place', LAST_PLACE_PROOF, {'last_place_distance_m': 0.51}),
+    ('last_place', LAST_PLACE_PROOF, {'last_place_yaw_deg': 15.1}),
+    ('last_place', LAST_PLACE_PROOF, {'last_place_path_m': 5.1}),
+    ('last_place', LAST_PLACE_PROOF, {'last_place_path_m': -0.1})])
+def test_a_missed_or_missing_number_of_the_proof_refuses(rule, proof, change):
+    (name, value), = change.items()
+    good = dict(rule=rule, proof=proof, score_ratio=1.2)
+    assert decode_scan_with_proof(**good)[1] is None
+    without = {key: number for key, number in proof.items() if key != name}
+    for broken in (
+            {**proof, name: value}, without, {**proof, name: None},
+            {**proof, name: True}, {**proof, name: '1'},
+            {**proof, name: float('nan')}):
+        match, error = decode_scan_with_proof(**{**good, 'proof': broken})
+        assert match is None and error, broken
+
+
+@pytest.mark.parametrize('changed', [
+    {'rule': 'neu', 'proof': VIEWS_PROOF}, {'rule': None}, {'rule': ['views']},
+    {'rule': 'views'}, {'rule': 'views', 'proof': [1]},
+    {'rule': 'views', 'proof': LAST_PLACE_PROOF},
+    {'rule': 'last_place', 'proof': VIEWS_PROOF}])
+def test_unknown_rule_or_wrong_proof_refuses_even_with_a_good_ratio(changed):
+    match, error = decode_scan_with_proof(score_ratio=1.5, **changed)
+    assert match is None and error
+
+
+def test_without_a_rule_the_ratio_counts_with_and_without_the_switch():
+    assert decode_scan_with_proof()[1] is None
+    match, error = decode_scan_with_proof(score_ratio=1.14)
+    assert match is None and 'nicht eindeutig' in error
+
+
+def test_ratio_rule_needs_the_ratio():
+    match, error = decode_scan_with_proof(
+        rule='ratio', proof=RATIO_PROOF, score_ratio=1.14)
+    assert match is None and 'Bestenabstand' in error
+
+
+def test_the_guard_loads_no_numpy_for_the_proof():
+    source = (
+        Path(contract.__file__).with_name('search_proof.py')).read_text(
+            encoding='utf-8')
+    assert re.findall(r'^(?:from|import) (\w+)', source, re.M) == [
+        'math', 'typing']

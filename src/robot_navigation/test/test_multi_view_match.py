@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import lage_testdaten as lt  # noqa: E402
 from robot_navigation import multi_view_match as mv  # noqa: E402
+from robot_navigation import search_proof as sp  # noqa: E402
 from robot_navigation.global_scan_matcher import (  # noqa: E402
     MapScorer,
     ScanCandidate,
@@ -42,7 +43,7 @@ def _fall(name, saat, drehungen=(math.pi / 2,)):
         float(rng.uniform(-3, 3)))
     welt = lt.verstellt(gitter, RASTER, rng, 6, 4, meide=((*lage[:2], 0.45),))
     lagen = [lage] + [(lage[0], lage[1], lage[2] + d) for d in drehungen]
-    return scorer, lagen, [lt.scan(welt, RASTER, l, rng) for l in lagen]
+    return scorer, lagen, [lt.scan(welt, RASTER, ort, rng) for ort in lagen]
 
 
 def _gedaechtnis(lagen, scans, odometrie=lambda lage: lage):
@@ -87,7 +88,7 @@ def test_a_quarter_turn_makes_an_ambiguous_place_unique(name, saat):
     assert decision.rule == mv.RULE_VIEWS
     assert result.score_ratio < 1.15  # die bisherige Regel haette abgelehnt
     assert _nahe(result.best, lagen[-1])
-    assert mv.proof_holds(
+    assert sp.proof_holds(
         decision.rule, decision.proof, score_ratio=result.score_ratio,
         minimum_score_ratio=1.15) == (True, '')
 
@@ -269,7 +270,7 @@ def test_a_clear_score_gap_counts_unless_a_view_contradicts(monkeypatch):
         monkeypatch, [knapp, GUT, GUT], scores=(0.95, 0.80, 0.7))
     assert decision.accepted and decision.rule == mv.RULE_RATIO
     assert gerufen == [0]
-    assert mv.proof_holds(
+    assert sp.proof_holds(
         decision.rule, decision.proof, score_ratio=0.95 / 0.80,
         minimum_score_ratio=1.15)[0]
     gegen = [(700, 20, 0), (600, 20, 100)]
@@ -312,7 +313,7 @@ def test_last_place_needs_the_best_match_of_the_whole_map_there(
     assert decision.accepted is erlaubt
     if erlaubt:
         assert decision.rule == mv.RULE_LAST_PLACE
-        assert mv.proof_holds(
+        assert sp.proof_holds(
             decision.rule, decision.proof, score_ratio=1.0,
             minimum_score_ratio=1.15) == (True, '')
 
@@ -342,14 +343,14 @@ ORT = dict(
     (mv.RULE_LAST_PLACE, ORT, 1.0)])
 def test_guard_accepts_complete_proofs_and_nothing_less(rule, proof, ratio):
     pruefe = dict(score_ratio=ratio, minimum_score_ratio=1.15)
-    assert mv.proof_holds(rule, dict(proof), **pruefe) == (True, '')
+    assert sp.proof_holds(rule, dict(proof), **pruefe) == (True, '')
     for name in proof:
         for wert in (None, 'x', True, math.nan, math.inf):
-            assert not mv.proof_holds(rule, {**proof, name: wert}, **pruefe)[0]
+            assert not sp.proof_holds(rule, {**proof, name: wert}, **pruefe)[0]
         ohne = {k: v for k, v in proof.items() if k != name}
-        assert not mv.proof_holds(rule, ohne, **pruefe)[0]
-    assert not mv.proof_holds(rule, None, **pruefe)[0]
-    assert not mv.proof_holds('irgendwas', dict(proof), **pruefe)[0]
+        assert not sp.proof_holds(rule, ohne, **pruefe)[0]
+    assert not sp.proof_holds(rule, None, **pruefe)[0]
+    assert not sp.proof_holds('irgendwas', dict(proof), **pruefe)[0]
 
 
 @pytest.mark.parametrize('rule, proof, ratio, schlecht', [
@@ -367,6 +368,6 @@ def test_guard_accepts_complete_proofs_and_nothing_less(rule, proof, ratio):
     (mv.RULE_LAST_PLACE, ORT, 1.0, dict(last_place_path_m=5.1)),
     (mv.RULE_LAST_PLACE, ORT, 1.0, dict(last_place_distance_m=-0.1))])
 def test_guard_refuses_proofs_beyond_their_limits(rule, proof, ratio, schlecht):
-    assert not mv.proof_holds(
+    assert not sp.proof_holds(
         rule, {**proof, **schlecht}, score_ratio=ratio,
         minimum_score_ratio=1.15)[0]

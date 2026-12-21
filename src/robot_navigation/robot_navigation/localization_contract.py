@@ -209,8 +209,13 @@ def decode_global_scan_match(
         data: Any, *, expected_fingerprint: Optional[str],
         expected_generation: int, expected_initialization_id: Optional[str],
         minimum_score: float, minimum_endpoint_ratio: float,
-        minimum_score_ratio: float):
-    """Prueft einen Vollscan-Treffer gegen Karte und konkreten Global-Reset."""
+        minimum_score_ratio: float, proof_holds=None):
+    """Prueft einen Vollscan-Treffer gegen Karte und konkreten Global-Reset.
+
+    ``proof_holds`` (search_proof, nur mit dem Schalter several_views des
+    Waechters): Nennt der Treffer eine Regel, gilt deren Beleg statt des
+    Bestenabstands. Ohne ``proof_holds`` zaehlt allein der Bestenabstand.
+    """
     payload, error = _decode_json_status(data, "Vollscan-Status")
     if error:
         return None, error
@@ -270,7 +275,14 @@ def decode_global_scan_match(
         return None, "Vollscan-Gesamtscore ist zu klein"
     if numbers["endpoint_within_0_15_m_ratio"] < minimum_endpoint_ratio:
         return None, "Vollscan-Wandtrefferquote ist zu klein"
-    if numbers["score_ratio"] < minimum_score_ratio:
+    if proof_holds is not None and "rule" in payload:
+        holds, reason = proof_holds(
+            payload["rule"], payload.get("proof"),
+            score_ratio=numbers["score_ratio"],
+            minimum_score_ratio=minimum_score_ratio)
+        if not holds:
+            return None, reason
+    elif numbers["score_ratio"] < minimum_score_ratio:
         return None, "Vollscan-Treffer ist nicht eindeutig genug"
     return GlobalScanMatch(
         fingerprint=fingerprint,
