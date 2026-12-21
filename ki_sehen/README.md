@@ -203,6 +203,17 @@ In `beschriften.py` springt das Feld „Zu Foto“ zu einem genannten Foto
 (oder die Adresse mit `&datei=b_0042.jpg`). Nach dem Korrigieren denselben
 Befehl noch einmal: Die gespeicherten Läufe bleiben gültig, ausgewertet wird
 in Sekunden.
+
+Zwei Auswerteregeln, ebenfalls ohne Modelllauf (an denselben Befehl mit
+`--nur-auswerten` anhängen):
+
+- `--eine-klasse-je-ort`: Je Ort zählt nur der stärkste Treffer, gleich
+  welcher Klasse. Hält ein Modell ein Glas eher für „drinking glass“ als für
+  „cup“, zählt dort keine Tasse.
+- `--grau Glas`: Tassen-Treffer auf einem eingezeichneten Glas zählen weder
+  als Fund noch als Fehler.
+
+Der Bericht nennt in der Zeile „Regeln“, was gegolten hat.
 ## Sicherheit und Daten
 
 - Fotos, Beschriftung und Ergebnisse liegen außerhalb des Repositorys. Die

@@ -44,7 +44,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 ORDNER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ORDNER))
@@ -54,8 +54,8 @@ from sehen.bildsatz import Bildsatz, BildsatzFehler, im_repository, lesen  # noq
 from sehen.modelle import (Modell, ModellFehler, gemessen, grafikkarte, modell_aus_angabe,  # noqa: E402
                            speicher_ruecksetzen, speicher_spitze_mib)
 from sehen.treffer import (Grenzen, PaarErgebnis, Treffer, Zaehlung, b1_eingehalten,  # noqa: E402
-                           b2_belegt, b2_eingehalten, iou, paar_suchen, schwelle_suchen, zaehlen,
-                           zeit_kennzahlen)
+                           b2_belegt, b2_eingehalten, iou, paar_suchen, schwelle_suchen, treffer_regeln,
+                           zaehlen, zeit_kennzahlen)
 
 ABBRUCH_NACH_FEHLERN = 3      # scheitern die ersten Bilder alle, liegt es am Modell
 
@@ -315,26 +315,41 @@ def _guete(e: dict) -> tuple:
             -(zeit.get('mittel_s') or zeit.get('im_schnitt_s') or 0.0))
 
 
+def pruefer_als_sucher(einzeln: List[dict], b4_sucher_s: float) -> List[dict]:
+    """Prüfer, die allein alle Kriterien erfüllen und dabei auch schnell genug
+    für den Sucher sind. Sie können ohne Sucher arbeiten."""
+    return sorted((e for e in einzeln if e['rolle'] == 'pruefer' and e['kriterien']['erfuellt']
+                   and e['zeit'] and e['zeit']['mittel_s'] <= b4_sucher_s), key=_guete, reverse=True)
+
+
 def empfehlung(einzeln: List[dict], paare: List[dict], bildsatz_zahlen: dict, grenzen: Grenzen) -> List[str]:
     zeilen = ['== Ergebnis']
     sucher = [e for e in einzeln if e['rolle'] == 'sucher']
     gute_sucher = sorted((e for e in sucher if e['kriterien']['erfuellt']), key=_guete, reverse=True)
     gute_paare = sorted((e for e in paare if e['kriterien']['erfuellt']), key=_guete, reverse=True)
+    allein = pruefer_als_sucher(einzeln, grenzen.b4_sucher_s)
     if gute_sucher:
         zeilen.append(f'  Ein Sucher allein erfüllt die Kriterien: {_name(gute_sucher[0]["modell"])} '
                       f'bei Schwelle {de(gute_sucher[0]["zaehlung"]["schwelle"])}.')
+    if allein:
+        zeilen.append(f'  Ein Prüfer erfüllt allein alle Kriterien, auch die Zeitgrenze des Suchers '
+                      f'({de(grenzen.b4_sucher_s, 1)} s): {_name(allein[0]["modell"])} bei Schwelle '
+                      f'{de(allein[0]["zaehlung"]["schwelle"])}, {de(allein[0]["zeit"]["mittel_s"], 3)} s je Bild. '
+                      'Er kann ohne Sucher arbeiten.')
     if gute_paare:
         bestes = gute_paare[0]
         zeilen.append(f'  Bestes Paar: {_name(bestes["sucher"])} + {_name(bestes["pruefer"])} '
                       f'(Schwellen {de(bestes["schwelle_sucher"])} und {de(bestes["schwelle_pruefer"])}).')
     vorlaeufige = sorted((e for e in sucher + paare if e['kriterien']['vorlaeufig']
                           and not e['kriterien']['erfuellt']), key=_guete, reverse=True)
-    if not gute_sucher and not gute_paare and vorlaeufige:
+    if gute_sucher or gute_paare or allein:
+        pass
+    elif vorlaeufige:
         bester = vorlaeufige[0]
         name = (_name(bester['modell']) if bester['rolle'] == 'sucher'
                 else f'{_name(bester["sucher"])} + {_name(bester["pruefer"])}')
         zeilen.append(f'  Vorläufig gut, aber noch nicht belegt: {name}. Der Bildsatz ist dafür zu klein.')
-    elif not gute_sucher and not gute_paare:
+    else:
         alle = sorted(sucher + paare, key=_guete, reverse=True)
         if alle:
             naechster = alle[0]
@@ -412,12 +427,23 @@ def bericht_nachpruefen(eintraege: List[dict], modelle: int) -> List[str]:
     return zeilen
 
 
+def regeln_text(regeln: dict) -> str:
+    teile = []
+    if regeln.get('grau'):
+        teile.append('Tassen-Treffer auf „' + '“, „'.join(regeln['grau'])
+                     + '“ zählen weder als Fund noch als Fehler')
+    if regeln.get('eine_klasse_je_ort'):
+        teile.append('je Ort zählt nur der stärkste Treffer, gleich welcher Klasse')
+    return ' · '.join(teile) if teile else 'streng (jeder Tassen-Treffer außerhalb eines Tassen-Rahmens ist falsch)'
+
+
 def bericht(ergebnis: dict, grenzen: Grenzen) -> str:
     zahlen = ergebnis['bildsatz']
     zeilen = [f'Bildsatz {ergebnis["ordner"]}: {zahlen["geprueft"]} geprüfte Bilder '
               f'({zahlen["mit_ziel"]} mit {", ".join(zahlen["ziele"])}, {zahlen["ohne_ziel"]} ohne; '
               f'nah {zahlen["nah"]}, fern {zahlen["fern"]})',
-              f'Suchwörter: {", ".join(zahlen["woerter"])}']
+              f'Suchwörter: {", ".join(zahlen["woerter"])}',
+              'Regeln: ' + regeln_text(ergebnis.get('regeln', {}))]
     if zahlen['bilder'] > zahlen['geprueft']:
         zeilen.append(f'{zahlen["bilder"] - zahlen["geprueft"]} Bilder sind noch nicht beschriftet und zählen nicht mit.')
     for e in ergebnis['einzeln']:
@@ -434,7 +460,8 @@ def bericht(ergebnis: dict, grenzen: Grenzen) -> str:
 
 def vergleichen(bildsatz: Bildsatz, sucher: List[str], pruefer: List[str], ablage: Path,
                 grenzen: Grenzen = Grenzen(), neu: bool = False, nur_auswerten: bool = False,
-                heute: Optional[float] = None, melde=None, nachpruefen: int = 0) -> dict:
+                heute: Optional[float] = None, melde=None, nachpruefen: int = 0,
+                grau: Sequence[str] = (), eine_klasse: bool = False) -> dict:
     woerter = bildsatz.woerter()
     laeufe: Dict[str, Lauf] = {}
     rollen: Dict[str, str] = {}
@@ -455,6 +482,9 @@ def vergleichen(bildsatz: Bildsatz, sucher: List[str], pruefer: List[str], ablag
                 pfad.write_text(json.dumps(lauf.als_daten(), ensure_ascii=False) + '\n', encoding='utf-8')
             laeufe[modell.angabe] = lauf
             rollen[modell.angabe] = rolle
+    # Auswerteregeln wirken nur auf die Zählung; die gespeicherten Läufe bleiben roh.
+    laeufe = {angabe: replace(lauf, treffer=treffer_regeln(bildsatz, lauf.treffer, grau, eine_klasse, grenzen))
+              for angabe, lauf in laeufe.items()}
     einzeln = [einzeln_auswerten(lauf, bildsatz, grenzen, rollen[angabe],
                                  heute if rollen[angabe] == 'sucher' else None)
                for angabe, lauf in laeufe.items()]
@@ -462,7 +492,8 @@ def vergleichen(bildsatz: Bildsatz, sucher: List[str], pruefer: List[str], ablag
              for s in laeufe if rollen[s] == 'sucher' for p in laeufe if rollen[p] == 'pruefer']
     ergebnis = {'schema_version': SCHEMA_VERSION, 'ordner': str(bildsatz.ordner),
                 'bildsatz': bildsatz_zahlen(bildsatz, grenzen),
-                'grenzen': grenzen.__dict__, 'einzeln': einzeln, 'paare': paare}
+                'grenzen': grenzen.__dict__, 'einzeln': einzeln, 'paare': paare,
+                'regeln': {'grau': list(grau), 'eine_klasse_je_ort': eine_klasse}}
     if nachpruefen > 0:
         ergebnis['nachpruefen'] = nachzupruefen(bildsatz, laeufe, grenzen, nachpruefen)
     return ergebnis
@@ -470,7 +501,8 @@ def vergleichen(bildsatz: Bildsatz, sucher: List[str], pruefer: List[str], ablag
 
 def brauchbar(ergebnis: dict) -> bool:
     return any(e['kriterien']['erfuellt'] for e in ergebnis['einzeln'] if e['rolle'] == 'sucher') \
-        or any(e['kriterien']['erfuellt'] for e in ergebnis['paare'])
+        or any(e['kriterien']['erfuellt'] for e in ergebnis['paare']) \
+        or bool(pruefer_als_sucher(ergebnis['einzeln'], ergebnis['grenzen']['b4_sucher_s']))
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -492,6 +524,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument('--planer-gb', type=float, default=Grenzen.planer_gb,
                    help='Grafikspeicher des Planers für B5 (Vorgabe 7,6 GB)')
     p.add_argument('--ergebnis', help='Ergebnis zusätzlich als JSON in diese Datei schreiben')
+    p.add_argument('--grau', action='append', default=[], metavar='KLASSE',
+                   help='Tassen-Treffer auf Rahmen dieser Klasse zählen weder als Fund noch als Fehler, '
+                        'z. B. --grau Glas; mehrfach möglich')
+    p.add_argument('--eine-klasse-je-ort', action='store_true',
+                   help='je Ort zählt nur der stärkste Treffer, gleich welcher Klasse')
     p.add_argument('--nachpruefen', type=int, default=0, metavar='N',
                    help='die N Fotos ohne eingezeichnete Tasse nennen, in denen Modelle am sichersten eine sehen')
     p.add_argument('--leise', action='store_true', help='keinen Fortschritt melden')
@@ -510,6 +547,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         print('Fehler: Noch kein Bild ist beschriftet. Zuerst ki_sehen/werkzeuge/beschriften.py starten.',
               file=sys.stderr)
         return 2
+    for name in a.grau:
+        klasse = bildsatz.klasse(name)
+        if klasse is None:
+            print(f'Fehler: --grau {name}: keine Klasse des Bildsatzes. Möglich: '
+                  f'{", ".join(k.name for k in bildsatz.klassen if not k.ziel)}', file=sys.stderr)
+            return 2
+        if klasse.ziel:
+            print(f'Fehler: --grau {name}: das ist eine Zielklasse', file=sys.stderr)
+            return 2
     grenzen = replace(Grenzen(), iou_mindestens=a.iou, nah_bis_m=a.nah_bis, planer_gb=a.planer_gb)
     ablage = Path(a.ablage).expanduser() if a.ablage else bildsatz.ordner / 'laeufe'
     for pfad, was in ((ablage, '--ablage'), (Path(a.ergebnis).expanduser() if a.ergebnis else None, '--ergebnis')):
@@ -520,7 +566,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     melde = None if a.leise else (lambda text: print(text, file=sys.stderr, flush=True))
     try:
         ergebnis = vergleichen(bildsatz, a.sucher, a.pruefer, ablage, grenzen, a.neu,
-                               a.nur_auswerten, a.heute, melde, max(0, a.nachpruefen))
+                               a.nur_auswerten, a.heute, melde, max(0, a.nachpruefen),
+                               a.grau, a.eine_klasse_je_ort)
     except ModellFehler as fehler:
         print(f'Fehler: {fehler}', file=sys.stderr)
         return 2

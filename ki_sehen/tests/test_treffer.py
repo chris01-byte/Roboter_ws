@@ -4,8 +4,8 @@ from pathlib import Path
 
 from sehen.bildsatz import Bild, Bildsatz, Klasse, Objekt
 from sehen.treffer import (Grenzen, Treffer, b1_eingehalten, b2_belegt, b2_eingehalten, bestaetigen,
-                           iou, paar_suchen, raster, schwelle_suchen, zaehlen, zeit_kennzahlen,
-                           zuordnen)
+                           eine_klasse_je_ort, grau_entfernen, iou, paar_suchen, raster, schwelle_suchen,
+                           treffer_regeln, zaehlen, zeit_kennzahlen, zuordnen)
 
 R = (100.0, 100.0, 200.0, 200.0)
 WOANDERS = (400.0, 20.0, 460.0, 80.0)
@@ -138,6 +138,35 @@ class Paar(unittest.TestCase):
         self.assertEqual(paar.zaehlung.bilder_ohne_falsch, 0)
         self.assertLessEqual(paar.schwelle_sucher, 0.30)
         self.assertEqual(paar.aufrufe, 16)
+
+
+
+class Regeln(unittest.TestCase):
+    """Befund vom 21.12.2026: Wassergläser werden als „cup“ erkannt."""
+
+    GLAS = (300.0, 100.0, 340.0, 180.0)
+
+    def test_eine_klasse_je_ort(self):
+        treffer = [Treffer('Tasse', 0.6, self.GLAS), Treffer('Glas', 0.8, (302, 101, 341, 179)),
+                   Treffer('Tasse', 0.9, R)]
+        self.assertEqual(eine_klasse_je_ort(treffer), [Treffer('Tasse', 0.9, R), Treffer('Glas', 0.8, (302, 101, 341, 179))])
+        self.assertEqual(len(eine_klasse_je_ort([Treffer('Tasse', 0.9, self.GLAS), Treffer('Glas', 0.8, self.GLAS)])), 1)
+
+    def test_grau_entfernen(self):
+        bild_ = Bild('g.jpg', 640, 360, None, True, [Objekt('Glas', self.GLAS)])
+        treffer = [Treffer('Tasse', 0.95, self.GLAS), Treffer('Tasse', 0.5, WOANDERS), Treffer('Glas', 0.9, self.GLAS)]
+        self.assertEqual(grau_entfernen(bild_, treffer, ['Glas'], ['Tasse'], 0.3),
+                         [Treffer('Tasse', 0.5, WOANDERS), Treffer('Glas', 0.9, self.GLAS)])
+        self.assertEqual(grau_entfernen(bild('x.jpg', 1.0), treffer, ['Glas'], ['Tasse'], 0.3), treffer)
+
+    def test_regeln_auf_den_bildsatz(self):
+        satz_ = Bildsatz(Path('/nirgends'), [Klasse('Tasse', ('cup',)), Klasse('Glas', ('drinking glass',), False)],
+                         [Bild('g.jpg', 640, 360, None, True, [Objekt('Glas', self.GLAS)])])
+        treffer = {'g.jpg': [Treffer('Tasse', 0.95, self.GLAS)]}
+        self.assertIs(treffer_regeln(satz_, treffer), treffer, 'ohne Regel bleibt alles')
+        self.assertEqual(treffer_regeln(satz_, treffer, grau=['Glas']), {'g.jpg': []})
+        self.assertEqual(zaehlen(satz_, treffer, 0.5).bilder_ohne_falsch, 1)
+        self.assertEqual(zaehlen(satz_, treffer_regeln(satz_, treffer, grau=['Glas']), 0.5).bilder_ohne_falsch, 0)
 
 
 class Zeit(unittest.TestCase):

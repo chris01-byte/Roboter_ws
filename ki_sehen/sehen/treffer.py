@@ -190,6 +190,49 @@ def schwelle_suchen(bildsatz: Bildsatz, treffer: TrefferJeBild, grenzen: Grenzen
     return beste
 
 
+# ---------------------------------------------------------------- Auswerteregeln
+
+def eine_klasse_je_ort(treffer: Sequence[Treffer], iou_grenze: float = 0.5) -> List[Treffer]:
+    """Je Ort nur der stärkste Treffer, gleich welcher Klasse.
+
+    Ein Modell meldet an derselben Stelle oft „drinking glass“ und „cup“.
+    Mit dieser Regel zählt nur das, was es dort für am wahrscheinlichsten hält.
+    """
+    behalten: List[Treffer] = []
+    for t in sorted(treffer, key=lambda t: -t.wert):
+        if all(iou(t.rahmen, b.rahmen) < iou_grenze for b in behalten):
+            behalten.append(t)
+    return behalten
+
+
+def grau_entfernen(bild: Bild, treffer: Sequence[Treffer], grau: Iterable[str], ziele: Iterable[str],
+                   iou_mindestens: float) -> List[Treffer]:
+    """Treffer der Zielklassen auf eingezeichneten Rahmen einer Grauklasse
+    (etwa „Glas“) entfernen: Sie zählen weder als Fund noch als Fehler."""
+    grau, ziele = set(grau), set(ziele)
+    rahmen = [o.rahmen for o in bild.objekte if o.klasse in grau]
+    if not rahmen:
+        return list(treffer)
+    return [t for t in treffer
+            if t.klasse not in ziele or all(iou(t.rahmen, r) < iou_mindestens for r in rahmen)]
+
+
+def treffer_regeln(bildsatz: Bildsatz, treffer: Dict[str, List[Treffer]], grau: Sequence[str] = (),
+                   eine_klasse: bool = False, grenzen: Grenzen = Grenzen()) -> Dict[str, List[Treffer]]:
+    """Beide Regeln auf alle Bilder anwenden. Ohne Regel bleibt alles, wie es ist."""
+    if not grau and not eine_klasse:
+        return treffer
+    ziele = bildsatz.ziele()
+    ergebnis: Dict[str, List[Treffer]] = {}
+    for datei, liste in treffer.items():
+        bild = bildsatz.bild(datei)
+        neu = eine_klasse_je_ort(liste) if eine_klasse else list(liste)
+        if grau and bild is not None:
+            neu = grau_entfernen(bild, neu, grau, ziele, grenzen.iou_mindestens)
+        ergebnis[datei] = neu
+    return ergebnis
+
+
 # ---------------------------------------------------------------- Paar Sucher + Prüfer
 
 def bestaetigen(sucher: TrefferJeBild, pruefer: TrefferJeBild, schwelle_sucher: float,

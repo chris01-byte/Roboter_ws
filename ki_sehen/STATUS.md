@@ -4,11 +4,61 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.1).
 
 ## Nächster Schritt
 
-**Beschriftung prüfen:** Der erste Lauf (21.12.2026) zeigt, dass wenige Fotos
-ohne eingezeichnete Tasse die Schwellen aller Modelle hochtreiben. Mit
-`vergleichen.py --nur-auswerten --nachpruefen 15` die verdächtigen Fotos
-nennen, in `beschriften.py` (Feld „Zu Foto“) nachsehen und korrigieren, dann
-ohne Modelllauf neu auswerten. Erst danach Sucher und Prüfer wählen.
+**Glas-Frage messen und entscheiden (E-S9):** Ohne Modelllauf drei
+Auswertungen auf dem KI-Rechner: `--eine-klasse-je-ort`, `--grau Glas` und
+beides zusammen (Befehle in der [README](README.md), Schritt 6). Danach
+entscheidet Christopher, ob ein als Tasse erkanntes Glas als Fehler zählt.
+Damit steht fest, welches Modell der Sucher wird.
+
+## 21.12.2026: Nachprüfung der Beschriftung – die Modelle halten Gläser für Tassen
+
+Christopher hat die genannten Fotos nachgeprüft: Die 6 Fotos mit Rahmen
+„Glas“ zeigen Wassergläser und sind richtig beschriftet, eines zeigt einen
+Kochtopf, die übrigen eine Küche ohne Tassen und Gläser. Ein paar Rahmen hat
+er ergänzt: 151 statt 148 Tassen (nah 69, fern 82).
+
+**Streng gezählt** (jeder Tassen-Treffer außerhalb eines Tassen-Rahmens ist
+falsch) ändert sich fast nichts: Kein Modell erfüllt B1.
+
+**Der Grund sind die Gläser.** Der lokale Agent hat zusätzlich mit einem
+eigenen Skript ausgewertet, in dem Tassen-Treffer auf einem Glas-Rahmen
+weder als Fund noch als Fehler zählen (95 solche Treffer in 7 Läufen, 13
+Fotos). Dann:
+
+| Modell | Schwelle | nah | fern | B2 | Zeit je Bild |
+|---|---|---|---|---|---|
+| llmdet base allein | 0,34 | 66/69 (96 %) | 76/82 (93 %) | 1 von 65 | 0,190 s |
+| gdino tiny allein | 0,39 | 66/69 (96 %) | 72/82 (88 %) | 1 von 65 | 0,151 s |
+| yoloe-26l + gdino tiny | 0,05 / 0,05 | 65/69 (94 %) | 71/82 (87 %) | 1 von 65 | 0,111 s |
+| yoloe-26l allein | 0,12 | 65/69 (94 %) | 70/82 (85 %) | 1 von 65 | 0,009 s |
+| yoloworld s allein (heute) | 0,29 | 61/69 (88 %) | 47/82 (57 %) | 0 von 65 | 0,004 s |
+
+llmdet base erfüllt so allein B1, B2, B4 und B5, auch die Zeitgrenze des
+Suchers (0,5 s). Das Ergebnis des Werkzeugs nannte ihn trotzdem nicht, weil
+es nur Sucher und Paare ansah; behoben. Streng gezählt fand llmdet nichts:
+Seine Glas-Treffer liegen bei 0,8 und mehr.
+
+**Daraus folgt:** Die Modelle finden die Tassen, auch auf 3,5 m. Was streng
+scheitert, ist die Unterscheidung von Tasse und Glas. Ob das ein Fehler ist,
+ist eine Entscheidung (E-S9, KONZEPT 10).
+
+**Gebaut:**
+
+- `vergleichen.py --grau KLASSE`: Tassen-Treffer auf Rahmen dieser Klasse
+  zählen weder als Fund noch als Fehler. Ersetzt das eigene Skript des
+  Agenten.
+- `vergleichen.py --eine-klasse-je-ort`: Je Ort zählt nur der stärkste
+  Treffer, gleich welcher Klasse. Meldet ein Modell an einem Glas
+  „drinking glass“ stärker als „cup“, zählt dort keine Tasse. Das prüft, ob
+  die Modelle Glas und Tasse auseinanderhalten können, wenn man sie lässt.
+- Der Bericht nennt die angewandten Regeln. Das Ergebnis nennt einen Prüfer,
+  der allein alle Kriterien und die Zeitgrenze des Suchers erfüllt.
+- Beide Regeln wirken nur auf die Zählung; die gespeicherten Läufe bleiben
+  roh, eine neue Auswertung dauert Sekunden.
+
+**Am Rand:** B2 zählt nur Fotos ohne Tasse. Falsche Treffer in Fotos mit
+Tasse (etwa ein Glas daneben) stehen im Bericht als „dazu … falsche
+Treffer“; bei llmdet base mit Glas als Grauklasse ist es einer.
 
 ## 21.12.2026: Erster Lauf S-1 auf dem KI-Rechner
 

@@ -350,5 +350,92 @@ class Nachpruefen(MitOrdner):
         self.assertNotIn('Zum Nachprüfen', aus, 'nur auf Wunsch')
 
 
+
+class GlasRegeln(MitOrdner):
+    """Befund vom 21.12.2026: Die Modelle nennen Wassergläser „cup“. Streng
+    gezählt treibt das die Schwellen hoch; die Regeln --grau und
+    --eine-klasse-je-ort machen beide Lesarten messbar, ohne Modelllauf."""
+
+    def setUp(self):
+        super().setUp()
+        from sehen.bildsatz import Objekt, speichern
+        self.satz_ = self.satz(GROSSER_PLAN)
+        ohne = [b for b in self.satz_.bilder if not b.objekte]
+        glas = (200.0, 80.0, 230.0, 120.0)
+        for bild in ohne[:3]:
+            bild.objekte = [Objekt('Glas', glas)]
+        speichern(self.satz_)
+        treffer = {}
+        for bild in self.satz_.bilder:
+            if bild.objekte and bild.objekte[0].klasse == 'Tasse':
+                treffer[bild.datei] = [Treffer('Tasse', 0.6, bild.objekte[0].rahmen)]
+        # Zwei Gläser hält das Modell eher für Glas, eines eher für eine Tasse.
+        treffer[ohne[0].datei] = [Treffer('Tasse', 0.95, glas), Treffer('Glas', 0.97, glas)]
+        treffer[ohne[1].datei] = [Treffer('Tasse', 0.93, glas), Treffer('Glas', 0.96, glas)]
+        treffer[ohne[2].datei] = [Treffer('Tasse', 0.94, glas), Treffer('Glas', 0.40, glas)]
+        lauf = v.Lauf(modell={'art': 'attrappe', 'name': '1/0', 'angabe': 'attrappe:1:0'},
+                      woerter=self.satz_.woerter(), treffer=treffer,
+                      sekunden={b.datei: 0.01 for b in self.satz_.bilder})
+        ablage = self.satz_.ordner / 'laeufe'
+        ablage.mkdir()
+        v.ablage_datei(ablage, 'attrappe:1:0').write_text(json.dumps(lauf.als_daten()), encoding='utf-8')
+
+    def lauf(self, *regeln):
+        return aufruf(self.satz_.ordner, '--sucher', 'attrappe', '--nur-auswerten', *regeln)
+
+    def test_streng_zaehlt_jedes_glas_als_fehler(self):
+        code, aus, _ = self.lauf()
+        self.assertEqual(code, 1)
+        self.assertIn('Regeln: streng', aus)
+        self.assertIn('B1 gefunden, nah (bis 2,0 m)     NEIN  0/30', aus)
+
+    def test_glas_als_grauklasse(self):
+        code, aus, _ = self.lauf('--grau', 'Glas')
+        self.assertEqual(code, 0)
+        self.assertIn('Regeln: Tassen-Treffer auf „Glas“ zählen weder als Fund noch als Fehler', aus)
+        self.assertIn('B1 gefunden, nah (bis 2,0 m)     ja    30/30', aus)
+        self.assertIn('B2 nichts erfunden               ja    0 von 60', aus)
+
+    def test_eine_klasse_je_ort(self):
+        code, aus, _ = self.lauf('--eine-klasse-je-ort')
+        self.assertEqual(code, 0)
+        self.assertIn('je Ort zählt nur der stärkste Treffer', aus)
+        self.assertIn('B2 nichts erfunden               ja    1 von 60', aus, 'ein Glas bleibt „Tasse“')
+
+    def test_falsche_grauklasse(self):
+        for name, meldung in (('Hund', 'keine Klasse'), ('Tasse', 'Zielklasse')):
+            code, _, fehler = self.lauf('--grau', name)
+            self.assertEqual(code, 2)
+            self.assertIn(meldung, fehler)
+
+
+class PrueferAllein(MitOrdner):
+    """Befund vom 21.12.2026: llmdet:base erfüllte als Prüfer allein alles,
+    das Ergebnis nannte ihn aber nicht, weil es nur Sucher und Paare ansah."""
+
+    def test_schneller_pruefer_wird_genannt(self):
+        satz = self.satz(GROSSER_PLAN)
+        lauf = v.lauf_ausfuehren(Attrappe(satz), satz)
+        for datei in lauf.sekunden:
+            lauf.sekunden[datei] = 0.19
+        pruefer = v.einzeln_auswerten(lauf, satz, Grenzen(), 'pruefer', None)
+        schwacher = v.lauf_ausfuehren(Attrappe(satz, 0.5, 0.0), satz)
+        sucher = v.einzeln_auswerten(schwacher, satz, Grenzen(), 'sucher', None)
+        zahlen = v.bildsatz_zahlen(satz, Grenzen())
+        text = '\n'.join(v.empfehlung([sucher, pruefer], [], zahlen, Grenzen()))
+        self.assertIn('Ein Prüfer erfüllt allein alle Kriterien, auch die Zeitgrenze des Suchers (0,5 s): '
+                      'attrappe:1:0', text)
+        self.assertNotIn('Kein Modell erfüllt', text)
+        self.assertTrue(v.brauchbar({'einzeln': [sucher, pruefer], 'paare': [], 'grenzen': Grenzen().__dict__}))
+
+    def test_langsamer_pruefer_nicht(self):
+        satz = self.satz(GROSSER_PLAN)
+        lauf = v.lauf_ausfuehren(Attrappe(satz), satz)
+        for datei in lauf.sekunden:
+            lauf.sekunden[datei] = 0.8
+        pruefer = v.einzeln_auswerten(lauf, satz, Grenzen(), 'pruefer', None)
+        self.assertEqual(v.pruefer_als_sucher([pruefer], Grenzen().b4_sucher_s), [])
+
+
 if __name__ == '__main__':
     unittest.main()
