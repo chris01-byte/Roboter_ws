@@ -107,6 +107,11 @@ class Hwt601FusionHealth:
         self.healings = 0
         self.last_hold_duration_s = None
         self.longest_hold_duration_s = None
+        # Laengste Pause zwischen zwei gueltigen Radmessungen seit Beginn des
+        # letzten Halts (_wheel_gap); das Fahrtor entscheidet damit, ob eine
+        # laufende Fahrt von selbst weitergehen darf.
+        self._wheel_gap_s = 0.0
+        self._last_wheel_received = None
         self.raw_max_age_s = .30 if self.development_contract else .20
         self.hwt_recovery_interval_s = 60.0 if self.development_contract else None
         self.hwt_hold_times = deque()
@@ -172,6 +177,10 @@ class Hwt601FusionHealth:
                      and (previous is None or stamp > previous[0]))
             self.samples[name] = (stamp, received, observed, valid)
             self.sample_details[name] = _json_value(details or {})
+            if (self.self_healing and name == 'wheel' and valid
+                    and type(received) in (int, float) and math.isfinite(received)):
+                self._wheel_gap_s = self._wheel_gap(received)
+                self._last_wheel_received = received
             if name == 'raw' and self._hold_since is not None and valid:
                 self._raw_samples_since_hold += 1
             if (name == 'raw' and valid
@@ -645,6 +654,12 @@ class Hwt601FusionHealth:
                 if self._healing_holds_in_window(now) >= HEALING_FREQUENT_FROM
                 else self.recovery_window_s)
 
+    def _wheel_gap(self, now):
+        """Laengste Pause der Radmessung seit Beginn des letzten Halts (s)."""
+        if self._hold_since is None or self._last_wheel_received is None:
+            return self._wheel_gap_s
+        return max(self._wheel_gap_s, now - self._last_wheel_received)
+
     def healing_state(self, now):
         """Stand der Selbstheilung fuer Status und Auswertung."""
         with self.lock:
@@ -658,6 +673,7 @@ class Hwt601FusionHealth:
                                 else _json_value(now - self._hold_since)),
                 'letzter_halt_s': _json_value(self.last_hold_duration_s),
                 'laengster_halt_s': _json_value(self.longest_hold_duration_s),
+                'radluecke_s': _json_value(self._wheel_gap(now)),
             }
 
     def _source_failure_healing(self, now):
@@ -697,6 +713,7 @@ class Hwt601FusionHealth:
             else:
                 self.recovery_attempts += 1
             self.healing_hold_times.append(now)
+            self._wheel_gap_s = 0.0
             self.recovery_state = 'HOLD'
             self._hold_since = now
             self._healthy_since = None

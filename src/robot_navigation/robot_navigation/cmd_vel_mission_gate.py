@@ -902,7 +902,16 @@ def hwt_release_without_explorer_ready(gate, now, health_status):
 #    zaehlt danach nur ein Befehl nach der Freigabe (_hwt_resume_at). Ein
 #    NOT-AUS, ein Abbruch in der App oder ein Verlust der Lage beendet die
 #    Fahrt wie bisher im Missionsdienst; dann gilt wieder der Weg nach 10.22.
+#    Ausnahme: Kam waehrend des Halts laenger als HWT_WEITERFAHRT_RADLUECKE_S
+#    keine Radmessung, haben die Motoren so lange nicht geantwortet. Das kann
+#    ein Mensch gewesen sein (Not-Aus-Schalter, Motorsperre, Stecker), und
+#    wer ihn wieder loest, rechnet nicht damit, dass Amadeus von selbst
+#    losfaehrt. Dann geht diese Fahrt nicht weiter; erst ein neuer Auftrag
+#    faehrt (_hwt_neuer_auftrag, im Status selbstheilung.neuer_auftrag_noetig).
+#    3 s: Ein verspaetetes oder verlorenes Telegramm und ein neu geoeffneter
+#    Anschluss dauern kuerzer; druecken, wieder loesen und weggehen laenger.
 HWT_WEITERFAHRT_RUHE_S = 0.3
+HWT_WEITERFAHRT_RADLUECKE_S = 3.0
 
 
 def hwt_healing_checked(value, require_hwt, release_without_explorer):
@@ -938,6 +947,8 @@ def hwt_running_trip_release_ready(gate, now, health_status):
     if getattr(gate, '_hwt_selbstheilung', False) is not True:
         return False
     if getattr(gate, '_hwt_resume_pending', False) is not True:
+        return False
+    if getattr(gate, '_hwt_neuer_auftrag', False) is not False:
         return False
     if not _hwt_health_released(health_status):
         return False
@@ -1600,6 +1611,7 @@ class CmdVelMissionGate(Node):
         self._hwt_resume_at = None
         self._hwt_mission_seen = False
         self._hwt_release_since = None
+        self._hwt_neuer_auftrag = False
 
         self._publisher = self.create_publisher(Twist, output_topic, 10)
         self._tf_buffer = Buffer()
@@ -3590,6 +3602,26 @@ class CmdVelMissionGate(Node):
             worker.close()
         return super().destroy_node()
 
+    def _hwt_silence_tick(self, health_status):
+        """Merken, ob die Motoren in diesem Halt zu lange geschwiegen haben.
+
+        Gilt bis zum Ende der Sperre (nur noch ohne Auftrag zu loesen); ein
+        zweiter, kurzer Halt davor hebt es nicht auf.
+        """
+        stand = health_status['selbstheilung']
+        luecke = stand.get('radluecke_s')
+        zu_lang = (isinstance(luecke, bool) or not isinstance(luecke, (int, float))
+                   or not luecke <= HWT_WEITERFAHRT_RADLUECKE_S)
+        if not getattr(self, '_hwt_resume_pending', False):
+            self._hwt_neuer_auftrag = False
+        elif zu_lang and not getattr(self, '_hwt_neuer_auftrag', False):
+            self._hwt_neuer_auftrag = True
+            self.get_logger().warn(
+                'Motoren haben laenger als '
+                f'{HWT_WEITERFAHRT_RADLUECKE_S:.0f} s nicht geantwortet: Diese '
+                'Fahrt geht nicht von selbst weiter, erst ein neuer Auftrag.')
+        stand['neuer_auftrag_noetig'] = getattr(self, '_hwt_neuer_auftrag', False)
+
     def _hwt_release_tick(self, now, health_status):
         """HWT-Sperre ohne Erkunder nach HWT_FREIGABE_RUHE_S Ruhe loesen.
 
@@ -3687,6 +3719,8 @@ class CmdVelMissionGate(Node):
             if not getattr(self, '_hwt_resume_pending', False):
                 self._hwt_hold_sequence = None
             self._hwt_resume_pending = True
+        if getattr(self, '_hwt_selbstheilung', False) is True and health_status is not None:
+            CmdVelMissionGate._hwt_silence_tick(self, health_status)
         if getattr(self, '_hwt_release_without_explorer', False) is True:
             CmdVelMissionGate._hwt_release_tick(self, now, health_status)
         hwt_motion_ready = (

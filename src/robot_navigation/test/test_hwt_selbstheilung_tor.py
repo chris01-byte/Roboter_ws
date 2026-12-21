@@ -153,6 +153,8 @@ def test_echter_aussetzer_haelt_an_heilt_und_die_fahrt_geht_weiter():
     gemeldet = json.loads(status[-1].data)
     assert gemeldet['hwt_motion_ready'] is False
     assert gemeldet['selbstheilung']['aktiv'] is True
+    assert gemeldet['selbstheilung']['neuer_auftrag_noetig'] is False
+    assert 0.2 < gemeldet['selbstheilung']['radluecke_s'] < 1.0
     assert gemeldet['recovery_attempt_limit_per_source'] is None
     halt = time.monotonic()
     while output[-1].linear.x == 0.0 and time.monotonic() - halt < 4.0:
@@ -163,6 +165,41 @@ def test_echter_aussetzer_haelt_an_heilt_und_die_fahrt_geht_weiter():
     assert 1.2 <= dauer <= 2.0, dauer                          # 1 s gesund + 0,3 s Ruhe
     assert health.latched_fault is None
     assert gate._hwt_resume_pending is False
+
+
+# --- lange geschwiegen: nie von selbst weiter --------------------------------
+def schweigen(gate, luecke):
+    """Ein Takt der Schutzregel mit der gemeldeten Pause der Radmessung."""
+    stand = gesund()
+    stand['selbstheilung'] = {'radluecke_s': luecke}
+    CmdVelMissionGate._hwt_silence_tick(gate, stand)
+    return stand['selbstheilung']['neuer_auftrag_noetig']
+
+
+@pytest.mark.parametrize('luecke,noetig', [
+    (0.0, False), (0.4, False), (3.0, False), (3.1, True), (60.0, True),
+    (None, True), (float('nan'), True), ('0.1', True), (True, True)])
+def test_nach_langem_schweigen_der_motoren_faehrt_erst_ein_neuer_auftrag(luecke, noetig):
+    gate, health, _, _, logs = fahrendes_tor()
+    assert schweigen(gate, luecke) is noetig
+    assert schweigen(gate, 0.0) is noetig                      # zweiter, kurzer Halt
+    t = time.monotonic()
+    for schritt in range(60):
+        takt(gate, health, t + 0.05 * schritt)
+    assert gate._hwt_resume_pending is noetig
+    assert any('erst ein neuer Auftrag' in zeile for zeile in logs) is noetig
+
+
+def test_nach_dem_ende_der_fahrt_ist_die_regel_wieder_frei():
+    gate, health, _, _, _ = fahrendes_tor()
+    assert schweigen(gate, 10.0) is True
+    gate._command = Twist()
+    leerlauf = {'state': 'idle', 'active_command': None, 'cancel_pending': False}
+    t = time.monotonic()
+    for schritt in range(40):
+        takt(gate, health, t + 0.05 * schritt, _status=leerlauf)
+    assert gate._hwt_resume_pending is False                   # Weg nach 10.22
+    assert schweigen(gate, 10.0) is False                      # alte Pause zaehlt nicht mehr
 
 
 # --- echtes Tor (rclpy) ------------------------------------------------------

@@ -117,6 +117,31 @@ def test_keine_gesamtfrist_eine_minute_pause_heilt_auch():
     assert lauf.health.longest_hold_duration_s > 60.0
 
 
+def test_die_pause_der_radmessung_wird_je_halt_gemessen():
+    """radluecke_s: Das Fahrtor unterscheidet damit kurz und lang geschwiegen."""
+    lauf = Lauf()
+    assert lauf.takt() is None
+
+    def luecke():
+        return lauf.health.healing_state(lauf.t)['radluecke_s']
+
+    assert luecke() == 0.0
+    assert lauf.aussetzer(4.0)
+    assert luecke() == pytest.approx(4.0, abs=0.06)            # waehrend des Halts
+    assert lauf.bis_gesund()
+    assert luecke() == pytest.approx(4.05, abs=0.06)           # bleibt danach stehen
+    assert lauf.aussetzer(0.6)
+    assert luecke() == pytest.approx(0.6, abs=0.06)            # neuer Halt zaehlt neu
+    assert lauf.bis_gesund()
+    # Halt wegen des Kreisels, die Radmessung lief weiter: keine Pause.
+    assert lauf.aussetzer(5.0, 'raw')
+    assert luecke() == pytest.approx(0.05, abs=0.01)
+    # Faellt sie erst waehrend dieses Halts aus, zaehlt es auch.
+    assert lauf.aussetzer(5.0, 'wheel')
+    assert lauf.bis_gesund()
+    assert luecke() == pytest.approx(5.05, abs=0.06)
+
+
 def test_waehrend_der_pruefung_ist_noch_gesperrt_und_ein_rueckfall_beginnt_neu():
     lauf = Lauf()
     assert lauf.takt() is None
