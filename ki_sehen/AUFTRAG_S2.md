@@ -1,0 +1,240 @@
+# Auftrag S-2: Sehen im Stand – Neigung einmessen, Ort gegen das Maßband prüfen
+
+Für den lokalen KI-Agenten auf dem KI-Rechner. Festgehalten am 21.12.2026,
+nach Christophers Auftrag „S-2 bauen“. Hintergrund: [KONZEPT.md](KONZEPT.md),
+Abschnitte 5, 8 und 9. Ablauf von S-1 zum Vergleich: [AUFTRAG.md](AUFTRAG.md).
+
+## Was erreicht werden soll
+
+1. Die Neigung der Mastkamera ist aus dem Boden gemessen, und die Kamera
+   läuft mit genau dieser Neigung.
+2. Der neue Sucher läuft auf dem KI-Rechner: llmdet base im Knoten
+   `semantic_perception`, als zweite Instanz `ki_sehen_sucher` neben allem,
+   was es schon gibt.
+3. An 12 Stellen ist der Ort einer Tasse gegen das Maßband geprüft
+   (Kriterium B3). Der Bericht steht im Chat.
+
+Christopher stellt die Tasse hin, schiebt Amadeus von Markierung zu
+Markierung und tippt auf seinem Handy. Alles andere machst du.
+
+## Regeln, die immer gelten
+
+1. **Kein Antrieb, keine Fahrt, kein Arm.** Auf dem Jetson läuft nur die
+   Kamera. Starte keinen Start der Raumfahrt, der Kartierung oder der
+   Erkundung. Läuft einer, beende ihn nicht selbst: melde es Christopher und
+   warte. Christopher schiebt Amadeus von Hand; dabei darf kein Fahrstart
+   laufen (AGENTS.md).
+2. **Du siehst keine Bilder an,** auch keine Tiefenbilder und nicht das
+   Live-Bild der Seite: kein Bildbetrachter, kein Screenshot, kein
+   Browser-Werkzeug auf der Seite, kein `ros2 topic echo` auf Bildthemen.
+   Die Werkzeuge geben nur Zahlen und Meldungen aus; damit arbeitest du.
+   Grund: Dein Modell läuft nicht im Haus, und Bilder der Wohnung verlassen
+   das Haus nicht (MASTERPLAN 10.1, Punkt 6).
+3. **Nichts ins Repository.** Nichts committen, nichts pushen. Messwerte und
+   Logs liegen unter `~/amadeus_bilder/`. Die Bauordner `build/`, `install/`
+   und `log/` in `~/roboter_ws_sehen` sind von git ausgenommen.
+4. **Nichts am Roboter ändern.** Keine Datei auf dem Jetson, kein
+   `oak.launch.py`, keine Parameterdatei. Die gemessene Neigung geht nur als
+   Startargument `cam_pitch:=…` in den Start der Kamera.
+5. **`amadeus-ki` und `~/roboter_ws` bleiben, wie sie sind.** Den Dienst
+   nicht starten, nicht beenden, nicht umstellen, auch nicht sein
+   Netzwerkprofil. In `~/roboter_ws` nichts bauen und nichts umschalten.
+   Gebaut wird nur in `~/roboter_ws_sehen`.
+6. **Beende nur, was du selbst gestartet hast**, über die gemerkte
+   Prozessnummer.
+7. **Nichts installieren und die Server-Umgebung nicht ändern.**
+   `transformers` ist seit S-1 darin. Fehlt etwas: anhalten und berichten.
+8. **Fragen nur, wenn nötig,** als Ja-Nein-Frage oder mit einer kurzen Wahl.
+
+## Schritt 1: Arbeitskopie, Tests, Bau
+
+1. Arbeitskopie auf den Stand von S-2 bringen:
+
+   ```bash
+   cd ~/roboter_ws && git fetch origin claude/ki-sehen-s2
+   git -C ~/roboter_ws_sehen status --short
+   git -C ~/roboter_ws_sehen checkout --detach origin/claude/ki-sehen-s2
+   ```
+
+   Das Auschecken nur, wenn `status --short` leer ist. Gibt es
+   `~/roboter_ws_sehen` nicht, stattdessen
+   `git worktree add --detach ~/roboter_ws_sehen origin/claude/ki-sehen-s2`.
+2. Server-Umgebung laden wie in S-1 (Pixi, RoboStack Humble, Python 3.12;
+   `src/robot_bringup/README.md`, Abschnitt „Aktueller Ubuntu-26.04-Server
+   ueber Pixi“). Bei `pixi run` oder `pixi shell` die Optionen setzen, die
+   weder Umgebung noch Sperrdatei ändern (`--frozen --no-install`; heißen
+   sie in der installierten Fassung anders: `pixi run --help`). Prüfen:
+
+   ```bash
+   python3 -c "import rclpy, cv2, numpy, transformers; print('Umgebung ok')"
+   ```
+
+3. Tests der Werkzeuge, im Ordner `~/roboter_ws_sehen`:
+
+   ```bash
+   python3 -m unittest discover -s ki_sehen/tests
+   ```
+
+4. Nur die zwei nötigen Pakete bauen, nur in der Arbeitskopie:
+
+   ```bash
+   cd ~/roboter_ws_sehen && colcon build --packages-select robot_interfaces semantic_perception
+   source ~/roboter_ws_sehen/install/setup.bash
+   ```
+
+   Erwartet: beide Pakete fertig, keine Fehler.
+5. Tests des Knotens, jetzt mit echtem ROS:
+
+   ```bash
+   python3 -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_erkennung.py
+   python3 -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_knoten_s2.py
+   ```
+
+   Jeder Testlauf muss `OK` melden. Sonst anhalten und die Ausgabe
+   berichten.
+6. Netzwerk für ROS wie in S-1: `ROS_DOMAIN_ID=42`,
+   `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` und als `CYCLONEDDS_URI` das
+   Profil für das WLAN, das du in S-1 benutzt hast (damals
+   `~/.config/amadeus/cyclonedds_lotse.xml`). Nicht das Profil von
+   `amadeus-ki`: das nennt die Kabelkarte `enp4s0`, der KI-Rechner hängt im
+   WLAN. Diese drei Angaben gelten für jeden ROS-Befehl unten.
+
+## Schritt 2: Kamera auf dem Jetson
+
+1. Den Jetson erreichst du wie in S-1. Rate keine Adressen, schreib kein
+   Passwort hin.
+2. `ros2 node list` auf dem Jetson: Stehen dort Knoten von Nav2, des
+   Fahrtors oder des Antriebs, läuft ein Fahrstart: Regel 1.
+3. Christopher fragen: „Steht die Mastkamera noch fest auf etwa 19° nach
+   unten wie in S-1, ist die Linse sauber, und ist der Boden vor Amadeus von
+   1,5 bis 4 m frei und eben?“ Weiter erst nach seinem Ja.
+4. Kamera starten wie in S-1 (640 × 360, ohne Punktwolke), Prozessnummer
+   merken:
+
+   ```bash
+   mkdir -p ~/amadeus_kamera_s2
+   nohup env --default-signal=INT ros2 launch robot_bringup oak.launch.py pointcloud:=false \
+     params_file:=$(ros2 pkg prefix robot_bringup)/share/robot_bringup/config/oak_params_slam.yaml \
+     > ~/amadeus_kamera_s2/oak.log 2>&1 < /dev/null & echo $! > ~/amadeus_kamera_s2/oak.pid
+   ```
+
+5. Nach etwa 25 Sekunden auf dem KI-Rechner prüfen:
+
+   ```bash
+   ros2 topic echo /oak/semantic/stream_status_json --once
+   timeout -s INT 12 ros2 topic hz /oak/semantic/depth/compressed
+   ```
+
+   Erwartet: `ready` wahr, 640 × 360, `codec_errors` 0, etwa 2 Bilder je
+   Sekunde. Sonst wie in S-1 einmal neu starten, dann anhalten und berichten.
+
+## Schritt 3: Neigung messen
+
+Auf dem KI-Rechner, im Ordner `~/roboter_ws_sehen`:
+
+```bash
+mkdir -p ~/amadeus_bilder
+python3 ki_sehen/werkzeuge/neigung_messen.py
+```
+
+Das Werkzeug liest 10 Tiefenbilder, sucht den Boden und gibt Neigung,
+Rollwinkel und Kamerahöhe aus, dazu eine Zeile `cam_pitch:=…`. Es legt nur
+Zahlen ab (`~/amadeus_bilder/s2_neigung.json`).
+
+- **„Kein Boden erkannt“:** Christopher bitten, den Boden vor Amadeus frei
+  zu räumen, dann einmal wiederholen.
+- **Neigung unter 12° oder über 26°:** anhalten. Die Kamera steht nicht bei
+  etwa 19°. Christopher die Zahl nennen und fragen, ob er sie richten will.
+- **Eine Zeile „Achtung“** (seitlich verkippt, Höhe weicht ab, Werte
+  schwanken): Christopher die Zeile zeigen und fragen: „Halterung prüfen und
+  neu messen, oder so weitermachen?“
+
+Danach die Kamera mit der gemessenen Neigung neu starten: eigene Kamera
+beenden (`kill -INT` auf `~/amadeus_kamera_s2/oak.pid`, warten, bis der
+Prozess weg ist), dann denselben Befehl wie in Schritt 2 mit
+`cam_pitch:=<Wert aus der Ausgabe>` am Ende, Prozessnummer wieder merken,
+Prüfung aus Schritt 2, Punkt 5 wiederholen. Für den ganzen Rest von S-2
+läuft die Kamera mit diesem Wert.
+
+## Schritt 4: Sucher starten
+
+In der Umgebung aus Schritt 1 (mit `install/setup.bash`), Prozessnummer
+merken:
+
+```bash
+nohup ros2 run semantic_perception semantic_perception --ros-args -r __node:=ki_sehen_sucher \
+  --params-file ~/roboter_ws_sehen/src/semantic_perception/config/semantic_perception_s2_params.yaml \
+  > ~/amadeus_bilder/s2_sucher.log 2>&1 < /dev/null & echo $! > ~/amadeus_bilder/s2_sucher.pid
+```
+
+Nach etwa 30 Sekunden prüfen:
+
+```bash
+grep -E "bereit|Grounding-Modell|nicht ladbar" ~/amadeus_bilder/s2_sucher.log
+ros2 service list | grep /ki_sehen/get_object_pose
+```
+
+Erwartet: „Grounding-Modell geladen: iSEE-Laboratory/llmdet_base auf cuda“
+und der Dienst in der Liste. Die Gewichte liegen seit S-1 im
+Zwischenspeicher von Hugging Face. Steht dort „nicht ladbar“ oder „auf
+cpu“: anhalten und die Zeile berichten. Der Dienst `amadeus-ki` wird dabei
+nicht gebraucht und nicht berührt.
+
+## Schritt 5: Ort prüfen
+
+```bash
+nohup python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0 \
+  > ~/amadeus_bilder/s2_ort.log 2>&1 < /dev/null & echo $! > ~/amadeus_bilder/s2_ort.pid
+sleep 3; cat ~/amadeus_bilder/s2_ort.log
+```
+
+Den Link wie in S-1 fertig machen (`<Adresse dieses Rechners>` durch die
+WLAN-Adresse ersetzen) und nur Christopher geben, gern auch als QR-Code.
+
+Sag Christopher, wie es geht:
+
+- **Aufbau:** Die Tasse steht auf dem Tisch. Amadeus steht gerade vor dem
+  Tisch. Ein Klebeband auf dem Boden zeigt von der Mitte der Gehäusefront
+  geradeaus zum Tisch; auf dem Tisch drei Marken für die Tasse: auf dieser
+  Linie, 30 cm links und 30 cm rechts davon (von Amadeus aus gesehen), alle
+  gleich weit von der Tischkante.
+- **Abstände:** „vorne“ heißt waagerecht von der Gehäusefront bis zur
+  Vorderkante der Tasse. Für 1,5, 2, 2,5 und 3 m Amadeus entlang des
+  Klebebands schieben; die Bodenmarken vorher mit dem Maßband setzen. Genau
+  ausrichten: 1° schief sind 5 cm seitlich auf 3 m.
+- **Messen:** Die Seite nennt die Stelle. Tasse auf die Marke, „Messen in
+  3 s“ tippen, aus dem Bild gehen und kurz warten. Die Seite zeigt die
+  Abweichung und springt zur nächsten Stelle. Eine falsche Messung lässt
+  sich verwerfen und neu messen.
+- Am Ende „fertig“ in den Chat schreiben.
+
+Danach wartest du. Fragt Christopher nach dem Stand:
+
+```bash
+python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht
+```
+
+## Schritt 6: Beenden und Bericht
+
+1. Nach „fertig“: beide Berichte holen.
+
+   ```bash
+   python3 ki_sehen/werkzeuge/neigung_messen.py --zeigen
+   python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht
+   ```
+
+2. In dieser Reihenfolge beenden, jeweils mit `kill -INT` auf die gemerkte
+   Nummer: Seite (`s2_ort.pid`), Sucher (`s2_sucher.pid`), Kamera
+   (`~/amadeus_kamera_s2/oak.pid`).
+3. Christopher kurz berichten:
+   - beide Berichte als Text, unverändert;
+   - welcher `cam_pitch` galt;
+   - was nicht lief oder auffiel (Neustarts, verworfene Messungen,
+     Fehlermeldungen aus `s2_sucher.log`, nur Textzeilen);
+   - dass Kamera, Sucher und Seite beendet sind, `amadeus-ki` unberührt ist
+     und nichts im Repository liegt (`git -C ~/roboter_ws_sehen status --short`
+     leer).
+
+Ist B3 nicht erfüllt, nichts verstellen und nichts wiederholen, was nicht
+in diesem Auftrag steht. Die Hinweise im Bericht gehen an Christopher; was
+folgt, entscheidet er.

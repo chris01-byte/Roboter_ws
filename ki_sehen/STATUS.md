@@ -4,13 +4,50 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.1).
 
 ## Nächster Schritt
 
-**S-1 ist abgeschlossen.** Sucher wird llmdet base allein (Schwelle 0,34 mit
-der Wortliste aus 14 Suchwörtern, Glas als Grauklasse). Nächste Stufe S-2,
-noch nicht beauftragt: llmdet base in den Knoten `semantic_perception`
-bringen (heute nur YOLO-World), Tiefe über die Fläche des Rahmens statt nur
-der Mitte, Kamera auf etwa 19° einmessen, dann im Stand den Ort einer Tasse
-gegen das Maßband prüfen (B3). Vorher klären: Netzwerkprofil des Dienstes
-`amadeus-ki` (nennt `enp4s0`, der KI-Rechner hängt im WLAN).
+**S-2 ist gebaut, aber noch nicht am Roboter gelaufen.** Der lokale Agent
+richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
+Instanz des Suchers starten, mit Christopher an 12 Stellen B3 messen. Erst
+wenn B3 erfüllt ist: die gemessene Neigung als eigener Sensor-Schritt in
+`oak.launch.py` eintragen und den Dienst `amadeus-ki` auf llmdet umstellen.
+Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
+KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
+
+## 21.12.2026: S-2 gebaut – Sucher im Knoten, Neigung, Ort gegen Maßband
+
+Auftrag des Projektinhabers im Gespräch: „S-2 bauen“. Branch
+`claude/ki-sehen-s2`, auf `041295f`.
+
+**Knoten `semantic_perception`:**
+
+- Neues Backend `grounding`: llmdet base über `transformers`, ein Lauf je
+  Bild für alle 14 Suchwörter, Schwelle 0,34, genau wie in S-1 gemessen.
+  Die Anbindung gibt auf einem echten Bild dieselben Treffer wie das
+  Vergleichswerkzeug aus S-1 (geprüft mit llmdet tiny, ohne Grafikkarte).
+- Wortgruppen je Klasse (`Tasse` = `cup|mug`, `Dose` = `can|tin can`).
+- Tiefe über die Fläche: 25-%-Perzentil im inneren Teil des Rahmens statt
+  des Mittelpunkts (`depth_mode: flaeche`). Die Vorgabe bleibt `mitte`.
+- Eigene Parameterdatei `semantic_perception_s2_params.yaml` für eine zweite
+  Instanz `ki_sehen_sucher`: Dienst `/ki_sehen/get_object_pose`, Ort in
+  `base_link`, kein Katalog, Speicher ohne Verfall. Die Pose trägt die Zeit
+  der Erkennung; den Raum gibt es erst mit Karte (S-3).
+- Die Datei des Dienstes `amadeus-ki` ist unverändert.
+
+**Werkzeuge:** `neigung_messen.py` (Boden im Tiefenbild: Neigung,
+Rollwinkel, Kamerahöhe; nennt das Startargument `cam_pitch:=…`) und
+`ort_pruefen.py` mit Seite (12 Stellen von 1,5 bis 3 m, Median aus
+mindestens 3 frischen Erkennungen je Stelle, Bericht mit Hinweisen auf
+Neigung, Versatz und Ausrichtung).
+
+**Geprüft:** 168 Tests in `ki_sehen/tests` (Python 3.11 und 3.13, auch wie
+auf dem KI-Rechner), 26 Tests der S-2-Teile des Knotens (ROS nachgebaut),
+alle Tests des Pakets bis auf den schon vorher fehlenden `cv_bridge` hier.
+Die Neigung trifft auf erfundenen Tiefenbildern 4°, 19° und 25° auf 0,1°
+genau, auch mit Wand im Bild. Die Seite lief in Chromium mit nachgestelltem
+Sucher.
+
+**Nicht geprüft:** kein Lauf mit echtem ROS, echter Kamera oder Grafikkarte;
+die Knotentests mit echtem ROS führt der Agent nach dem Bau aus (Schritt 1
+in AUFTRAG_S2.md).
 
 ## 21.12.2026: S-1 abgeschlossen – llmdet base wird der Sucher
 

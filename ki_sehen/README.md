@@ -1,8 +1,9 @@
-# ki_sehen – Gegenstände finden (Stufe S-1)
+# ki_sehen – Gegenstände finden (Stufen S-1 und S-2)
 
 Werkzeuge, um am Schreibtisch zu messen, welches Erkennungsmodell Tassen
-auf Fotos der Mastkamera findet. Kein Roboter fährt, nichts am Roboter
-ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Stand:
+auf Fotos der Mastkamera findet (S-1), und um im Stand zu prüfen, wie genau
+der Sucher den Ort einer Tasse kennt (S-2). Kein Roboter fährt, nichts am
+Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Stand:
 [STATUS.md](STATUS.md).
 
 ## Was hier liegt
@@ -12,10 +13,13 @@ auf Fotos der Mastkamera findet. Kein Roboter fährt, nichts am Roboter
 | `werkzeuge/aufnehmen.py` | Seite mit Live-Bild der Mastkamera, Fotoplan und Auslöser, auch fürs Handy (braucht ROS 2 auf dem KI-Rechner) |
 | `werkzeuge/beschriften.py` | Seite im Browser: Rahmen um jede Tasse ziehen, Entfernung wählen |
 | `werkzeuge/vergleichen.py` | Modelle über die Fotos laufen lassen, Kriterien B1, B2, B4, B5 messen |
+| `werkzeuge/neigung_messen.py` | S-2: Neigung, Rollwinkel und Höhe der Mastkamera aus dem Boden im Tiefenbild (braucht ROS 2, numpy, OpenCV) |
+| `werkzeuge/ort_pruefen.py` | S-2: Seite, die den Sucher nach der Tasse fragt und den Ort mit dem Maßband vergleicht, Kriterium B3 (braucht ROS 2 und `robot_interfaces`) |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
 | `tests/` | Tests ohne Grafikkarte, ohne Netz, ohne ROS |
-| `AUFTRAG.md` | Auftrag für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
+| `AUFTRAG.md` | Auftrag S-1 für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
+| `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Kamera einmessen, Sucher starten, B3 prüfen |
 
 ## Auf dem KI-Rechner
 
@@ -215,6 +219,31 @@ Zwei Auswerteregeln, ebenfalls ohne Modelllauf (an denselben Befehl mit
   Befehle oben enthalten es schon.
 
 Der Bericht nennt in der Zeile „Regeln“, was gegolten hat.
+## S-2: Sehen im Stand
+
+Der Sucher aus S-1 (llmdet base, 14 Suchwörter, Schwelle 0,34) steckt jetzt
+im Knoten `semantic_perception` (Backend `grounding`). Für S-2 läuft er als
+zweite Instanz mit eigener Parameterdatei, eigenem Dienst
+`/ki_sehen/get_object_pose` und Ort in `base_link`; der Dienst `amadeus-ki`
+bleibt, wie er ist. Den ganzen Ablauf richtet der lokale Agent nach
+[AUFTRAG_S2.md](AUFTRAG_S2.md) ein. Die Werkzeuge einzeln:
+
+```bash
+# Neigung messen: Amadeus steht, Boden 1,5 bis 4 m frei, auf dem Jetson nur die Kamera
+python3 ki_sehen/werkzeuge/neigung_messen.py            # Zahlen nach ~/amadeus_bilder/s2_neigung.json
+python3 ki_sehen/werkzeuge/neigung_messen.py --zeigen   # noch einmal zeigen, ohne ROS
+
+# Ort prüfen: Sucher-Instanz ki_sehen_sucher läuft, Kamera mit cam_pitch:=<gemessen>
+python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0
+python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht     # Bericht B3, ohne ROS
+```
+
+`ort_pruefen.py` zählt je Stelle nur Erkennungen, die nach dem Tippen auf
+„Messen“ entstanden sind: Der Knoten antwortet sonst aus seinem Gedächtnis,
+also womöglich mit dem Ort von vorhin. Die Gehäusefront liegt 0,27 m vor
+`base_link` (URDF); abweichend mit `--front-x`. Andere Stellen mit
+`--vorne` und `--seitlich`.
+
 ## Sicherheit und Daten
 
 - Fotos, Beschriftung und Ergebnisse liegen außerhalb des Repositorys. Die
@@ -223,7 +252,11 @@ Der Bericht nennt in der Zeile „Regeln“, was gegolten hat.
   im Zwischenspeicher von Hugging Face, nicht im Repository.
 - Die Beschriftungsseite ist ohne Angabe nur auf dem eigenen Rechner
   erreichbar und verlangt den Schlüssel aus dem Terminal.
-- Kein Werkzeug sendet an den Roboter. `aufnehmen.py` hört nur zu.
+- Kein Werkzeug sendet an den Roboter. `aufnehmen.py` und
+  `neigung_messen.py` hören nur zu; `ort_pruefen.py` fragt nur den Sucher
+  auf dem KI-Rechner.
+- `neigung_messen.py` und `ort_pruefen.py` legen nur Zahlen ab, keine
+  Bilder, und lehnen eine Ablage im Repository ab.
 
 ## Tests
 
@@ -235,4 +268,6 @@ python3 -m unittest discover -s ki_sehen/tests
 
 Den Ordner nicht benutzen oder den Commit zurücknehmen. Fotos und
 Ergebnisse unter `~/amadeus_bilder` von Hand löschen. Am Roboter ist
-nichts zurückzunehmen.
+nichts zurückzunehmen: Die Neigung geht in S-2 nur als Startargument in die
+Kamera; ohne `cam_pitch:=…` gilt wieder der Wert aus `oak.launch.py`. Die
+zweite Instanz des Knotens beenden genügt; `amadeus-ki` war nie berührt.

@@ -92,8 +92,10 @@ hinter der Kante.
 Folgerungen:
 
 - **Etwa 19° ist der Zielwert.** Der genaue Wert wird in S-2 am Roboter
-  gemessen (Bodenebene wie am 27.07.2026) und als eigener, getesteter
-  Sensor-Schritt in `oak.launch.py` eingetragen.
+  gemessen (Bodenebene wie am 27.07.2026, Werkzeug
+  `werkzeuge/neigung_messen.py`). In S-2 gilt er nur als Startargument
+  `cam_pitch:=…`. In `oak.launch.py` kommt er erst nach bestandenem B3, als
+  eigener, getesteter Sensor-Schritt.
 - **Heute passen Kamera und Software nicht zusammen.** Laut `AGENTS.md`
   steht die Kamera waagerecht (gemessen 3 bis 5° nach unten),
   `oak.launch.py` veröffentlicht ohne Angabe 18,94°. Das verschiebt einen
@@ -105,11 +107,15 @@ Folgerungen:
 - **Für die Navigation bringt die Neigung nichts.** Die Raumfahrt startet
   die Kamera nicht, und sie ist seit dem 04.11.2026 nicht für Hindernisse
   vorgesehen.
-- **Selbstprüfung der Neigung** (Vorschlag für S-2): Der Sucher misst beim
+- **Selbstprüfung der Neigung** (Vorschlag, nach S-2): Der Sucher misst beim
   Start die Bodenebene im Tiefenbild und vergleicht sie mit dem
-  eingestellten Winkel. Mehr als 1° Abweichung: kein Fund.
+  eingestellten Winkel. Mehr als 1° Abweichung: kein Fund. In S-2 misst
+  dafür ein eigenes Werkzeug; in den Knoten kommt die Prüfung erst, wenn B3
+  zeigt, dass der gemessene Winkel trägt.
 - **Möglichkeit ohne Mechanik:** Der Farbsensor liefert auch 4:3 mit 55°
-  in der Höhe (Luxonis: 69° × 55°). In S-2 testen.
+  in der Höhe (Luxonis: 69° × 55°). Nicht Teil von S-2 (21.12.2026): Ein
+  anderes Bildformat bräuchte einen neuen Bildsatz und eine neue Lastmessung
+  der Weitergabe. Offen.
 
 ## 6. Modelle
 
@@ -182,7 +188,7 @@ Nahsensor ist eine eigene Sicherheitsänderung mit eigenem Test
 | Stufe | Was geschieht | Fahrt | Hängt ab von |
 |---|---|---|---|
 | S-1 Vergleichen | Sucher und Prüfer am Schreibtisch auf Fotos der Mastkamera vergleichen. Ergebnis: ein Sucher, ein Prüfer, gemessener Speicher. | keine | nichts |
-| S-2 Sehen im Stand | Kamera auf etwa 19°, an der Bodenebene nachmessen. Berechneten Ort einer Tasse gegen das Maßband prüfen (B3). 4:3-Bild testen. Objektspeicher mit Raum und Zeit. | keine | S-1 |
+| S-2 Sehen im Stand | llmdet base im Knoten `semantic_perception` (zweite Instanz `ki_sehen_sucher`), Tiefe über die Fläche des Rahmens. Kamera auf etwa 19°, an der Bodenebene nachmessen. Berechneten Ort einer Tasse gegen das Maßband prüfen (B3). Der Speicher kennt die Zeit des letzten Sehens; den Raum bekommt er erst in S-3 (braucht Karte und Lokalisierung). 4:3-Bild verschoben. | keine | S-1 |
 | S-3 Suchen mit Fahrt | Raumfahrt, dann Umsehen an festen Standplätzen. Die App meldet den Fund mit Bildausschnitt. | wie heute | K-6q, OAK im Start der Raumfahrt, Last auf dem Jetson gemessen |
 | S-4 Heranfahren | Zum Standplatz 0,5 m vor dem Tisch fahren und stillstehen. Ohne Arm. | neu | Standplatz in der App |
 | S-4b Platz selbst wählen | Tischkante und freien Platz selbst finden. | neu | Nahsensor (E-S7), Prüfung der Fläche aus dem Tiefenbild, eigene Sicherheitsänderung |
@@ -216,6 +222,17 @@ weder als Fund noch als Fehler: Auswertung immer mit `--grau Glas`.
 Ein Treffer zählt, wenn er denselben Namen trägt und den eingezeichneten
 Rahmen genug überdeckt (IoU ab 0,3). Die Schwelle eines Modells wird
 gesucht, nicht geraten: die kleinste, die B2 einhält.
+
+**B3 in S-2 (Werkzeug `werkzeuge/ort_pruefen.py`):** Amadeus steht still,
+auf dem Jetson läuft nur die Kamera. Die Tasse steht auf dem Tisch an 12
+Stellen: 1,5, 2, 2,5 und 3 m vor der Gehäusefront (gemessen bis zur
+Vorderkante der Tasse), je auf der Mittellinie und 30 cm links und rechts
+davon. Je Stelle zählt der Median aus mindestens 3 frischen Erkennungen des
+Suchers, verglichen in `base_link`. B3 ist erfüllt, wenn jede Stelle in ihrer
+Grenze liegt. Wächst die Abweichung mit der Entfernung, spricht das für eine
+falsche Neigung; ein fester Versatz für die Lage von Gehäusefront oder
+Kamera; ein seitlicher Versatz für schiefes Ausrichten. Der Bericht nennt
+das als Hinweis.
 
 ## 10. Entscheidungen des Projektinhabers
 

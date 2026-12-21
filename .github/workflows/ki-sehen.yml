@@ -3,7 +3,8 @@ name: KI-Sehen offline
 # Eigene Linie ki_sehen/: Werkzeuge fuer den Modellvergleich (Stufe S-1)
 # und fuer Sehen im Stand (S-2). Zuerst nur mit der Standardbibliothek: ohne
 # Grafikkarte, ohne Netz, ohne ROS. Danach mit numpy, OpenCV und yaml die
-# S-2-Teile des Knotens semantic_perception (ROS dort nachgebaut). Die Aufrufe von ultralytics und transformers sind in
+# Neigung aus dem Tiefenbild und die S-2-Teile des Knotens semantic_perception
+# (ROS dort nachgebaut). Die Aufrufe von ultralytics und transformers sind in
 # den Tests nachgebaut.
 
 on:
@@ -41,8 +42,12 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONPATH: ki_sehen/tests/umgebungen/ki_rechner
         run: python -m unittest discover -s ki_sehen/tests
-      - name: numpy, OpenCV und yaml fuer den Knoten
+      - name: numpy, OpenCV und yaml fuer Neigung und Knoten
         run: python -m pip install numpy opencv-python-headless pyyaml
+      - name: Neigung aus dem Tiefenbild (S-2)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m unittest discover -s ki_sehen/tests -p test_neigung.py -v
       - name: Knoten semantic_perception, S-2-Teile (ROS nachgebaut)
         env:
           PYTHONDONTWRITEBYTECODE: "1"

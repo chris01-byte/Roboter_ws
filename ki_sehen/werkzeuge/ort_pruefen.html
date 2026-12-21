@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ort prüfen (B3)</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f3,#101412);--fl:light-dark(#fff,#1a201d);--ink:light-dark(#141614,#e8eeea);--mut:light-dark(#5a635d,#9aa8a0);--rule:light-dark(#d2d8d3,#2c3731);--em:light-dark(#00875a,#3fcf96);--emink:light-dark(#fff,#04140d);--red:light-dark(#b3142c,#ff7a8a)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:10px 12px 28px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+#sicht{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9}
+#live{display:block;width:100%;height:100%;object-fit:contain}
+#zaehler{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:min(30vw,180px);font-weight:800;color:#fff;text-shadow:0 0 24px #000,0 0 4px #000}
+#leer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
+.status{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--mut);margin-top:6px}
+.status .schlecht{color:var(--red);font-weight:700}
+aside{display:flex;flex-direction:column;gap:12px}
+.karte{background:var(--fl);border:1px solid var(--rule);border-radius:10px;padding:12px}
+.karte h2{font-size:13px;color:var(--mut);margin:0 0 8px;font-weight:600}
+#jetzt{font-size:21px;font-weight:800;line-height:1.25}
+#jetzt small{display:block;font-size:15px;font-weight:400;color:var(--mut);margin-top:4px}
+#sucher{font-size:17px}
+#sucher .schlecht{color:var(--red);font-weight:700}
+button{font:inherit;color:inherit;border:1px solid var(--rule);background:var(--fl);border-radius:8px;padding:9px 12px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--em);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+#messen{width:100%;font-size:24px;font-weight:800;padding:20px 12px;background:var(--em);color:var(--emink);border-color:var(--em);border-radius:12px}
+#meldung{min-height:1.5em;font-weight:600}
+#meldung.gut{color:var(--em)}#meldung.schlecht{color:var(--red)}
+#stellen{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#stellen button{text-align:left;line-height:1.2;padding:7px 9px}
+#stellen button small{display:block;font-size:12px;opacity:.85}
+#stellen button.ok small{color:var(--em);font-weight:700}
+#stellen button.nein small{color:var(--red);font-weight:700}
+#stellen button[aria-pressed=true] small{color:inherit}
+#bericht{white-space:pre-wrap;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;margin:0;overflow-x:auto}
+.klein{font-size:13px;color:var(--mut);margin:0}
+#ergebnis{display:none;border:2px solid var(--em);font-weight:700}
+#ergebnis.nein{border-color:var(--red)}
+</style>
+</head>
+<body>
+<main>
+<section>
+ <div id="sicht">
+  <img id="live" alt="Live-Bild der Mastkamera">
+  <div id="leer">Warte auf das Bild der Mastkamera …</div>
+  <div id="zaehler" aria-live="assertive"></div>
+ </div>
+ <div class="status" id="status"></div>
+ <div class="karte" style="margin-top:12px">
+  <h2>Bericht</h2>
+  <pre id="bericht"></pre>
+ </div>
+</section>
+<aside>
+ <div class="karte">
+  <div id="jetzt">lädt …</div>
+ </div>
+ <div class="karte"><h2>Was der Sucher gerade meldet</h2><div id="sucher">…</div></div>
+ <button id="messen" disabled>Messen</button>
+ <div id="meldung" role="status"></div>
+ <div class="karte" id="ergebnis"></div>
+ <div class="karte">
+  <h2>Stellen (antippen zum Wählen)</h2>
+  <div id="stellen"></div>
+  <div style="margin-top:10px"><button id="verwerfen" disabled>Messung dieser Stelle verwerfen</button></div>
+ </div>
+ <div class="karte">
+  <p class="klein"><b>vorne</b>: waagerecht von der Gehäusefront bis zur Vorderkante der Tasse.
+  <b>links/rechts</b>: von der Mittellinie des Roboters bis zur Mitte der Tasse, von Amadeus aus gesehen.
+  Vor dem Messen aus dem Bild treten. Je Stelle zählen mindestens 3 frische Erkennungen.</p>
+ </div>
+</aside>
+</main>
+<script>
+'use strict';
+const schluessel = new URLSearchParams(location.search).get('s') || '';
+const kopf = {'X-Schluessel': schluessel};
+const $ = id => document.getElementById(id);
+const de = (z, n) => z.toFixed(n).replace('.', ',');
+const seitlich = y => Math.abs(y) < 0.005 ? 'mittig' : `${de(Math.abs(y), 2)} m ${y > 0 ? 'links' : 'rechts'}`;
+let zustand = null, gewaehlt = null, laeuft = false, letzteUrl = null;
+
+function melde(text, art) { $('meldung').textContent = text || ''; $('meldung').className = art || ''; }
+
+async function hole(pfad, daten) {
+  const antwort = await fetch(pfad, daten === undefined ? {headers: kopf, cache: 'no-store'} :
+    {method: 'POST', headers: {...kopf, 'Content-Type': 'application/json'}, body: JSON.stringify(daten)});
+  const inhalt = await antwort.json().catch(() => ({}));
+  if (!antwort.ok) throw new Error(inhalt.fehler || ('Fehler ' + antwort.status));
+  return inhalt;
+}
+
+function offeneStelle() {
+  const s = zustand.stellen.find(e => !e.messung);
+  return s ? s.nummer : null;
+}
+
+function zeichne() {
+  if (!zustand) return;
+  if (gewaehlt === null) gewaehlt = offeneStelle() ?? 0;
+  const s = zustand.stellen[gewaehlt];
+  const j = $('jetzt'); j.textContent = `Stelle ${gewaehlt + 1} von ${zustand.stellen.length}: ${de(s.vorne, 1)} m vorne, ${s.seitlich_text}`;
+  const k = document.createElement('small');
+  k.textContent = s.messung
+    ? `Gemessen: ${de(s.messung.vorne, 2)} m vorne, ${seitlich(s.messung.seitlich)} · Abweichung ${de(s.messung.abweichung * 100, 1)} cm (Grenze ${de(s.grenze * 100, 0)} cm) ${s.messung.ok ? '✓' : '✗'}`
+    : `Tasse mit der Vorderkante ${de(s.vorne, 2)} m vor die Gehäusefront stellen, ${s.seitlich === 0 ? 'mittig auf die Mittellinie' : s.seitlich_text + ' der Mittellinie'}. Grenze ${de(s.grenze * 100, 0)} cm.`;
+  j.append(k);
+  // Stellen
+  const box = $('stellen'); box.textContent = '';
+  zustand.stellen.forEach(e => {
+    const b = document.createElement('button');
+    b.append(`${de(e.vorne, 1)} m · ${e.seitlich === 0 ? 'Mitte' : (e.seitlich > 0 ? 'links' : 'rechts')}`);
+    const k = document.createElement('small');
+    k.textContent = e.messung ? `${de(e.messung.abweichung * 100, 1)} cm ${e.messung.ok ? '✓' : '✗'}` : 'offen';
+    b.append(k);
+    if (e.messung) b.classList.add(e.messung.ok ? 'ok' : 'nein');
+    b.setAttribute('aria-pressed', e.nummer === gewaehlt);
+    b.onclick = () => { gewaehlt = e.nummer; melde(''); zeichne(); };
+    box.append(b);
+  });
+  // Sucher
+  const su = $('sucher'), sicht = zustand.sicht; su.textContent = '';
+  const zeile = (text, schlecht) => { const d = document.createElement('div'); d.textContent = text; if (schlecht) d.className = 'schlecht'; su.append(d); };
+  if (!sicht.bereit) zeile('Der Sucher antwortet nicht. Läuft die Instanz ki_sehen_sucher?', true);
+  else if (!sicht.gefunden) zeile('Keine Tasse gemeldet.', true);
+  else {
+    zeile(`Tasse bei ${de(sicht.vorne, 2)} m vorne, ${seitlich(sicht.seitlich)}`);
+    zeile(`zuletzt erkannt vor ${de(sicht.alter_s, 1)} s · Sicherheit ${de(sicht.wert, 2)}`, sicht.alter_s > 5);
+  }
+  if (sicht.meldung) zeile(sicht.meldung, true);
+  // Knöpfe
+  const bild = zustand.bild;
+  $('messen').disabled = laeuft || zustand.misst || !sicht.bereit || !bild.da || !bild.frisch;
+  $('messen').textContent = laeuft ? 'Misst …' : (s.messung ? 'Neu messen in 3 s' : 'Messen in 3 s');
+  $('verwerfen').disabled = laeuft || !s.messung;
+  // Ergebnis
+  const a = zustand.auswertung, erg = $('ergebnis');
+  if (a.b3 === null) erg.style.display = 'none';
+  else {
+    erg.style.display = 'block'; erg.className = 'karte' + (a.b3 ? '' : ' nein');
+    erg.textContent = a.b3 ? `B3 erfüllt: alle ${a.stellen} Stellen in der Grenze. Seite schließen und im Terminal mit Strg+C beenden.`
+      : `B3 nicht erfüllt: ${a.in_grenze} von ${a.stellen} Stellen in der Grenze. Hinweise im Bericht.`;
+  }
+  $('bericht').textContent = zustand.bericht;
+  const st = $('status'); st.textContent = '';
+  const teil = (text, schlecht) => { const x = document.createElement('span'); x.textContent = text; if (schlecht) x.className = 'schlecht'; st.append(x); };
+  if (!bild.da) teil('Noch kein Bild von der Kamera', true);
+  else teil(bild.frisch ? 'Kamera: live' : `Kein neues Bild seit ${Math.round(bild.alter_s)} s`, !bild.frisch);
+  teil(`${a.gemessen} von ${a.stellen} Stellen gemessen`);
+}
+
+async function zustandHolen() {
+  try { zustand = await hole('/api/zustand'); zeichne(); }
+  catch (fehler) { melde('Keine Verbindung zum KI-Rechner: ' + fehler.message, 'schlecht'); }
+}
+
+async function liveSchleife() {
+  for (;;) {
+    try {
+      const antwort = await fetch('/live.jpg', {headers: kopf, cache: 'no-store'});
+      if (antwort.status === 200) {
+        const url = URL.createObjectURL(await antwort.blob());
+        $('live').src = url; $('leer').style.display = 'none';
+        if (letzteUrl) URL.revokeObjectURL(letzteUrl);
+        letzteUrl = url;
+      }
+    } catch (_) { /* nächster Versuch */ }
+    await new Promise(r => setTimeout(r, 500));
+  }
+}
+
+async function messen() {
+  if (laeuft || $('messen').disabled) return;
+  laeuft = true; melde(''); zeichne();
+  const stelle = gewaehlt;
+  for (let s = 3; s > 0; s--) {
+    $('zaehler').style.display = 'flex'; $('zaehler').textContent = s;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  $('zaehler').style.display = 'none';
+  melde('Misst … (einige Sekunden stillhalten)');
+  try {
+    const antwort = await hole('/api/messen', {stelle});
+    const m = antwort.messung;
+    melde(`Gemessen aus ${m.proben} Erkennungen: Abweichung ${de(m.abweichung * 100, 1)} cm ${m.ok ? '✓' : '✗'}`, m.ok ? 'gut' : 'schlecht');
+    if (navigator.vibrate) navigator.vibrate(80);
+    await zustandHolen();
+    const naechste = offeneStelle();
+    if (naechste !== null) gewaehlt = naechste;
+  } catch (fehler) { melde('Nicht gemessen: ' + fehler.message, 'schlecht'); }
+  laeuft = false; zustandHolen();
+}
+
+async function verwerfen() {
+  if (laeuft) return;
+  try { await hole('/api/verwerfen', {stelle: gewaehlt}); melde('Messung verworfen.', 'gut'); }
+  catch (fehler) { melde(fehler.message, 'schlecht'); }
+  zustandHolen();
+}
+
+$('messen').onclick = messen;
+$('verwerfen').onclick = verwerfen;
+addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); messen(); } });
+zustandHolen(); setInterval(() => { if (!laeuft) zustandHolen(); }, 1000); liveSchleife();
+</script>
+</body>
+</html>
