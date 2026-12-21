@@ -42,8 +42,9 @@ from rcl_interfaces.msg import ParameterDescriptor
 from action_msgs.msg import GoalStatus
 from action_msgs.srv import CancelGoal
 from std_msgs.msg import String, Bool
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, Twist
 from nav2_msgs.action import NavigateToPose
+from nav2_msgs.srv import ClearCostmapAroundRobot
 
 from robot_interfaces.action import RunMission
 from mission_manager.action_outcome import cancel_was_accepted, terminal_state
@@ -58,10 +59,12 @@ from mission_manager.execution_policy import (
     localization_loss_state,
     localization_user_text,
     loss_end_message,
+    loss_may_resume,
     order_allowed,
     pick_and_place_room_allowed,
 )
 from mission_manager import freikommen_meldung as freikommen
+from mission_manager import weiterfahrt
 from mission_manager.semantic_catalog import decode_catalog_payload
 from mission_manager.semantic_room_goal import (
     decode_semantic_map_status,
@@ -99,6 +102,20 @@ FREIKOMMEN_ABBRUCH_ACTIVE_LOG = (
     'Haengendes Zuruecksetzen beendet die Raumfahrt')
 FREIKOMMEN_ABBRUCH_LOG = (
     'Raumfahrt wird beendet: Zuruecksetzen antwortet nicht')
+
+# Von selbst weiterfahren (weiterfahren, KONZEPT 10.42): Logzeilen woertlich.
+WEITERFAHREN_ACTIVE_LOG = 'Nach einem Halt geht eine Raumfahrt von selbst weiter'
+WEITERFAHREN_WARTET_LOG = 'Raumfahrt wartet im Stand'
+WEITERFAHREN_SENDET_LOG = 'Raumfahrt geht von selbst weiter'
+WEITERFAHREN_ENDE_LOG = 'Raumfahrt geht nicht von selbst weiter'
+# Mit status_sparsam: Rueckmeldungen von Nav2 (bis 100 je Sekunde) senden den
+# Status nur noch, wenn der letzte so alt ist oder die Phase wechselt.
+STATUS_SPARSAM_ABSTAND_S = 0.2
+# So lange nach dem letzten Aussetzer gilt ein Aufgeben von Nav2 noch als
+# Folge davon (es zaehlt 10 s ohne Bewegung ab dem Halt).
+SENSORHALT_NOCH_S = 3.0
+# In diesen Phasen sucht der Waechter den Standort selbst.
+STANDORT_SUCHE_PHASEN = ('lost', 'searching', 'pausing', 'looking_around')
 
 # Umfahren Schritt a (docs/handkartierung/KONZEPT.md 10.11): Der Baum der
 # Raumfahrt (navigate_to_pose_raumfahrt.xml) wartet im Stand und plant neu,
@@ -172,6 +189,15 @@ class MissionManager(Node):
         # abonniert und meldet der Dienst wie vorher; neu ist dann nur dieser
         # Parameter. Aendert nur Texte, nie Zustand, Phase oder Abbruch.
         self.declare_parameter('report_freikommen', False)
+        # KONZEPT 10.42: Gibt Nav2 eine Raumfahrt auf, wartet der Dienst im
+        # Stand und schickt dasselbe Ziel wieder los, sobald nichts mehr
+        # dagegen spricht (Regeln in weiterfahrt.py). Mit false (Vorgabe)
+        # endet die Fahrt beim ersten Aufgeben, wie vorher.
+        self.declare_parameter('weiterfahren', False)
+        # KONZEPT 10.42: Nav2 meldet waehrend der Fahrt bis zu 100-mal je
+        # Sekunde; jede Meldung schickte bisher einen ganzen Status an
+        # Fahrtor und App. Mit true hoechstens etwa zehn je Sekunde.
+        self.declare_parameter('status_sparsam', False)
 
         self.rooms = list(self.get_parameter('rooms').value)
         # Diese ursprüngliche Allowlist bleibt getrennt vom dynamischen
@@ -275,6 +301,25 @@ class MissionManager(Node):
             raise ValueError(
                 'report_freikommen verlangt report_localization_state true')
         self.report_freikommen = report_freikommen
+        weiterfahren = self.get_parameter('weiterfahren').value
+        if not isinstance(weiterfahren, bool):
+            raise ValueError('weiterfahren muss true oder false sein')
+        if weiterfahren and not (
+                self.enable_real_go_to_room
+                and self.cancel_go_to_room_on_estop
+                and self.report_localization_state):
+            # Ohne NOT-AUS-Abo wuerde eine wartende Fahrt nach dem Loesen
+            # wieder anfahren; ohne Standortzustand waere nicht zu pruefen,
+            # ob die Lage wieder streng bestaetigt ist.
+            raise ValueError(
+                'weiterfahren verlangt enable_real_go_to_room, '
+                'cancel_go_to_room_on_estop und report_localization_state '
+                'true')
+        self.weiterfahren = weiterfahren
+        status_sparsam = self.get_parameter('status_sparsam').value
+        if not isinstance(status_sparsam, bool):
+            raise ValueError('status_sparsam muss true oder false sein')
+        self.status_sparsam = status_sparsam
 
         # Pose-Katalog: Ablageort -> Pose. Dynamisch getypt, damit ein fehlender
         # Eintrag als None erkennbar ist (dann nutzt der BT seine Default-Pose).
@@ -409,11 +454,18 @@ class MissionManager(Node):
         self._hwt_hold_active = False
         self._hwt_seen_sequence = 0
         self._hwt_session_floor = 0
+        # Laufende Raumfahrt ueber mehrere Versuche (nur mit weiterfahren)
+        self._weiterfahrt: Optional[weiterfahrt.Weiterfahrt] = None
+        # Letzter gesendeter Status (nur fuer status_sparsam)
+        self._status_monotonic = None
+        self._status_phase = None
 
         if self.report_localization_state:
             self._setup_localization_report()
         if self.report_freikommen:
             self._setup_freikommen_report()
+        if self.weiterfahren:
+            self._setup_weiterfahren()
 
         self.timer = self.create_timer(0.2, self._timer_tick)
         self._publish_status()
@@ -450,6 +502,13 @@ class MissionManager(Node):
                     f'{FREIKOMMEN_ABBRUCH_ACTIVE_LOG} (Schweigen ueber '
                     f'{freikommen.STAND_ALTER_S:.1f} s oder Anfrage ueber '
                     f'{freikommen.ANFRAGE_HOECHSTENS_S:.1f} s).')
+        if self.weiterfahren:
+            self.get_logger().warn(
+                f'{WEITERFAHREN_ACTIVE_LOG} (hoechstens '
+                f'{weiterfahrt.OHNE_FORTSCHRITT_HOECHSTENS_S:.0f} s ohne '
+                'Fortschritt; Sensorpruefung '
+                + (f"'{self.sensorstand_topic}')."
+                   if self.weiterfahren_sensorpruefung else 'nicht verlangt).'))
 
     def _setup_localization_report(self):
         """Stufe pruefen: Status des Waechters lesen (Entwurf 2.9).
@@ -535,6 +594,12 @@ class MissionManager(Node):
                     and self._estop_active is not False):
                 # Fail-closed: aktiv oder noch nie empfangen -> keine Fahrt.
                 return False, ESTOP_REJECT_REASON
+            if self.weiterfahren:
+                # Bleibend gesperrte Sensoren oder ein Fahrtor, das erst
+                # noch Ruhe ohne Auftrag braucht: gleich ehrlich ablehnen.
+                grund = weiterfahrt.auftrag_ablehnen(self._sensorstand_frisch())
+                if grund is not None:
+                    return False, ORDER_REJECT_PREFIX + grund
             if self._semantic_snapshot is None:
                 return False, (
                     'Kein gueltiges semantisches Raumziel verfuegbar: '
@@ -615,6 +680,12 @@ class MissionManager(Node):
                 cmd)
             return
 
+        if self.weiterfahren:
+            self._weiterfahrt = weiterfahrt.Weiterfahrt(time.monotonic())
+        self._send_room_goal(cmd)
+
+    def _send_room_goal(self, cmd: Dict, fortsetzung: bool = False):
+        """Raumziel an Nav2 senden; ``fortsetzung`` nur mit weiterfahren."""
         resolved = self.resolved_room_goal
         goal = NavigateToPose.Goal()
         goal.pose.header.frame_id = resolved.frame_id
@@ -629,9 +700,13 @@ class MissionManager(Node):
         self.mode = 'nav2'
         self.active_command = dict(cmd)
         self.phase = 'nav2_ziel_senden'
-        self.message = f"Fahrt zu '{resolved.room_name}' wird gestartet."
-        self.progress = 0.0
-        self._room_initial_distance = None
+        if fortsetzung:
+            self.message = f"Amadeus fährt weiter zu '{resolved.room_name}'."
+            self._room_initial_distance = self._weiterfahrt.anfangsweg
+        else:
+            self.message = f"Fahrt zu '{resolved.room_name}' wird gestartet."
+            self.progress = 0.0
+            self._room_initial_distance = None
         self._room_recoveries = 0
         self._room_recoveries_basis = None
         self._room_recovery_monotonic = None
@@ -646,7 +721,8 @@ class MissionManager(Node):
         action_epoch = self._action_epoch
         self._active_action_epoch = action_epoch
         self.history.append({
-            'event': 'start_room_navigation',
+            'event': ('weiterfahrt_gesendet' if fortsetzung
+                      else 'start_room_navigation'),
             'command': cmd,
             'map_fingerprint': resolved.map_fingerprint,
             'map_revision': resolved.map_revision,
@@ -679,6 +755,9 @@ class MissionManager(Node):
             return
 
         if not goal_handle.accepted:
+            if self._weiterfahrt_statt_ende(
+                    'failed', action_epoch, abgelehnt=True):
+                return
             was_canceled = self._cancel_requested or estop_stopped
             loss_end = self._loss_end_note(action_epoch)
             self._clear_action_state()
@@ -761,6 +840,13 @@ class MissionManager(Node):
             text = self._freikommen_laufend_text(now)
             if text is not None:
                 self.message = text
+        if self._weiterfahrt is not None:
+            self._weiterfahrt_rueckmeldung(feedback_msg.feedback, now)
+        if (self.status_sparsam and self._status_phase == self.phase
+                and self._status_monotonic is not None
+                and 0.0 <= now - self._status_monotonic
+                < STATUS_SPARSAM_ABSTAND_S):
+            return
         self._publish_status()
 
     def _on_room_navigation_result(self, future, goal_handle, action_epoch):
@@ -804,6 +890,8 @@ class MissionManager(Node):
         # und Lage gehen in den Zweigen unten vor (Reihenfolge der Pruefung).
         freikommen_end = self._freikommen_abbruch_note(action_epoch)
         recoveries = self._room_recoveries
+        if self._weiterfahrt_statt_ende(outcome, action_epoch):
+            return
         self._clear_action_state()
         if outcome == 'success':
             self._finish(
@@ -1183,6 +1271,11 @@ class MissionManager(Node):
     def _timer_tick(self):
         if self._expire_semantic_snapshot_if_stale():
             return
+        if self._weiterfahrt is not None and self._weiterfahrt.wartet:
+            self._weiterfahrt_takt(time.monotonic())
+            return
+        if self._weiterfahrt is not None and self._weiterfahrt_sensorende():
+            return
         if (
                 self.require_localization_for_real_go_to_room
                 and self._active_room_navigation()
@@ -1236,6 +1329,18 @@ class MissionManager(Node):
             self._reject('Keine laufende Mission')
             return
         if self.state == 'running' and self.mode in {'real', 'nav2'}:
+            if self._weiterfahrt is not None:
+                if self._weiterfahrt.wartet:
+                    # Im Warten laeuft kein Ziel in Nav2: sofort zu Ende.
+                    self._finish(
+                        'canceled', 'abgebrochen',
+                        f'{ESTOP_STOP_REASON}.' if reason == ESTOP_STOP_REASON
+                        else 'Raumfahrt abgebrochen.',
+                        self.active_command)
+                    return
+                # Auch wenn schon ein Abbruch laeuft (Standort): Diese Fahrt
+                # geht nicht mehr von selbst weiter.
+                self._weiterfahrt.abgebrochen = True
             if self._cancel_requested:
                 self._reject('Abbruch wurde bereits angefordert')
                 return
@@ -1267,6 +1372,7 @@ class MissionManager(Node):
     def _finish(self, state: str, phase: str, message: str, cmd: Dict, progress=None):
         self.state = state
         self._hwt_hold_active = False
+        self._weiterfahrt = None
         self.mode = None
         self._localization_loss_started_monotonic = None
         self.phase = phase
@@ -1667,6 +1773,239 @@ class MissionManager(Node):
             return None
         return freikommen.T_HAENGT_ENDE
 
+    # ------------------------------------------------------------------
+    # Von selbst weiterfahren (nur mit weiterfahren; Regeln: weiterfahrt.py)
+    # ------------------------------------------------------------------
+    def _setup_weiterfahren(self):
+        # Die Simulation hat keinen HWT601; dort false (ausgewiesene
+        # Abweichung wie require_hwt601_fusion am Fahrtor).
+        self.declare_parameter('weiterfahren_sensorpruefung', True)
+        self.declare_parameter(
+            'sensorstand_topic', '/fusion/hwt601/status_json')
+        # Wird nur gelesen. Den Namen nennt der Start; im Missionsdienst
+        # selbst steht bewusst kein Fahrthema.
+        self.declare_parameter('antriebsbefehl_topic', '')
+        self.declare_parameter(
+            'naehe_leeren_dienst',
+            '/local_costmap/clear_around_local_costmap')
+        verlangt = self.get_parameter('weiterfahren_sensorpruefung').value
+        if not isinstance(verlangt, bool):
+            raise ValueError(
+                'weiterfahren_sensorpruefung muss true oder false sein')
+        self.weiterfahren_sensorpruefung = verlangt
+        namen = {}
+        for name in ('sensorstand_topic', 'antriebsbefehl_topic',
+                     'naehe_leeren_dienst'):
+            namen[name] = str(self.get_parameter(name).value).strip()
+            if not namen[name]:
+                raise ValueError(f'{name} darf nicht leer sein')
+        self.sensorstand_topic = namen['sensorstand_topic']
+        self._sensorstand = None
+        self._sensorstand_monotonic = None
+        self._sensorhalt_monotonic = None
+        if verlangt:
+            self.create_subscription(
+                String, self.sensorstand_topic, self._on_sensorstand, 1)
+        self.create_subscription(
+            Twist, namen['antriebsbefehl_topic'], self._on_antriebsbefehl, 5)
+        self._naehe_client = self.create_client(
+            ClearCostmapAroundRobot, namen['naehe_leeren_dienst'])
+
+    def _on_sensorstand(self, msg: String):
+        now = time.monotonic()
+        self._sensorstand = weiterfahrt.sensorstand_lesen(msg.data)
+        self._sensorstand_monotonic = now
+        if self._sensorstand is not None and not self._sensorstand.gesund:
+            self._sensorhalt_monotonic = now
+
+    def _sensorstand_frisch(self) -> Optional[weiterfahrt.Sensorstand]:
+        seit = self._sensorstand_monotonic
+        if seit is None or not (
+                0.0 <= time.monotonic() - seit
+                <= weiterfahrt.SENSORSTAND_ALTER_S):
+            return None
+        return self._sensorstand
+
+    def _on_antriebsbefehl(self, msg: Twist):
+        if self._weiterfahrt is not None and not self._weiterfahrt.wartet:
+            self._weiterfahrt.befehl(
+                time.monotonic(), msg.linear.x, msg.angular.z)
+
+    def _weiterfahrt_rueckmeldung(self, feedback, now):
+        """Lage fuer den Fortschritt; Text, solange die Sensoren aussetzen."""
+        self._weiterfahrt.anfangsweg = self._room_initial_distance
+        pose = feedback.current_pose
+        if pose.header.frame_id:
+            # Ohne Rahmen konnte Nav2 die Lage gerade nicht bestimmen.
+            q = pose.pose.orientation
+            self._weiterfahrt.lage(
+                now, pose.pose.position.x, pose.pose.position.y,
+                2.0 * math.atan2(q.z, q.w))
+        text = weiterfahrt.laufend_text(self._sensorstand_frisch())
+        if text is not None:
+            self.message = text
+
+    def _standort_darf_weiter(self) -> bool:
+        return loss_may_resume(
+            self._localization_report_if_fresh(),
+            fresh=self._localization_report_is_fresh())
+
+    def _weiterfahrt_sensorende(self) -> bool:
+        """Beendet die laufende Fahrt, wenn die Sensoren das verlangen.
+
+        Bleibend gesperrt oder Motoren zu lange stumm: Das Fahrtor gibt diese
+        Fahrt nicht mehr frei. Einmal je Fahrt ueber den vorhandenen Abbruch;
+        True, wenn er in diesem Takt angefordert wurde.
+        """
+        fahrt = self._weiterfahrt
+        if (fahrt.ende_text is not None or fahrt.abgebrochen
+                or self._cancel_requested
+                or not self._active_room_navigation()):
+            return False
+        text = weiterfahrt.fahrt_beenden(self._sensorstand_frisch())
+        if text is None:
+            return False
+        fahrt.ende_text = text
+        self._cancel_requested = True
+        self.phase = 'abbruch_angefordert'
+        self.message = text
+        self.get_logger().warn(f'{WEITERFAHREN_ENDE_LOG}: {text}')
+        if self._goal_handle is not None:
+            self._request_real_cancel(
+                self._goal_handle, self._active_action_epoch)
+        self._publish_status()
+        return True
+
+    def _weiterfahrt_statt_ende(
+            self, outcome, action_epoch, abgelehnt: bool = False) -> bool:
+        """Nav2 ist mit dem Ziel fertig: warten statt beenden?
+
+        True, wenn diese Methode das Ergebnis uebernommen hat (Warten oder
+        eigener Endtext). False: weiter wie ohne den Schalter; das gilt fuer
+        Ankunft, NOT-AUS, Abbruch aus der App, ungueltige Karte, haengendes
+        Zuruecksetzen und einen Standortverlust, nach dem Amadeus nicht von
+        selbst weiterfahren darf.
+        """
+        fahrt = self._weiterfahrt
+        if (fahrt is None or outcome == 'success' or fahrt.abgebrochen
+                or self._estop_stopped(action_epoch)):
+            return False
+        now = time.monotonic()
+        verlust = self._loss_end_note(action_epoch) is not None
+        if fahrt.ende_text is not None:
+            self._clear_action_state()
+            self._weiterfahrt_beenden(fahrt.ende_text)
+            return True
+        if verlust:
+            # Ob Amadeus danach von selbst weiter darf, prueft schon der
+            # erste Takt des Wartens unten.
+            grund = weiterfahrt.GRUND_STANDORT
+        elif (self._cancel_requested or outcome == 'canceled'
+              or self._freikommen_abbruch_note(action_epoch) is not None):
+            return False
+        elif abgelehnt:
+            grund = weiterfahrt.GRUND_NAVIGATION
+        elif fahrt.steht_trotz_befehl(now):
+            self._clear_action_state()
+            self._weiterfahrt_beenden(weiterfahrt.ENDE_STEHT_TROTZ_BEFEHL)
+            return True
+        elif (self._sensorhalt_monotonic is not None
+              and now - self._sensorhalt_monotonic <= SENSORHALT_NOCH_S):
+            grund = weiterfahrt.GRUND_SENSOR
+        else:
+            grund = weiterfahrt.GRUND_WEG
+        versperrt = self._room_recoveries > 0
+        self._clear_action_state()
+        fahrt.warten(now, grund, versperrt=versperrt)
+        self.history.append({
+            'event': 'weiterfahrt_wartet', 'grund': grund,
+            'versuch': fahrt.versuche, 'command': self.active_command,
+            't': time.time()})
+        self.get_logger().warn(
+            f'{WEITERFAHREN_WARTET_LOG} (Grund {grund}, Versuch '
+            f'{fahrt.versuche}, seit '
+            f'{now - fahrt.fortschritt_seit:.0f} s ohne Fortschritt).')
+        self._weiterfahrt_takt(now)
+        return True
+
+    def _weiterfahrt_beenden(self, text: str):
+        fahrt = self._weiterfahrt
+        self.get_logger().warn(
+            f'{WEITERFAHREN_ENDE_LOG} (Versuch '
+            f'{0 if fahrt is None else fahrt.versuche}): {text}')
+        self._finish('failed', 'fehler', text, self.active_command)
+
+    def _weiterfahrt_hindernis(self) -> Optional[weiterfahrt.Hindernis]:
+        """Was gerade dagegen spricht, das Ziel wieder loszuschicken."""
+        if self.weiterfahren_sensorpruefung:
+            hindernis = weiterfahrt.sensor_hindernis(self._sensorstand_frisch())
+            if hindernis is not None:
+                return hindernis
+        report = self._localization_report_if_fresh()
+        erlaubt, text = order_allowed(report, fresh=report is not None)
+        if not erlaubt:
+            return weiterfahrt.standort_hindernis(
+                text, sucht=(report is not None
+                             and report['phase'] in STANDORT_SUCHE_PHASEN))
+        if not self._localization_is_ready():
+            return weiterfahrt.standort_hindernis(None, sucht=False)
+        if not self.navigation_client.server_is_ready():
+            return weiterfahrt.NAVIGATION_HINDERNIS
+        return None
+
+    def _weiterfahrt_takt(self, now):
+        """Im Takt, solange die Fahrt wartet (kein Ziel in Nav2)."""
+        fahrt = self._weiterfahrt
+        ende = None
+        if self.resolved_room_goal is None:
+            ende = weiterfahrt.ENDE_ZIEL_FEHLT
+        if ende is None:
+            ende = weiterfahrt.fahrt_beenden(self._sensorstand_frisch())
+        if ende is None and not self._standort_darf_weiter():
+            ende = loss_end_message(
+                self._localization_report_if_fresh(),
+                fresh=self._localization_report_is_fresh())
+        if ende is not None:
+            self._weiterfahrt_beenden(ende)
+            return
+        grund = fahrt.grund
+        schritt, text = fahrt.entscheiden(now, self._weiterfahrt_hindernis())
+        if schritt == 'beenden':
+            self._weiterfahrt_beenden(text)
+            return
+        if fahrt.grund != grund:
+            self.get_logger().info(f'{WEITERFAHREN_WARTET_LOG}: {text}')
+        if schritt == 'senden':
+            fahrt.gesendet(now)
+            self.get_logger().info(
+                f'{WEITERFAHREN_SENDET_LOG} (Versuch {fahrt.versuche}).')
+            self._send_room_goal(self.active_command, fortsetzung=True)
+            return
+        if schritt == 'raeumen':
+            self._naehe_leeren(fahrt, now)
+        self.phase = weiterfahrt.PHASE_WARTET
+        self.message = text
+        self._publish_status()
+
+    def _naehe_leeren(self, fahrt, now):
+        """Alte Eintraege dicht um Amadeus aus der lokalen Kostenkarte."""
+        if not self._naehe_client.service_is_ready():
+            self.get_logger().warn(
+                'Dienst zum Leeren der Naehe fehlt; Raumfahrt geht ohne weiter.')
+            fahrt.geraeumt(now)
+            return
+        anfrage = ClearCostmapAroundRobot.Request()
+        anfrage.reset_distance = weiterfahrt.RAEUMEN_KANTE_M
+        self._naehe_client.call_async(anfrage).add_done_callback(
+            lambda antwort, fuer=fahrt: self._naehe_geleert(antwort, fuer))
+
+    def _naehe_geleert(self, antwort, fahrt):
+        try:
+            antwort.result()
+        except Exception as exc:  # noqa: BLE001 - dann ohne Leeren weiter
+            self.get_logger().warn(f'Leeren der Naehe fehlgeschlagen: {exc}')
+        fahrt.geraeumt(time.monotonic())
+
     def _loss_end_note(self, action_epoch) -> Optional[str]:
         """Endtext, wenn der Takt diese Raumfahrt ohne Freigabe abbrach."""
         if (
@@ -1697,6 +2036,9 @@ class MissionManager(Node):
                 # Grund, den der Waechter beim Abbruch meldet. Ein NOT-AUS
                 # derselben Epoche geht beim Ende immer vor.
                 self._loss_stopped_epoch = self._active_action_epoch
+                if (self._weiterfahrt is not None
+                        and not self._standort_darf_weiter()):
+                    self._weiterfahrt.abgebrochen = True
                 self._loss_end_text = loss_end_message(
                     self._localization_report_if_fresh(),
                     fresh=self._localization_report_is_fresh(),
@@ -1749,6 +2091,14 @@ class MissionManager(Node):
                 self.state == 'running'
                 and self.mode == 'nav2'
                 and self.active_command.get('type') == 'go_to_room'):
+            if self._weiterfahrt is not None:
+                if self._weiterfahrt.wartet:
+                    self._finish(
+                        'failed', 'ziel_ungueltig',
+                        f'Semantisches Raumziel wurde ungueltig: {reason}. '
+                        'Raumfahrt beendet.', self.active_command)
+                    return True
+                self._weiterfahrt.abgebrochen = True
             if not self._cancel_requested:
                 self._cancel_requested = True
                 self.phase = 'ziel_ungueltig'
@@ -1894,6 +2244,12 @@ class MissionManager(Node):
         }
         if self.report_localization_state:
             self._add_localization_report(payload)
+        if self.weiterfahren:
+            payload['weiterfahrt'] = (
+                None if self._weiterfahrt is None
+                else self._weiterfahrt.stand(time.monotonic()))
+        self._status_monotonic = time.monotonic()
+        self._status_phase = self.phase
         self.status_pub.publish(String(data=json.dumps(payload, ensure_ascii=False)))
 
     def _add_localization_report(self, payload: Dict):

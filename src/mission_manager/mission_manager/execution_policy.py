@@ -466,6 +466,26 @@ def loss_end_message(
     return f'{LOSS_END_MISSING}{reason}).'
 
 
+def loss_may_resume(report: Optional[dict], *, fresh: bool) -> bool:
+    """Darf eine laufende Raumfahrt nach dem Wiederfinden von selbst weiter?
+
+    Nur mit weiterfahren (KONZEPT 10.42). Nein, wenn Amadeus ohne Fahrbefehl
+    bewegt wurde (dann ist jemand an ihm), wenn er Hilfe braucht oder wenn nur
+    ein Neustart aus dem Verlust fuehrt (Waechter ohne Stufe suchen). Ohne
+    frischen Status ist der Grund unbekannt: warten; losgeschickt wird erst,
+    wenn order_allowed zustimmt.
+    """
+    if fresh is not True or report is None:
+        return True
+    if report['phase'] == 'needs_help':
+        return False
+    if (
+            report['relocalization'] is None
+            and report['phase'] in LOCALIZATION_LOSS_PHASES):
+        return False
+    return _loss_kind(report) != LOCALIZATION_UNBIDDEN_KIND
+
+
 def _not_confirmed_now_text(verdict: Optional[str]) -> str:
     if verdict == 'supported':
         return LOCALIZATION_TEXT_SUPPORTED

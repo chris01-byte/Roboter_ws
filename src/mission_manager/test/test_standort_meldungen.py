@@ -901,10 +901,13 @@ class StandortKnotenTests(unittest.TestCase):
                     'required_for_real_go_to_room', 'ready', 'last_signal',
                     'status_age_seconds', 'stale_timeout_seconds',
                     'loss_age_seconds', 'mission_cancel_grace_seconds'})
-        # Paket Freikommen, Commit F4: ein weiterer Schalter mit Vorgabe false
+        # Paket Freikommen, Commit F4, und KONZEPT 10.42: weitere Schalter mit
+        # Vorgabe false
         self.assertEqual(
             referenz.NEUE_SCHALTER_AUS, {'report_localization_state': False,
-                                         'report_freikommen': False})
+                                         'report_freikommen': False,
+                                         'weiterfahren': False,
+                                         'status_sparsam': False})
 
     def test_aus_endtexte_bei_verlust_wie_heute(self):
         for status, soll in (
@@ -948,6 +951,11 @@ class StandortKnotenTests(unittest.TestCase):
                 'wert': False, 'read_only': False, 'dynamic_typing': False},
             # Paket Freikommen, Commit F4: eigener Schalter, Vorgabe false
             'report_freikommen': {
+                'wert': False, 'read_only': False, 'dynamic_typing': False},
+            # KONZEPT 10.42: eigene Schalter, Vorgabe false
+            'weiterfahren': {
+                'wert': False, 'read_only': False, 'dynamic_typing': False},
+            'status_sparsam': {
                 'wert': False, 'read_only': False, 'dynamic_typing': False},
             'localization_status_topic': {
                 'wert': STATUS_THEMA, 'read_only': False,
@@ -1005,7 +1013,13 @@ class StandortKnotenTests(unittest.TestCase):
         quelle = _KNOTEN_QUELLE.read_text(encoding='utf-8')
         self.assertNotIn("'/cmd_vel", quelle)
         self.assertEqual(len(re.findall(r'create_publisher\(', quelle)), 1)
-        self.assertNotIn('create_client', quelle)
+        # Genau ein Dienstklient, nur mit dem Schalter weiterfahren
+        # (KONZEPT 10.42): alte Hindernismarken im Nahbereich loeschen.
+        self.assertEqual(len(re.findall(r'create_client\(', quelle)), 1)
+        aufbau = quelle[quelle.index('    def _setup_weiterfahren('):]
+        aufbau = aufbau[:aufbau.index('\n    def ', 1)]
+        self.assertIn('self.create_client(', aufbau)
+        self.assertIn('ClearCostmapAroundRobot', aufbau)
         manager = self.manager()
         self.assertEqual(
             set(manager._test_publishers), {'/mission_manager/status_json'})

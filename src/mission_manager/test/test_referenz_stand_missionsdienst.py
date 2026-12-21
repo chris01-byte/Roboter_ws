@@ -57,6 +57,10 @@ NEUE_SCHALTER_AUS = {
     # Paket Freikommen, Commit F4: Meldungen zum kurzen Zuruecksetzen; das
     # Thema des Stands nur mit true.
     'report_freikommen': False,
+    # KONZEPT 10.42: nach einem Halt von selbst weiterfahren; Themen und
+    # Dienst dafuer nur mit true. Status bei Rueckmeldungen seltener senden.
+    'weiterfahren': False,
+    'status_sparsam': False,
 }
 
 
