@@ -84,6 +84,18 @@ LOCALIZATION_TEXT_NEEDS_HELP = (
     'Stelle schieben (etwa in die Mitte des Raums) und dabei etwas drehen, '
     'dann sucht er von selbst neu. Sucht er nicht neu: Start beenden und neu '
     'starten.')
+# Beharrliche Suche (Waechter mit persistent_search, KONZEPT 10.42): Nach
+# jeder erfolglosen Suche bewegt sich Amadeus von selbst ein kleines Stueck.
+# Das steht in der App, bevor er es tut. "Braucht Hilfe" ist dort kein Ende.
+LOCALIZATION_TEXT_STEP_FOLLOWS = (
+    'Gleich dreht er sich oder fährt ein kurzes Stück vor, um sich '
+    'umzusehen. Bitte etwas Platz lassen.')
+LOCALIZATION_TEXT_STEPPING = (
+    'Amadeus sieht sich um: dreht sich oder fährt ein kurzes Stück vor')
+LOCALIZATION_TEXT_NEEDS_HELP_PERSISTENT = (
+    'Amadeus findet seinen Standort noch nicht. Er sucht von selbst weiter, '
+    'etwa alle 30 Sekunden. Schneller geht es, wenn du ihn an eine freie '
+    'Stelle schiebst (etwa in die Mitte des Raums) und dabei etwas drehst.')
 LOCALIZATION_TEXT_RECOVERED = 'Standort wiedergefunden. Fahrt neu beauftragen.'
 LOCALIZATION_TEXT_SUPPORTED = (
     'Standort nur gestützt: etwas Neues verdeckt die Sicht.')
@@ -214,7 +226,13 @@ def _decode_relocalization(block: Any) -> Optional[dict]:
     if None in (failed, orders_max, step) or not (valid_help and valid_cause):
         return None
     displaced = block.get('displacement_suspected')
-    if displaced is not None and not isinstance(displaced, bool):
+    # Nur die beharrliche Suche sendet diese beiden Felder.
+    persistent = block.get('persistent', False)
+    step_follows = block.get('step_follows', False)
+    if (
+            (displaced is not None and not isinstance(displaced, bool))
+            or not isinstance(persistent, bool)
+            or not isinstance(step_follows, bool)):
         return None
     return {
         'failed_orders': failed,
@@ -224,6 +242,8 @@ def _decode_relocalization(block: Any) -> Optional[dict]:
         'help_text': help_text,
         'cause': cause,
         'displaced': displaced is True,
+        'persistent': persistent,
+        'step_follows': step_follows,
     }
 
 
@@ -253,7 +273,8 @@ def decode_localization_report(data: Any) -> Optional[dict]:
     Block ``relocalization``: ``failed_orders`` (>= 0), ``orders_max`` (>= 1),
     ``look_around_step`` (>= 0), wahlweise ``look_around_steps`` (>= 1),
     ``help_text`` (Grund in ``needs_help``) und ``cause`` (Ursache des Falls:
-    start, refuted, unconfirmed, unbidden).
+    start, refuted, unconfirmed, unbidden); mit beharrlicher Suche dazu
+    ``persistent`` und ``step_follows`` (Wahrheitswerte).
 
     Rueckgabe: dict mit ``phase``, ``ready``, ``loss`` (Art), ``reason``
     (Grund des Waechters: loss.reason, sonst der erste aus reasons),
@@ -337,24 +358,35 @@ def _searching_text(report: dict) -> str:
         text = LOCALIZATION_TEXT_SEARCHING_UNBIDDEN
     orders_max = relocalization['orders_max']
     current = min(relocalization['failed_orders'] + 1, orders_max)
+    if relocalization['step_follows']:
+        return f'{text}. {LOCALIZATION_TEXT_STEP_FOLLOWS}'
+    if relocalization['persistent']:
+        # Wie viele Suchen es werden, haengt von den Schritten ab.
+        return f'{text} (Suche {current}).'
     return f'{text} (Suche {current} von {orders_max}).'
 
 
 def _looking_around_text(relocalization: Optional[dict]) -> str:
     if relocalization is None:
         return f'{LOCALIZATION_TEXT_LOOKING_AROUND}.'
+    text = (
+        LOCALIZATION_TEXT_STEPPING if relocalization['persistent']
+        else LOCALIZATION_TEXT_LOOKING_AROUND)
     step = relocalization['look_around_step']
     steps = relocalization['look_around_steps']
     if steps is None:
-        return f'{LOCALIZATION_TEXT_LOOKING_AROUND} (Schritt {step}).'
-    return f'{LOCALIZATION_TEXT_LOOKING_AROUND} (Schritt {step} von {steps}).'
+        return f'{text} (Schritt {step}).'
+    return f'{text} (Schritt {step} von {steps}).'
 
 
 def _needs_help_text(relocalization: Optional[dict]) -> str:
     help_text = None if relocalization is None else relocalization['help_text']
+    text = LOCALIZATION_TEXT_NEEDS_HELP
+    if relocalization is not None and relocalization['persistent']:
+        text = LOCALIZATION_TEXT_NEEDS_HELP_PERSISTENT
     if not help_text:
-        return LOCALIZATION_TEXT_NEEDS_HELP
-    return f'{LOCALIZATION_TEXT_NEEDS_HELP} Grund: {help_text.rstrip(".")}.'
+        return text
+    return f'{text} Grund: {help_text.rstrip(".")}.'
 
 
 def localization_loss_phase(report: Optional[dict]) -> bool:

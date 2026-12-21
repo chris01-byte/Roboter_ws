@@ -23,6 +23,19 @@ laesst, und wartet vor der ersten Suche, bis die Sicht frei ist (3.12 a). An
 einer Stelle, die die Suche nicht zulaesst (Freiraum unter der Grenze der
 Suche), sagt er "hier kann ich nicht suchen", statt Versuche zu
 verbrauchen (3.11).
+
+Beharrlich (``persistent``, KONZEPT 10.42, Vorgabe aus): Der Projektinhaber
+will nach K-6v, dass Amadeus einen verlorenen Standort selbst sucht, auch mit
+kurzen Bewegungen, statt um Hilfe zu bitten. Dann gilt:
+
+- Nach jeder erfolglosen Suche folgt ein Schritt (Fenster fuer den
+  Umsehen-Knoten), auch vor der ersten Freigabe und auch, wenn die Lage
+  "nicht zulaessig" oder die Sicht verdeckt scheint. Ob ein Schritt moeglich
+  ist, entscheiden Umsehen-Knoten und Fahrtor, jeder fuer sich.
+- Ein abgelehnter Schritt (jemand steht zu nah) sperrt nicht fuer immer; er
+  wird nach einer Pause wiederholt.
+- "Braucht Hilfe" ist kein Ende: Amadeus sucht im Stand weiter und bewegt
+  sich nur noch, solange Schritte uebrig sind.
 """
 
 from dataclasses import dataclass
@@ -62,6 +75,21 @@ RELAPSE_TIME_S = POSE_CHECK_TIMEOUT_S
 EPISODE_RESET_DISTANCE_M = 1.0
 # Budget des Fahrtors je Fenster (20 s) plus Beruhigen.
 LOOK_AROUND_TIMEOUT_S = 30.0
+
+# Beharrlich (persistent): Schritte je Verlust. Drei Vierteldrehungen, danach
+# war jede Richtung einmal vorn, und kurze Stuecke vorwaerts; der
+# Umsehen-Knoten waehlt, das Fahrtor zaehlt selbst mit.
+PERSISTENT_STEPS = 6
+# So lange wartet "Sicht verdeckt" im Stand auf freie Sicht; dann wird
+# trotzdem gesucht (der letzte bestaetigte Ort kann als Beleg reichen).
+VIEW_WAIT_S = 10.0
+# So viele Schritte in Folge duerfen misslingen (abgelehnt, abgebrochen, ohne
+# Antwort), bevor Amadeus um Hilfe bittet; nach einem abgelehnten diese Pause,
+# damit etwa jemand aus dem Drehbereich gehen kann.
+STEP_REFUSALS_MAX = 3
+REFUSAL_PAUSE_S = 10.0
+# So oft sucht er in "braucht Hilfe" im Stand weiter.
+HELP_RETRY_S = 30.0
 
 # Bewegung ohne Befehl: ab der Bewegung, ab der AMCL selbst neu rechnet
 # (update_min_d, update_min_a in nav2_params_real.yaml).
@@ -111,6 +139,7 @@ HELP_TEXTS = {
     'turn_budget_used': 'Drehbudget verbraucht',
     'look_around_unavailable': 'Umsehen nicht verfuegbar',
     'look_around_timeout': 'Umsehen ohne Rueckmeldung in der Frist',
+    'steps_used': 'auch nach dem Umsehen keine eindeutige Stelle',
 }
 _CAUSE_TEXTS = {
     'start': 'Standort beim Start noch nicht gefunden',
@@ -305,6 +334,7 @@ class PolicyOutput:
     displacement_suspected: bool  # spricht etwas fuer ein Versetzen?
     help_reason: str              # Kennwort, nur in needs_help
     loss_detected: bool           # in diesem Takt neu verloren
+    step_follows: bool = False    # nur beharrlich: gleich bewegt er sich
 
 
 class RelocalizationPolicy:
@@ -317,7 +347,9 @@ class RelocalizationPolicy:
                  standstill_time_s: float = STANDSTILL_TIME_S,
                  relapse_time_s: float = RELAPSE_TIME_S,
                  episode_reset_distance_m: float = EPISODE_RESET_DISTANCE_M,
-                 look_around_timeout_s: float = LOOK_AROUND_TIMEOUT_S):
+                 look_around_timeout_s: float = LOOK_AROUND_TIMEOUT_S,
+                 persistent: bool = False):
+        self.persistent = _flag(persistent, 'persistent')
         self.orders_without_turn = _count(
             orders_without_turn, 'orders_without_turn')
         self.look_around_steps = _count(look_around_steps, 'look_around_steps')
@@ -334,6 +366,7 @@ class RelocalizationPolicy:
         self._ever_ready = False
         self._last_now: Optional[float] = None
         self._standing_since: Optional[float] = None
+        self._step_announced = False
         self._clear_flow()
         self._phase = 'start'
         self._cause = 'start'
@@ -372,6 +405,14 @@ class RelocalizationPolicy:
         self._wait_text = ''
         self._start_order = False
         self._loss_detected = False
+        # Nur beharrlich: misslungene Schritte in Folge mit dem letzten Grund,
+        # nach der Pause erst suchen (statt des naechsten Schritts), Beginn
+        # von "Sicht verdeckt" im Stand und von "braucht Hilfe".
+        self._refusals = 0
+        self._refusal = ('', '')
+        self._search_next = False
+        self._view_since: Optional[float] = None
+        self._help_since: Optional[float] = None
 
     def reset(self) -> None:
         """Kartenwechsel: neuer Fall, Ablauf wie nach dem Start.
@@ -396,12 +437,38 @@ class RelocalizationPolicy:
         self._last_failure_no_fit = False
 
     def _turns_possible(self, i: PolicyInputs) -> bool:
+        if self.persistent:
+            return (
+                i.look_around_enabled
+                and self._steps_used < self.look_around_steps
+                and self._refusals < STEP_REFUSALS_MAX)
         return (
             i.look_around_enabled and self._ever_ready and not i.initial_start
             and not self._turn_lock_code
             and self._steps_used < self.look_around_steps)
 
+    def _step_follows(self, i: PolicyInputs) -> bool:
+        """Beharrlich: Folgt auf die Pause ein Schritt statt einer Suche?
+
+        Nur nach einer Suche, die im Stand nichts Haltbares fand. Nach einem
+        Rueckfall sucht er erst im Stand; nach einer Suche ohne Ergebnis in
+        der Frist fehlt nicht die Sicht, sondern die Suche selbst.
+        """
+        return (
+            self.persistent and not self._search_next
+            and self._last_failure in ('exhausted', 'refuted_after_accept')
+            and self._turns_possible(i))
+
+    def _searching_in_help(self) -> bool:
+        """Beharrlich: In "braucht Hilfe" laeuft gerade eine Suche im Stand."""
+        return (
+            self.persistent and self._phase == 'needs_help'
+            and self._order_active)
+
     def _orders_max(self) -> int:
+        if self.persistent:
+            # In "braucht Hilfe" laufen weitere Suchen: Die Zahl waechst mit.
+            return max(1 + self.look_around_steps, self._failed + 1)
         if self._episode_turns:
             return max(self.orders_without_turn, 1 + self.look_around_steps)
         return self.orders_without_turn
@@ -422,6 +489,14 @@ class RelocalizationPolicy:
         if self._last_now is not None and i.now < self._last_now:
             raise ValueError('Zeit des Ablaufs laeuft rueckwaerts')
         self._last_now = i.now
+        self._advance(i)
+        # Angekuendigt, bevor er sich bewegt: Wer daneben steht, soll es
+        # vorher lesen koennen.
+        self._step_announced = (
+            self._phase == 'pausing' and self._step_follows(i))
+        return self._output()
+
+    def _advance(self, i: PolicyInputs) -> None:
         self._start_order = False
         self._loss_detected = False
         if i.odom_fresh and i.standing:
@@ -432,12 +507,11 @@ class RelocalizationPolicy:
         if i.unbidden:
             self._on_unbidden(i)
         if i.ready:
-            if self._phase in HOLD_PHASES:
-                # Freigabe gegen den Ablauf (etwa die spaete Annahme eines
-                # verworfenen Auftrags): kein Erfolg, hold bleibt gesetzt.
-                return self._output()
-            self._on_ready(i)
-            return self._output()
+            # Freigabe gegen den Ablauf (etwa die spaete Annahme eines
+            # verworfenen Auftrags): kein Erfolg, hold bleibt gesetzt.
+            if self._phase not in HOLD_PHASES or self._searching_in_help():
+                self._on_ready(i)
+            return
         if self._phase in ('localized', 'unchecked', 'occluded'):
             if i.loss in SEARCH_LOSSES:
                 self._begin_loss(i)
@@ -455,7 +529,6 @@ class RelocalizationPolicy:
             self._in_needs_help(i)
         if self._phase in ('lost', 'view_blocked'):
             self._before_order(i)
-        return self._output()
 
     def _on_unbidden(self, i: PolicyInputs) -> None:
         if self._phase == 'start':
@@ -469,6 +542,7 @@ class RelocalizationPolicy:
             self._order_started_at = None
             self._window_id = 0
             self._moved = True
+            self._refusals = 0
             self._episode_turns = self._turns_possible(i)
             self._help_code = ''
             self._help_text = ''
@@ -484,8 +558,9 @@ class RelocalizationPolicy:
 
     def _on_ready(self, i: PolicyInputs) -> None:
         if self._phase != 'localized':
-            if self._phase in ('start', 'searching'):
-                # Freigabe nach einem Suchauftrag (auch der ersten Suche).
+            if self._phase in ('start', 'searching', 'needs_help'):
+                # Freigabe nach einem Suchauftrag (auch der ersten Suche;
+                # aus needs_help nur beharrlich, nach der Suche im Stand).
                 self._released_from_order = True
                 self._released_at = i.now
                 self._path_at_release = i.odom_path_m
@@ -493,7 +568,7 @@ class RelocalizationPolicy:
                 # (auch nach gescheitertem erstem Auftrag) findet zum ersten
                 # Mal (Gegenpruefung, Erststart).
                 self._recovered = (
-                    self._phase == 'searching' and self._cause != 'start')
+                    self._phase != 'start' and self._cause != 'start')
             # Budget des Umsehens gilt je Verlust: zurueck erst mit Freigabe.
             self._order_active = False
             self._order_accepted = False
@@ -510,6 +585,7 @@ class RelocalizationPolicy:
             self._cause = ''
             self._moved = False
             self._contradicted = False
+            self._refusals = 0
         self._ever_ready = True
         self._phase = 'localized'
         if (
@@ -556,6 +632,7 @@ class RelocalizationPolicy:
         self._steps_used = 0
         self._turn_lock_code = ''
         self._turn_lock_text = ''
+        self._view_since = None
         self._episode_turns = self._turns_possible(i)
         self._help_code = ''
         self._help_text = ''
@@ -596,20 +673,35 @@ class RelocalizationPolicy:
         self._order_active = False
         self._order_accepted = False
         self._order_started_at = None
-        if self._failed >= self._orders_max():
+        self._search_next = False
+        if self.persistent:
+            # Weiter nach einem Rueckfall (in diesem Verlust lief noch keine
+            # Suche) und solange ein Schritt moeglich ist; sonst wie ohne
+            # Umsehen: eine Wiederholung nur fuer Fluechtiges.
+            done = not (
+                kind == 'relapse' or self._step_follows(i)
+                or self._failed < self.orders_without_turn)
+        else:
+            done = self._failed >= self._orders_max()
+        if done:
             self._enter_needs_help(*self._exhausted_help(i))
         else:
             self._phase = 'pausing'
             self._pause_until = i.now + self.pause_s
 
     def _exhausted_help(self, i: PolicyInputs) -> Tuple[str, str]:
+        if self.persistent and self._refusals >= STEP_REFUSALS_MAX:
+            return self._refusal
         if self._last_failure_no_fit:
             code = 'no_fit' if self._displacement_suspected() else 'view_blocked'
             return code, HELP_TEXTS[code]
         if self._turn_lock_code:
             return self._turn_lock_code, self._turn_lock_text
+        if self.persistent and self._steps_used >= self.look_around_steps:
+            return 'steps_used', HELP_TEXTS['steps_used']
         if (
-                i.look_around_enabled and self._ever_ready
+                not self.persistent
+                and i.look_around_enabled and self._ever_ready
                 and not i.initial_start and not self._episode_turns
                 and self._steps_used >= self.look_around_steps):
             return 'turn_budget_used', HELP_TEXTS['turn_budget_used']
@@ -625,6 +717,32 @@ class RelocalizationPolicy:
         self._help_text = text
         self._window_id = 0
         self._pause_until = None
+        self._help_since = self._last_now
+        # Beharrlich: je Runde in "braucht Hilfe" hoechstens ein Schritt.
+        self._refusals = min(self._refusals, STEP_REFUSALS_MAX - 1)
+
+    def _step_failed(self, i: PolicyInputs, code: str, text: str, *,
+                     moved: bool) -> None:
+        """Beharrlich: Ein Schritt kam nicht zustande oder brach ab."""
+        self._refusals += 1
+        self._refusal = (code, text)
+        if moved:
+            # Die Blickrichtung kann sich geaendert haben: gleich suchen.
+            self._phase = 'lost'
+            self._wait_text = 'Umsehen abgebrochen; Suche nach Stillstand'
+        elif self._refusals >= STEP_REFUSALS_MAX:
+            self._enter_needs_help(code, text)
+        else:
+            self._search_next = True
+            self._phase = 'pausing'
+            self._pause_until = i.now + REFUSAL_PAUSE_S
+
+    def _open_window(self, i: PolicyInputs) -> None:
+        self._window_counter += 1
+        self._window_id = self._window_counter
+        self._steps_used += 1
+        self._window_opened_at = i.now
+        self._phase = 'looking_around'
 
     def _lock_turn(self, code: str, text: str) -> None:
         self._turn_lock_code = code
@@ -634,6 +752,16 @@ class RelocalizationPolicy:
     def _after_pause(self, i: PolicyInputs) -> None:
         if i.now < self._pause_until:
             self._wait_text = 'Pause vor der naechsten Suche'
+            return
+        if self.persistent:
+            if not self._step_follows(i):
+                self._phase = 'lost'
+            elif not i.look_around_available:
+                self._step_failed(
+                    i, 'look_around_unavailable',
+                    HELP_TEXTS['look_around_unavailable'], moved=False)
+            elif self._stood_still(i):
+                self._open_window(i)
             return
         if (
                 self._last_failure == 'exhausted' and self._episode_turns
@@ -650,11 +778,7 @@ class RelocalizationPolicy:
             if not self._stood_still(i):
                 self._wait_text = 'wartet auf Stillstand vor dem Umsehen'
                 return
-            self._window_counter += 1
-            self._window_id = self._window_counter
-            self._steps_used += 1
-            self._window_opened_at = i.now
-            self._phase = 'looking_around'
+            self._open_window(i)
             return
         self._phase = 'lost'
 
@@ -665,18 +789,30 @@ class RelocalizationPolicy:
             result = i.look_around_result
             self._window_id = 0
             if result == 'turned':
+                self._refusals = 0
                 self._phase = 'lost'
                 self._wait_text = 'Umsehen beendet; Suche nach Stillstand'
                 return
             default = (
                 'Umsehen abgelehnt' if result == 'declined'
                 else 'Umsehen abgebrochen')
-            self._after_turn_failure(
-                i, f'look_around_{result}',
-                i.look_around_reason.strip() or default)
+            text = i.look_around_reason.strip() or default
+            if self.persistent:
+                if result == 'declined':
+                    self._steps_used -= 1  # nichts bewegt: zaehlt nicht
+                self._step_failed(
+                    i, f'look_around_{result}', text,
+                    moved=result == 'aborted')
+                return
+            self._after_turn_failure(i, f'look_around_{result}', text)
             return
         if i.now - self._window_opened_at > self.look_around_timeout_s:
             self._window_id = 0
+            if self.persistent:
+                self._step_failed(
+                    i, 'look_around_timeout',
+                    HELP_TEXTS['look_around_timeout'], moved=True)
+                return
             self._after_turn_failure(
                 i, 'look_around_timeout', HELP_TEXTS['look_around_timeout'])
             return
@@ -692,6 +828,16 @@ class RelocalizationPolicy:
             self._phase = 'lost'
 
     def _in_needs_help(self, i: PolicyInputs) -> None:
+        if self.persistent:
+            # Kein Ende: im Stand weitersuchen; die Phase bleibt, damit die
+            # Bitte um Hilfe stehen bleibt.
+            if self._order_active:
+                self._watch_order(i)
+            elif (
+                    i.now - self._help_since >= HELP_RETRY_S
+                    and self._stood_still(i)):
+                self._start_search(i)
+            return
         # Nur ein ausdrueckliches "die Suche liesse die Lage zu" hebt "hier
         # kann ich nicht suchen" auf; "unbekannt" nicht.
         if self._help_code == 'cannot_search_here' and (
@@ -711,6 +857,10 @@ class RelocalizationPolicy:
             not self._moved and self._cause == 'unconfirmed'
             and not self._contradicted and self._orders_in_loss == 0
             and i.check_verdict in VIEW_BLOCKED_VERDICTS)
+        if self.persistent and view_blocked and self._stood_still(i):
+            if self._view_since is None:
+                self._view_since = i.now
+            view_blocked = i.now - self._view_since < VIEW_WAIT_S
         waiting = 'view_blocked' if view_blocked else 'lost'
         if not i.odom_fresh:
             self._phase = waiting
@@ -724,7 +874,7 @@ class RelocalizationPolicy:
             # Ohne Bewegung ohne Befehl steht Amadeus nahe der geglaubten
             # Lage. Laesst die Suche dort keine Lage zu, waere jeder Treffer
             # falsch: keine Versuche verbrauchen (Entscheidung 3.11).
-            if i.search_possible_here is False:
+            if i.search_possible_here is False and not self.persistent:
                 self._enter_needs_help(
                     'cannot_search_here', HELP_TEXTS['cannot_search_here'])
                 return
@@ -732,6 +882,9 @@ class RelocalizationPolicy:
                 self._phase = 'view_blocked'
                 return
         self._phase = 'searching'
+        self._start_search(i)
+
+    def _start_search(self, i: PolicyInputs) -> None:
         self._start_order = True
         self._order_active = True
         self._order_accepted = False
@@ -756,7 +909,9 @@ class RelocalizationPolicy:
         if self._moved and self._cause != 'unbidden':
             prefix += '; Amadeus wurde bewegt'
         orders = self._orders_max()
-        if phase == 'view_blocked':
+        if self.persistent and phase in ('searching', 'start', 'pausing'):
+            detail = self._persistent_detail()
+        elif phase == 'view_blocked':
             detail = (
                 'Sicht verdeckt: etwas Neues steht dicht vor dem Laser, nichts '
                 'spricht fuer ein Versetzen; Amadeus wartet auf freie Sicht '
@@ -776,6 +931,22 @@ class RelocalizationPolicy:
             detail = self._wait_text
         return f'{prefix}. {detail}' if detail else prefix
 
+    def _persistent_detail(self) -> str:
+        """Beharrlich: Was tut Amadeus gerade, und bewegt er sich gleich?"""
+        if self._phase != 'pausing':
+            return f'Suche {self._failed + 1}: {self._wait_text}'
+        if self._step_announced:
+            return (
+                f'Suche {self._failed} ohne eindeutige Stelle; gleich bewegt '
+                'sich Amadeus von selbst ein kleines Stueck, um sich '
+                f'umzusehen (Schritt {self._steps_used + 1} von '
+                f'{self.look_around_steps})')
+        if self._search_next:
+            return (
+                f'Umsehen ging gerade nicht ({self._refusal[1]}); gleich '
+                'neuer Versuch')
+        return f'Suche {self._failed} gescheitert; Pause'
+
     def _output(self) -> PolicyOutput:
         phase = self._phase
         return PolicyOutput(
@@ -787,11 +958,12 @@ class RelocalizationPolicy:
             orders_max=self._orders_max(),
             look_around_step=self._steps_used,
             reason=self._reason(),
-            hold=phase in HOLD_PHASES,
+            hold=phase in HOLD_PHASES and not self._searching_in_help(),
             cause='' if phase == 'localized' else self._cause,
             displacement_suspected=self._displacement_suspected(),
             help_reason=self._help_code if phase == 'needs_help' else '',
-            loss_detected=self._loss_detected)
+            loss_detected=self._loss_detected,
+            step_follows=self._step_announced)
 
     @staticmethod
     def _checked(i: PolicyInputs) -> PolicyInputs:

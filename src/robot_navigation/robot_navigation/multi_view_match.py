@@ -208,9 +208,9 @@ def views_cloud(views: Sequence[RelativeView], laser: Pose2D) -> ScanCloud:
 
 
 def search_views(scorer: MapScorer, views: Sequence[RelativeView],
-                 laser: Pose2D) -> SearchResult:
+                 laser: Pose2D, contour=None) -> SearchResult:
     """Lage der neuesten Ansicht, die alle Ansichten zugleich erklaert."""
-    return search_cloud(scorer, views_cloud(views, laser))
+    return search_cloud(scorer, views_cloud(views, laser), contour)
 
 
 @dataclass(frozen=True)

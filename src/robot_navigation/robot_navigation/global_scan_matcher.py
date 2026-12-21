@@ -22,6 +22,16 @@ from scipy.ndimage import distance_transform_edt
 # Scan-Uebereinstimmung darf nie eine Pose freigeben, an die der Roboter laut
 # Navigationsgeometrie nicht passt.
 ROBOT_CLEARANCE_M = 0.40
+# Genauer als der Kreis (nur auf Verlangen, ``contour``): der Umriss von
+# Amadeus in der jeweiligen Blickrichtung (footprint in nav2_params_real.yaml:
+# hinten, vorn, halbe Breite in base_link). Der Kreis schliesst je nach
+# Grundriss 10 bis 48 % der Lagen aus, an denen Amadeus stehen kann: jeden
+# Platz naeher als 0,40 m an einer Wand und jede enge Tuer. Dort war die
+# richtige Lage selbst nie unter den Treffern (KONZEPT 10.42).
+ROBOT_CONTOUR_M = (-0.11, 0.31, 0.23)
+# So viel darf der Umriss an belegte oder unbekannte Zellen heranreichen:
+# gut eine Kartenzelle (Dicke der Waende, Raster der Feinsuche).
+CONTOUR_SLACK_M = 0.04
 ENDPOINT_SIGMA_M = 0.14
 COARSE_CELL_STEP = 4
 COARSE_YAW_STEP_DEG = 5
@@ -137,11 +147,15 @@ class MapScorer:
             self._lattice = _LatticeScorer(self, reach_m)
         return self._lattice
 
-    def candidate_cells(self):
-        """(Zeilen, Spalten) der Grobsuche: jede vierte zulaessige Zelle."""
-        valid = (
-            (self.grid == 0)
-            & (self.clearance >= ROBOT_CLEARANCE_M))
+    def candidate_cells(self, contour=None):
+        """(Zeilen, Spalten) der Grobsuche: jede vierte zulaessige Zelle.
+
+        Mit ``contour`` jede vierte freie Zelle; ob der Umriss dort Platz hat,
+        haengt von der Blickrichtung ab und entscheidet sich bei der Wertung.
+        """
+        valid = self.grid == 0
+        if contour is None:
+            valid &= self.clearance >= ROBOT_CLEARANCE_M
         rows, columns = np.nonzero(valid)
         coarse = (
             (rows % COARSE_CELL_STEP == COARSE_CELL_STEP // 2)
@@ -159,6 +173,13 @@ class MapScorer:
             & (self.clearance[rows[inside], columns[inside]]
                >= ROBOT_CLEARANCE_M))
         return valid
+
+    def contour_free(self, pose, points: np.ndarray) -> bool:
+        """Liegen alle Punkte des Umrisses (in base_link) in freien Zellen?"""
+        x, y = transform_points(points, *pose).T
+        rows, columns, inside = self.world_to_grid_arrays(x, y)
+        return bool(
+            np.all(inside) and np.all(self.grid[rows, columns] == 0))
 
     def score(
             self, pose_x: np.ndarray, pose_y: np.ndarray,
@@ -309,20 +330,34 @@ class _LatticeScorer:
         return rows.astype(np.int64) * self.stride + columns.astype(np.int64)
 
     def score(self, rows, columns, fraction, yaws, endpoint_points,
-              ray_points, *, ratios: bool):
-        """(Wertungen, Quoten oder None) als Felder ``[Lage, Blickrichtung]``."""
+              ray_points, *, ratios: bool, contour_points=None):
+        """(Wertungen, Quoten oder None) als Felder ``[Lage, Blickrichtung]``.
+
+        ``contour_points``: Punkte des Umrisses in base_link. Liegt einer in
+        einer nicht freien Zelle, steht Amadeus dort nicht: Wertung -1.
+        """
         base = (
             (np.asarray(rows, dtype=np.int64) + self.pad) * self.stride
             + np.asarray(columns, dtype=np.int64) + self.pad)[:, None]
-        scores = np.empty((base.size, yaws.size), dtype=np.float64)
-        endpoint_ratios = np.empty_like(scores) if ratios else None
+        scores = np.full((base.size, yaws.size), -1.0, dtype=np.float64)
+        endpoint_ratios = np.zeros_like(scores) if ratios else None
+        chosen, here = slice(None), base
         for index, yaw in enumerate(yaws - self.scorer.origin_yaw):
-            cells = base + self._offsets(endpoint_points, fraction, yaw)[None, :]
-            scores[:, index] = 0.78 * np.mean(self.likelihood[cells], axis=1)
+            if contour_points is not None:
+                cells = base + self._offsets(
+                    contour_points, fraction, yaw)[None, :]
+                chosen = np.min(self.free[cells], axis=1) >= 1.0
+                here = base[chosen]
+                if here.size == 0:
+                    continue
+            cells = here + self._offsets(endpoint_points, fraction, yaw)[None, :]
+            values = 0.78 * np.mean(self.likelihood[cells], axis=1)
             if ratios:
-                endpoint_ratios[:, index] = np.mean(self.hit[cells], axis=1)
-            cells = base + self._offsets(ray_points, fraction, yaw)[None, :]
-            scores[:, index] += 0.22 * np.mean(self.free[cells], axis=1)
+                endpoint_ratios[chosen, index] = np.mean(
+                    self.hit[cells], axis=1)
+            cells = here + self._offsets(ray_points, fraction, yaw)[None, :]
+            scores[chosen, index] = values + 0.22 * np.mean(
+                self.free[cells], axis=1)
         return scores, endpoint_ratios
 
     def score_places(self, columns, rows, place_column, place_row, yaws,
@@ -392,24 +427,61 @@ def scan_cloud(
         valid_scan_points=int(points.shape[0]))
 
 
-def search_cloud(scorer: MapScorer, cloud: ScanCloud) -> SearchResult:
-    """Sucht hierarchisch freie Kartenpositionen und alle Blickrichtungen."""
+def contour_points(contour, slack_m: float, spacing_m: float) -> np.ndarray:
+    """Punkte, die den um ``slack_m`` verkleinerten Umriss lueckenlos fuellen.
+
+    ``contour``: hinten, vorn, halbe Breite in base_link [m]. Der Abstand der
+    Punkte ist hoechstens ``spacing_m``, damit auch ein Stuhlbein auffaellt.
+    """
+    rear, front, half_width = (float(value) for value in contour)
+    if not all(math.isfinite(value) for value in (
+            rear, front, half_width, slack_m, spacing_m)):
+        raise ValueError('Umriss muss endlich sein')
+    rear, front, half_width = (
+        rear + slack_m, front - slack_m, half_width - slack_m)
+    if rear >= front or half_width <= 0.0 or spacing_m <= 0.0:
+        raise ValueError('Umriss ist zu klein')
+    x, y = np.meshgrid(
+        np.linspace(rear, front, int(math.ceil((front - rear) / spacing_m)) + 1),
+        np.linspace(-half_width, half_width,
+                    int(math.ceil(2.0 * half_width / spacing_m)) + 1))
+    return np.column_stack((x.ravel(), y.ravel()))
+
+
+def search_cloud(scorer: MapScorer, cloud: ScanCloud,
+                 contour=None) -> SearchResult:
+    """Sucht hierarchisch freie Kartenpositionen und alle Blickrichtungen.
+
+    Ohne ``contour`` gelten nur Orte mit ROBOT_CLEARANCE_M Freiraum ringsum,
+    mit ``contour`` (hinten, vorn, halbe Breite) jeder Ort, an dem der Umriss
+    in dieser Blickrichtung Platz hat.
+    """
     clouds = (
         cloud.coarse_endpoints, cloud.coarse_rays,
         cloud.refine_endpoints, cloud.refine_rays)
     lattice = scorer.lattice(REFINE_POSITION_M + max(
         float(np.max(np.hypot(points[:, 0], points[:, 1])))
         for points in clouds))
-    admissible = (
-        (scorer.grid == 0) & (scorer.clearance >= ROBOT_CLEARANCE_M))
-    rows, columns = scorer.candidate_cells()
+    admissible = scorer.grid == 0
+    coarse_contour = fine_contour = None
+    if contour is None:
+        admissible = admissible & (scorer.clearance >= ROBOT_CLEARANCE_M)
+    else:
+        # Der Ort der Grobsuche liegt bis zu einer halben Schrittweite neben
+        # dem richtigen: Dort darf der Umriss um so viel weiter heranreichen.
+        coarse_contour = contour_points(
+            contour, CONTOUR_SLACK_M
+            + 0.5 * COARSE_CELL_STEP * scorer.resolution, scorer.resolution)
+        fine_contour = contour_points(
+            contour, CONTOUR_SLACK_M, scorer.resolution)
+    rows, columns = scorer.candidate_cells(contour)
     if rows.size == 0:
         raise RuntimeError('Karte enthaelt keine Position mit Roboterfreiraum')
     positions_x, positions_y = scorer.grid_centers_to_world(rows, columns)
     yaws = np.radians(np.arange(-180, 180, COARSE_YAW_STEP_DEG))
     coarse_scores, _ = lattice.score(
         rows, columns, 0.5, yaws, cloud.coarse_endpoints, cloud.coarse_rays,
-        ratios=False)
+        ratios=False, contour_points=coarse_contour)
     seeds = _distinct_best(
         np.repeat(positions_x, yaws.size), np.repeat(positions_y, yaws.size),
         np.tile(yaws, positions_x.size), coarse_scores.ravel(), 12)
@@ -440,7 +512,8 @@ def search_cloud(scorer: MapScorer, cloud: ScanCloud) -> SearchResult:
         seed_yaws = seed_yaw + yaw_offsets
         scores, ratios = lattice.score(
             seed_row[valid], seed_column[valid], fraction, seed_yaws,
-            cloud.refine_endpoints, cloud.refine_rays, ratios=True)
+            cloud.refine_endpoints, cloud.refine_rays, ratios=True,
+            contour_points=fine_contour)
         local_x, local_y = offsets[step_column[valid]], offsets[step_row[valid]]
         refined.append((
             np.repeat(
@@ -474,11 +547,12 @@ def search_cloud(scorer: MapScorer, cloud: ScanCloud) -> SearchResult:
 def search_global_pose(
         scorer: MapScorer, laser_points: np.ndarray, *,
         laser_translation_x: float, laser_translation_y: float,
-        laser_yaw_rad: float) -> SearchResult:
+        laser_yaw_rad: float, contour=None) -> SearchResult:
     """Suche mit einem Vollscan (Erststart und Wiederfinden)."""
     return search_cloud(scorer, scan_cloud(
         laser_points, laser_translation_x=laser_translation_x,
-        laser_translation_y=laser_translation_y, laser_yaw_rad=laser_yaw_rad))
+        laser_translation_y=laser_translation_y, laser_yaw_rad=laser_yaw_rad),
+        contour)
 
 
 def result_is_accepted(

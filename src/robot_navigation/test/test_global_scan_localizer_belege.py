@@ -217,6 +217,35 @@ def test_mehrdeutiger_ort_nach_einer_vierteldrehung_eindeutig(saat):
         assert len(spiel.node._views) == 0
 
 
+def test_naeher_als_der_kreis_an_der_wand_zaehlt_der_umriss():
+    """In einer Tuer oder dicht an der Wand liess die Suche den Ort nie zu."""
+    gitter = lt.GRUNDRISSE['a'](RASTER)
+    scorer = MapScorer(gitter, RASTER, 0.0, 0.0)
+    lage = (6.25, 2.45, 0.0)                # mitten in einer Tuer von 0,90 m
+    assert scorer.clearance[int(lage[1] / RASTER), int(lage[0] / RASTER)] > 0.4
+    eng = (3.3, 4.93, math.pi)              # mitten in der Tuer von 0,66 m
+    frei = scorer.clearance[int(eng[1] / RASTER), int(eng[0] / RASTER)]
+    assert frei < 0.4
+    umriss = module.ROBOT_CONTOUR_M
+    assert module.search_admits_pose(scorer, *lage)[0] is True
+    assert module.search_admits_pose(scorer, *lage, contour=umriss)[0] is True
+    assert module.search_admits_pose(scorer, *eng) == (False, frei)
+    assert module.search_admits_pose(scorer, *eng, contour=umriss) == (True, frei)
+    # Dicht an der Wand zaehlt die Blickrichtung: vorn ist er laenger.
+    for yaw, platz in ((math.pi / 2, False), (-math.pi / 2, True)):
+        assert module.search_admits_pose(
+            scorer, 3.3, 5.05, yaw, contour=umriss)[0] is platz
+    for schalter, gefunden in ((SCHALTER, False), (ANSICHTEN, True)):
+        with lauf(schalter) as spiel:
+            suche = Suche(spiel)
+            suche.lage, suche.welt = eng, suche.gitter == 100
+            suche.auftrag()
+            status = [suche.versuch() for _ in range(3)][-1]
+            assert (status['state'] == 'accepted') is gefunden
+            if gefunden:
+                assert suche.richtig(status)
+
+
 def test_ohne_den_schalter_bleibt_derselbe_ort_mehrdeutig():
     with lauf() as spiel:
         suche = Suche(spiel)

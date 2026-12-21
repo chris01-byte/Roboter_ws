@@ -59,10 +59,9 @@ class Ablauf:
             'odom_path_m': self.path, **eingaenge}
         out = self.policy.step(PolicyInputs(now=self.now, **werte))
         assert out.phase in PHASES
-        assert out.hold == (out.phase in HOLD_PHASES)
+        self.halt_und_auftrag(out)
         assert out.help_reason == '' or out.phase == 'needs_help'
         assert out.window_id == 0 or out.phase == 'looking_around'
-        assert not (out.start_order and out.phase != 'searching')
         # Entscheidung 3.12 a: "verloren" nur, wenn etwas fuer ein Versetzen
         # spricht.
         assert 'verloren' not in out.reason or out.displacement_suspected, out
@@ -71,6 +70,12 @@ class Ablauf:
             self.fenster.append(out.window_id)
         self.ausgaben.append(out)
         return out
+
+    @staticmethod
+    def halt_und_auftrag(out):
+        assert out.hold == (out.phase in HOLD_PHASES)
+        assert not (out.start_order and out.phase != 'searching')
+        assert out.step_follows is False
 
     def bis(self, bedingung, *, max_s=300.0, **eingaenge):
         ende = self.now + max_s

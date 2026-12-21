@@ -2512,6 +2512,8 @@ UMSEHEN = SUCHEN + ('allow_look_around:=true',)
 UMSEHEN_SCHARF = SCHARF + ('allow_look_around:=true',)
 UMSEHEN_PARAMETER = {
     'allow_look_around': {'typ': 'BOOL', 'wert': True, 'read_only': False},
+    # Beharrlich weitersuchen (KONZEPT 10.42), eigene Tests unten.
+    'persistent_search': {'typ': 'BOOL', 'wert': False, 'read_only': True},
     'look_around_steps_per_loss': {
         'typ': 'INTEGER', 'wert': 3, 'read_only': False},
     'look_around_timeout_s': {'typ': 'DOUBLE', 'wert': 30.0, 'read_only': False},
@@ -2613,6 +2615,7 @@ def test_umsehen_genau_die_neuen_parameter_ein_sender_ein_empfaenger():
     ('allow_look_around:=true',),
     SUCHEN + ("allow_look_around:='true'",),
     UMSEHEN + ('look_around_steps_per_loss:=0',),
+    UMSEHEN + ("persistent_search:='true'",),
     UMSEHEN + ('look_around_timeout_s:=0.0',),
     UMSEHEN + ('look_around_status_timeout_s:=-1.0',),
     UMSEHEN + ("look_around_window_topic:=' '",),
@@ -2932,6 +2935,131 @@ def test_umsehen_drehen_von_hand_im_fenster_wertet_der_ablauf():
         status = lauf.takt()
         assert status['phase'] == 'lost' and fenster[-1] == 0
         assert status['relocalization']['episode'] == episode + 1
+
+
+# ---------------------------------------------------------------------------
+# Beharrliche Suche (persistent_search, KONZEPT 10.42)
+# ---------------------------------------------------------------------------
+BEHARRLICH = UMSEHEN_SCHARF + ('persistent_search:=true',)
+
+
+def _verbrauchen(lauf, schritte):
+    """Suche ohne Treffer, dann ein Schritt mit Drehung, so oft es geht."""
+    for schritt in range(1, schritte + 1):
+        status = lauf.bis(lambda s: s['look_around']['window'], vollscan=False)
+        assert status['look_around']['window'] == schritt
+        _knoten(lauf, window=schritt, result='turned')
+        status = lauf.schritt(vollscan=False)
+        if status['phase'] != 'searching':
+            _bis_auftrag(lauf, vollscan=False)
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        status = lauf.schritt(vollscan=False)
+    return status
+
+
+def test_beharrlich_nur_mit_umsehen_gleiche_schnittstelle_sechs_schritte():
+    with R.EchterKnoten('localization_guard', UMSEHEN_SCHARF) as node:
+        ohne = R.knoten_schnittstelle(node)
+        assert node._relocalization.persistent is False
+    with R.EchterKnoten('localization_guard', BEHARRLICH) as node:
+        mit = R.knoten_schnittstelle(node)
+        assert node._relocalization.persistent is True
+        assert node._relocalization.look_around_steps == policy.PERSISTENT_STEPS == 6
+    assert mit['parameter'] == {
+        **ohne['parameter'],
+        'persistent_search': {'typ': 'BOOL', 'wert': True, 'read_only': True},
+        'look_around_steps_per_loss': {
+            'typ': 'INTEGER', 'wert': 6, 'read_only': False}}
+    for teil in ('sender', 'empfaenger', 'dienste', 'kunden', 'timer_s'):
+        assert mit[teil] == ohne[teil]
+
+
+def test_beharrlich_nach_dem_start_kuendigt_an_bewegt_sich_und_findet():
+    """K-6v Lauf 4: Beim Start nicht eindeutig; statt "braucht Hilfe" sieht er
+    sich um. Die App sagt vorher, dass er sich gleich bewegt."""
+    texte = _mission_texte()
+
+    def app(status):
+        bericht = texte.decode_localization_report(json.dumps(status))
+        assert bericht is not None
+        return texte.localization_user_text(bericht, fresh=True)
+
+    with waechter(BEHARRLICH) as lauf:
+        fenster = _umsehen(lauf)
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        status = lauf.schritt(vollscan=False)
+        rel = status['relocalization']
+        assert status['phase'] == 'pausing' and rel['initial_start'] is True
+        assert rel['persistent'] is True and rel['step_follows'] is True
+        assert app(status) == (
+            'Standort beim Start noch nicht gefunden. Amadeus sucht. Gleich '
+            'dreht er sich oder fährt ein kurzes Stück vor, um sich '
+            'umzusehen. Bitte etwas Platz lassen.')
+        assert set(fenster) == {0}
+        status = lauf.bis(lambda s: s['look_around']['window'], vollscan=False)
+        assert status['relocalization']['step_follows'] is False
+        assert app(status) == (
+            'Amadeus sieht sich um: dreht sich oder fährt ein kurzes Stück '
+            'vor (Schritt 1 von 6).')
+        _knoten(lauf, window=1, result='turned')
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        assert app(status) is None
+        assert status['relocalization']['look_around_step'] == 0
+
+
+def test_beharrlich_braucht_hilfe_ist_kein_ende():
+    texte = _mission_texte()
+    with waechter(BEHARRLICH) as lauf:
+        fenster = _umsehen(lauf)
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        lauf.schritt(vollscan=False)
+        status = _verbrauchen(lauf, 6)
+        rel = status['relocalization']
+        assert status['phase'] == 'needs_help' and rel['hold'] is True
+        assert rel['help_reason'] == 'steps_used'
+        bericht = texte.decode_localization_report(json.dumps(status))
+        text = texte.localization_user_text(bericht, fresh=True)
+        assert 'sucht von selbst weiter' in text
+        assert 'Start beenden' not in text
+        # Ohne Suche gibt eine spaete Annahme nichts frei.
+        for _ in range(20):
+            assert lauf.schritt(probe='confirmed')['ready'] is False
+        _bis_auftrag(lauf, vollscan=False)
+        status = lauf.status[-1]
+        assert status['phase'] == 'needs_help'
+        assert status['relocalization']['hold'] is False
+        assert any('Suchauftrag 8 von 8' in z for z in lauf.logzeilen())
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        assert lauf.schritt(vollscan=False)['relocalization']['hold'] is True
+        # Die naechste Suche findet ihn: Marken weg, dann erst die Freigabe.
+        _bis_auftrag(lauf, vollscan=False)
+        lauf.ereignisse.clear()
+        status = lauf.bis(lambda s: s['ready'], probe='confirmed')
+        assert status['phase'] == 'localized'
+        arten = [ereignis[0] for ereignis in lauf.ereignisse
+                 if ereignis != ('ready', False)]
+        assert arten[0] != 'ready' and arten[-1] == 'ready'
+        assert sorted(set(fenster)) == [0, 1, 2, 3, 4, 5, 6]
+
+
+def test_beharrlich_abgelehnter_schritt_steht_mit_grund_im_status():
+    with waechter(BEHARRLICH) as lauf:
+        _umsehen(lauf)
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        lauf.schritt(vollscan=False)
+        lauf.bis(lambda s: s['look_around']['window'], vollscan=False)
+        _knoten(lauf, window=1, result='declined', reason='Drehbereich nicht frei')
+        status = lauf.schritt(vollscan=False)
+        rel = status['relocalization']
+        assert status['phase'] == 'pausing' and rel['step_follows'] is False
+        assert 'Drehbereich nicht frei' in rel['reason']
+        _bis_auftrag(lauf, vollscan=False)
+        assert lauf.status[-1]['phase'] == 'searching'
 
 
 # ---------------------------------------------------------------------------

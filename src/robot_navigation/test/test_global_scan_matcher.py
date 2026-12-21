@@ -4,6 +4,7 @@ import sys
 
 import numpy as np
 import pytest
+import yaml
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
@@ -201,3 +202,106 @@ def test_search_refuses_unusable_scans_and_maps():
     with pytest.raises(RuntimeError):
         gsm.search_global_pose(
             MapScorer(eng, 0.05, 0.0, 0.0), np.ones((60, 2)), **laser)
+
+
+# --- Umriss statt Kreis (KONZEPT 10.42) ---------------------------------------
+UMRISS = gsm.ROBOT_CONTOUR_M
+
+
+def test_contour_is_the_footprint_of_the_navigation():
+    text = (PACKAGE_ROOT / 'config' / 'nav2_params_real.yaml').read_text(
+        encoding='utf-8')
+    nav2 = yaml.safe_load(text)
+    ecken = np.asarray(yaml.safe_load(
+        nav2['local_costmap']['local_costmap']['ros__parameters']['footprint']))
+    hinten, vorn, halbe_breite = UMRISS
+    assert (ecken[:, 0].min(), ecken[:, 0].max()) == (hinten, vorn)
+    assert (ecken[:, 1].min(), ecken[:, 1].max()) == (
+        -halbe_breite, halbe_breite)
+
+
+def test_contour_points_leave_no_gap_and_refuse_nonsense():
+    punkte = gsm.contour_points(UMRISS, 0.04, 0.05)
+    assert punkte.min(axis=0) == pytest.approx((-0.07, -0.19))
+    assert punkte.max(axis=0) == pytest.approx((0.27, 0.19))
+    for achse in (0, 1):
+        werte = np.unique(np.round(punkte[:, achse], 9))
+        assert np.max(np.diff(werte)) <= 0.05 + 1e-9
+    for falsch in (
+            ((-0.11, 0.31, 0.03), 0.04, 0.05), ((0.3, 0.31, 0.23), 0.04, 0.05),
+            (UMRISS, 0.04, 0.0), ((math.nan, 0.31, 0.23), 0.04, 0.05)):
+        with pytest.raises(ValueError):
+            gsm.contour_points(*falsch)
+
+
+def _enge_stelle(scorer, gitter, raster, rng):
+    """Ein Ort naeher als 0,33 m an einer Wand, an dem der Umriss Platz hat."""
+    punkte = gsm.contour_points(UMRISS, 0.0, 0.02)
+    rows, columns = np.nonzero((gitter == 0) & (scorer.clearance < 0.33))
+    while True:
+        index = rng.integers(rows.size)
+        lage = (
+            (columns[index] + 0.5) * raster, (rows[index] + 0.5) * raster,
+            float(rng.uniform(-3.0, 3.0)))
+        if scorer.contour_free(lage, punkte):
+            return lage
+
+
+@pytest.mark.parametrize('name, raster, saat', [
+    ('a', 0.05, 1), ('b', 0.03, 2), ('b', 0.05, 5), ('a', 0.03, 6)])
+def test_contour_admits_the_place_near_a_wall(name, raster, saat):
+    rng = np.random.default_rng(saat)
+    gitter = lt.GRUNDRISSE[name](raster)
+    scorer = MapScorer(gitter, raster, 0.0, 0.0)
+    lage = _enge_stelle(scorer, gitter, raster, rng)
+    points = lt.scan(gitter == 100, raster, lage, rng)
+    laser = dict(laser_translation_x=lt.LASER_X_M, laser_translation_y=0.0,
+                 laser_yaw_rad=0.0)
+
+    def daneben(kandidat):
+        return math.hypot(kandidat.x_m - lage[0], kandidat.y_m - lage[1])
+
+    kreis = gsm.search_global_pose(scorer, points, **laser)
+    umriss = gsm.search_global_pose(scorer, points, contour=UMRISS, **laser)
+    # Der Kreis laesst den Ort selbst nie zu, der Umriss findet ihn.
+    assert not scorer.valid_base_poses(*np.asarray(lage[:2])[:, None])[0]
+    assert daneben(kreis.best) > 0.07
+    assert daneben(umriss.best) < 0.05
+    assert gsm.angular_difference(umriss.best.yaw_rad, lage[2]) < math.radians(2)
+    assert umriss.best.score > kreis.best.score
+    # Jeder Kandidat hat Platz und die Wertung von MapScorer.score.
+    punkte = gsm.contour_points(UMRISS, gsm.CONTOUR_SLACK_M, raster)
+    x, y, yaw = (np.asarray(werte) for werte in zip(*(
+        (k.x_m, k.y_m, k.yaw_rad) for k in umriss.candidates)))
+    assert all(scorer.contour_free(pose, punkte) for pose in zip(x, y, yaw))
+    achse = (lt.LASER_X_M, 0.0, 0.0)
+    scores, ratios = scorer.score(
+        x, y, yaw,
+        gsm.transform_points(
+            gsm.select_evenly(points, gsm.REFINE_RAYS), *achse),
+        gsm.build_ray_samples(points, *achse, gsm.REFINE_PATH_RAYS))
+    assert [k.score for k in umriss.candidates] == pytest.approx(scores)
+    assert [k.endpoint_within_0_15_m_ratio
+            for k in umriss.candidates] == pytest.approx(ratios)
+
+
+def test_contour_keeps_places_where_the_robot_cannot_stand_out():
+    """Ein Spalt schmaler als Amadeus bleibt in jeder Richtung verboten."""
+    raster = 0.05
+    gitter = np.full((80, 80), 100, dtype=np.int16)
+    gitter[5:75, 5:35] = 0          # Zimmer
+    gitter[5:75, 45:51] = 0         # Spalt 0,30 m
+    scorer = MapScorer(gitter, raster, 0.0, 0.0)
+    rows, columns = scorer.candidate_cells(UMRISS)
+    assert columns.max() > 44       # die Zellen selbst sind frei
+    yaws = np.radians(np.arange(-180, 180, gsm.COARSE_YAW_STEP_DEG))
+    wolke = np.asarray([[0.5, 0.0], [0.0, 0.5]])
+    scores, _ = scorer.lattice(1.0).score(
+        rows, columns, 0.5, yaws, wolke, wolke, ratios=False,
+        contour_points=gsm.contour_points(UMRISS, gsm.CONTOUR_SLACK_M, raster))
+    assert np.all(scores[columns > 44] == -1.0)
+    assert np.any(scores[columns < 35] >= 0.0)
+    # Aus der Karte heraus reicht der Umriss nie.
+    punkte = gsm.contour_points(UMRISS, 0.0, raster)
+    assert not scorer.contour_free((0.1, 2.0, 0.0), punkte)
+    assert not scorer.contour_free((-5.0, 2.0, 0.0), punkte)

@@ -24,7 +24,10 @@ from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from robot_navigation.global_scan_matcher import (
+    CONTOUR_SLACK_M,
+    ROBOT_CONTOUR_M,
     MapScorer,
+    contour_points,
     result_is_accepted,
     scan_candidates_consistent,
     search_global_pose,
@@ -81,23 +84,28 @@ def stamp_dict(stamp) -> dict:
     return {'sec': int(stamp.sec), 'nanosec': int(stamp.nanosec)}
 
 
-def search_admits_pose(scorer: MapScorer, x: float, y: float) -> tuple:
+def search_admits_pose(scorer: MapScorer, x: float, y: float,
+                       yaw: float = 0.0, contour=None) -> tuple:
     """(Suche hier moeglich, Freiraum der Karte in m) an einer Lage.
 
     Die Vollscan-Suche nimmt nur Lagen in freien Zellen mit mindestens
     ROBOT_CLEARANCE_M Freiraum an (MapScorer.valid_base_poses, dieselbe
-    Grenze wie die Suche). Liegt die Lage nicht in einer freien Zelle
-    (belegt, unbekannt, ausserhalb der Karte), sagt sie nichts ueber den
-    Ort, an dem Amadeus steht: (None, None).
+    Grenze wie die Suche), mit ``contour`` jede, an der der Umriss Platz hat.
+    Liegt die Lage nicht in einer freien Zelle (belegt, unbekannt,
+    ausserhalb der Karte), sagt sie nichts ueber den Ort, an dem Amadeus
+    steht: (None, None).
     """
     xs = np.asarray([float(x)], dtype=np.float64)
     ys = np.asarray([float(y)], dtype=np.float64)
     rows, columns, inside = scorer.world_to_grid_arrays(xs, ys)
     if not inside[0] or scorer.grid[rows[0], columns[0]] != 0:
         return None, None
-    return (
-        bool(scorer.valid_base_poses(xs, ys)[0]),
-        float(scorer.clearance[rows[0], columns[0]]))
+    if contour is None:
+        possible = bool(scorer.valid_base_poses(xs, ys)[0])
+    else:
+        possible = scorer.contour_free((x, y, yaw), contour_points(
+            contour, CONTOUR_SLACK_M, scorer.resolution))
+    return possible, float(scorer.clearance[rows[0], columns[0]])
 
 
 def unbidden_movements(data):
@@ -201,8 +209,10 @@ class GlobalScanLocalizer(Node):
         if not isinstance(self._continuous_pose_check, bool):
             # bool('false') waere True: nur echte Wahrheitswerte zulassen.
             raise ValueError('continuous_pose_check muss true oder false sein')
-        # Beide nur mit der Lagepruefung (_setup_pose_check).
+        # Nur mit der Lagepruefung (_setup_pose_check); der Umriss gehoert zu
+        # several_views.
         self._several_views = False
+        self._contour = None
         self._settle = None
 
         transient_qos = QoSProfile(depth=1)
@@ -280,6 +290,9 @@ class GlobalScanLocalizer(Node):
         self.declare_parameter('settle_pose', False)
         self._several_views = self._switch_parameter('several_views')
         if self._several_views:
+            # Zulaessig ist jeder Ort, an dem der Umriss Platz hat, auch nah
+            # an Waenden und in Tueren.
+            self._contour = ROBOT_CONTOUR_M
             self._views = ViewMemory()
             self._last_place = None
             self._last_place_path_m = 0.0
@@ -474,7 +487,7 @@ class GlobalScanLocalizer(Node):
             reasons.extend(decision.reasons)
         if self._views.usable():
             views = self._views.relative()
-            joint = search_views(scorer, views, laser)
+            joint = search_views(scorer, views, laser, self._contour)
             decision = decide_views(
                 scorer, joint, views, laser, turn_rad=self._views.turn_rad(),
                 minimum_score_ratio=self._minimum_score_ratio, **limits)
@@ -572,11 +585,13 @@ class GlobalScanLocalizer(Node):
             laser = transform_pose(self._tf_buffer.lookup_transform(
                 'base_link', scan.header.frame_id, Time(),
                 timeout=Duration(seconds=0.5)))
-            scorer = self._map_scorer()
+            scorer = (
+                self._cached_map_scorer() if self._several_views
+                else self._map_scorer())
             single = result = search_global_pose(
                 scorer, points,
                 laser_translation_x=laser[0], laser_translation_y=laser[1],
-                laser_yaw_rad=laser[2])
+                laser_yaw_rad=laser[2], contour=self._contour)
             accepted, reasons = result_is_accepted(
                 result,
                 minimum_score=self._minimum_score,
@@ -878,9 +893,10 @@ class GlobalScanLocalizer(Node):
             payload['settle_moves'] = self._settle.moves
         # Liesse die Vollscan-Suche diese Lage zu (Freiraum der Karte
         # mindestens ihre Grenze)? Fuer Stufe suchen: An einer engen Stelle
-        # (etwa in einer Tuer) ist keine Suche moeglich (Entscheidung 3.11).
+        # (etwa in einer Tuer) ist keine Suche moeglich (Entscheidung 3.11);
+        # mit several_views zaehlt der Umriss, dann auch dort.
         search_possible, search_clearance = search_admits_pose(
-            scorer, pose[0], pose[1])
+            scorer, *pose, contour=self._contour)
         payload.update({
             'search_possible_here': search_possible,
             'search_clearance_m': search_clearance,

@@ -348,6 +348,47 @@ class StandortTexteTests(unittest.TestCase):
         # Ohne Stufe b gibt es keine Suche: der Text sagt "neu starten".
         self.assertEqual(text('lost', None), T_VERLOREN_OHNE_SUCHE)
 
+    def test_beharrliche_suche_kuendigt_bewegung_an_und_gibt_nicht_auf(self):
+        """KONZEPT 10.42: Nach jeder erfolglosen Suche bewegt sich Amadeus ein
+        kleines Stueck von selbst. Das steht vorher in der App, und "braucht
+        Hilfe" schickt niemanden mehr zum Neustart."""
+        block = dict(STUFE_B, look_around_steps=6, orders_max=7,
+                     persistent=True, step_follows=False)
+
+        def text(phase, **aenderung):
+            return P.localization_user_text(
+                lesen(bericht(phase, loss_kind='refuted',
+                              loss_reason=G_VERLOREN,
+                              relocalization=dict(block, **aenderung))),
+                fresh=True)
+        self.assertEqual(
+            text('pausing', step_follows=True),
+            'Standort verloren. Amadeus sucht sich neu. Gleich dreht er sich '
+            'oder fährt ein kurzes Stück vor, um sich umzusehen. Bitte etwas '
+            'Platz lassen.')
+        self.assertEqual(
+            text('searching'),
+            'Standort verloren. Amadeus sucht sich neu (Suche 2).')
+        self.assertEqual(
+            text('looking_around'),
+            'Amadeus sieht sich um: dreht sich oder fährt ein kurzes Stück '
+            'vor (Schritt 1 von 6).')
+        hilfe = text('needs_help', help_text='keine eindeutige Stelle')
+        self.assertTrue(hilfe.startswith(
+            'Amadeus findet seinen Standort noch nicht. Er sucht von selbst '
+            'weiter, etwa alle 30 Sekunden. '))
+        self.assertTrue(hilfe.endswith('Grund: keine eindeutige Stelle.'))
+        self.assertNotIn('neu starten', hilfe)
+        # Ohne die beiden Felder bleibt alles wie bisher.
+        self.assertEqual(
+            text('searching', persistent=False),
+            'Standort verloren. Amadeus sucht sich neu (Suche 2 von 7).')
+        for name in ('persistent', 'step_follows'):
+            with self.subTest(formfehler=name):
+                self.assertIsNone(lesen(bericht(
+                    'pausing', loss_kind='refuted',
+                    relocalization=dict(block, **{name: 'ja'}))))
+
     def test_neues_im_blick_heisst_nie_verloren(self):
         """Gegenpruefung (Neues im Blick): Verlust "unconfirmed" heisst weder
         in Stufe pruefen noch in Stufe suchen "verloren" oder "Der Laser
@@ -712,7 +753,8 @@ class StandortTexteTests(unittest.TestCase):
         self.assertEqual(report['relocalization'], {
             'failed_orders': 1, 'orders_max': 4, 'look_around_step': 1,
             'look_around_steps': 3, 'help_text': 'keine eindeutige Stelle',
-            'cause': None, 'displaced': False})
+            'cause': None, 'displaced': False,
+            'persistent': False, 'step_follows': False})
 
     def test_dekodierer_fail_closed(self):
         def kaputt(**aenderung):

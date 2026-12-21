@@ -9,6 +9,7 @@ import uuid
 
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import ExternalShutdownException
@@ -51,6 +52,7 @@ from robot_navigation.relocalization_policy import (
     ORDER_TIMEOUT_S,
     ORDERS_WITHOUT_TURN,
     PAUSE_S,
+    PERSISTENT_STEPS,
     STANDSTILL_LINEAR_MPS,
     STANDSTILL_TIME_S,
     PolicyInputs,
@@ -145,6 +147,11 @@ LOOK_AROUND_ACTIVE_LOG = (
     'Umsehen-Knoten im Fenster des Waechters auf der Stelle drehen; der '
     'Waechter sendet nie Fahrbefehle')
 LOOK_AROUND_WINDOW_LOG = 'Umsehen-Fenster'
+# Beharrliche Suche (persistent_search, KONZEPT 10.42).
+PERSISTENT_SEARCH_LOG = (
+    'Beharrliche Standortsuche: Amadeus sucht nach jeder erfolglosen Suche '
+    'mit einem kleinen Schritt weiter, auch vor der ersten Freigabe; "braucht '
+    'Hilfe" beendet die Suche nicht')
 LOOK_AROUND_STATUS_SCHEMA = 1
 LOOK_AROUND_STATUS_MAX_BYTES = 16 * 1024
 
@@ -446,13 +453,22 @@ class LocalizationGuard(Node):
 
     def _look_around_policy_parameters(self):
         """Grenzen des Umsehens fuer den Ablauf (nur mit allow_look_around)."""
-        # Je Verlust wie das Budget des Fahrtors (3 Fenster); zurueck nur mit
-        # einer Freigabe.
-        self.declare_parameter('look_around_steps_per_loss', LOOK_AROUND_STEPS)
+        # Beharrlich weitersuchen (KONZEPT 10.42), nur beim Start waehlbar.
+        self.declare_parameter(
+            'persistent_search', False, ParameterDescriptor(read_only=True))
+        persistent = self.get_parameter('persistent_search').value
+        if not isinstance(persistent, bool):
+            raise ValueError('persistent_search muss true oder false sein')
+        # Je Verlust wie das Budget des Fahrtors (3 Fenster, beharrlich 6);
+        # zurueck nur mit einer Freigabe.
+        self.declare_parameter(
+            'look_around_steps_per_loss',
+            PERSISTENT_STEPS if persistent else LOOK_AROUND_STEPS)
         # Budget des Fahrtors je Fenster (20 s) plus Beruhigen; danach gilt
         # der Schritt als gescheitert.
         self.declare_parameter('look_around_timeout_s', LOOK_AROUND_TIMEOUT_S)
         return {
+            'persistent': persistent,
             'look_around_steps': self._count_parameter(
                 'look_around_steps_per_loss'),
             'look_around_timeout_s': self._positive_parameter(
@@ -465,9 +481,9 @@ class LocalizationGuard(Node):
         Der Waechter veroeffentlicht nur die Fenster-Nummer (UInt32, 5 Hz,
         0 = kein Fenster) und liest den Status des Umsehen-Knotens. Ein
         Fenster gibt es nur aus dem Ablauf (nach einem erschoepften Auftrag,
-        nie vor der ersten Freigabe, hoechstens look_around_steps_per_loss je
-        Verlust) und nur, solange der Status des Knotens frisch ist. Er
-        sendet nie Fahrbefehle.
+        vor der ersten Freigabe nur mit persistent_search, hoechstens
+        look_around_steps_per_loss je Verlust) und nur, solange der Status des
+        Knotens frisch ist. Er sendet nie Fahrbefehle.
         """
         # Wie die uebrigen Statusfristen des Pakets.
         self.declare_parameter('look_around_status_timeout_s', 2.0)
@@ -492,6 +508,8 @@ class LocalizationGuard(Node):
             f'{LOOK_AROUND_ACTIVE_LOG} (Fenster auf {window_topic}, '
             f'hoechstens {self._relocalization.look_around_steps} je Verlust, '
             f'Status des Knotens auf {status_topic}).')
+        if self._relocalization.persistent:
+            self.get_logger().warn(f'{PERSISTENT_SEARCH_LOG}.')
 
     def _on_look_around_status(self, message):
         status, error = decode_look_around_status(message.data)
@@ -1377,8 +1395,11 @@ class LocalizationGuard(Node):
         if output.start_order:
             self._start_relocalization_order(output)
             return output.reason
+        # In "braucht Hilfe" sucht nur die beharrliche Suche (hold false).
+        searching = output.phase == 'searching' or (
+            output.phase == 'needs_help' and not output.hold)
         if (
-                output.phase == 'searching'
+                searching
                 and self._global_state == 'completed'
                 and self._costmap_cleared_generation != self._global_generation):
             # Der neue Suchtreffer ist bestaetigt: Marken, die seit dem
@@ -1503,7 +1524,12 @@ class LocalizationGuard(Node):
         help_text = None
         if output is not None and output.phase == 'needs_help':
             help_text = output.reason.removeprefix('Braucht Hilfe: ')
+        persistent = {
+            'persistent': True,
+            'step_follows': output is not None and output.step_follows,
+        } if self._relocalization.persistent else {}
         return {
+            **persistent,
             'phase': None if output is None else output.phase,
             'cause': None if output is None else (output.cause or None),
             'reason': None if output is None else (output.reason or None),
