@@ -25,6 +25,7 @@ getrennten Wahrnehmungs-Diagnosekatalog; er füllt den Missionskatalog nicht.
 |---|---|
 | `stub` (Standard) | Simulierte Erkennung – feste Pose für bekannte `class_queries`. Für den Trockentest. |
 | `yoloworld` | **Implementiert**: YOLO-World (open-vocabulary) via `ultralytics` + 3D-Projektion aus Tiefe. |
+| `grounding` | **Implementiert (S-2)**: Grounding-DINO-Familie über `transformers`, Vorgabe `model_id: iSEE-Laboratory/llmdet_base`. In S-1 als Sucher gemessen (`ki_sehen/STATUS.md`). Ein Lauf je Bild für das ganze Vokabular. |
 | `owlvit` | Platzhalter (OWL-ViT / NanoOWL) – in `_detect_with_model()` analog einhängen. |
 
 ### YOLO-World aktivieren
@@ -52,6 +53,34 @@ Modellvokabular wird vor dem ersten CUDA-Lauf einmalig gesetzt. Antworten werden
 danach anhand des zugeordneten tatsächlichen Modell-Prompts gefiltert; unbekannte
 Serviceanfragen oder eine mehrdeutige Prompt-Konfiguration liefern keinen Treffer
 beziehungsweise verhindern den Node-Start.
+
+### Grounding-Backend und Tiefe über die Fläche (Stufe S-2)
+
+```yaml
+model_backend: "grounding"
+model_id: "iSEE-Laboratory/llmdet_base"   # Gewichte aus dem Zwischenspeicher von Hugging Face
+confidence_threshold: 0.34                # gilt nur mit genau dieser Wortliste (S-1)
+text_threshold: 0.25
+depth_mode: "flaeche"                     # "mitte" = bisher: Tiefe am Mittelpunkt der Box
+depth_area_fraction: 0.5                  # innere Hälfte der Box
+depth_percentile: 25.0                    # nahe Seite des Gegenstands
+```
+
+`model_class_prompts` darf mehrere Wörter je Klasse mit `|` verbinden
+(`"cup|mug"` für `Tasse`). Ein Wort darf nur in einer Klasse stehen. Das
+Vokabular für das Modell ist die Liste aller Wörter in dieser Reihenfolge.
+
+Mit `depth_mode: flaeche` kommt die Tiefe nicht mehr aus einem einzigen Pixel,
+sondern aus dem 25-%-Perzentil aller gültigen Tiefen im inneren Teil der Box.
+So trifft eine Tasse mit Henkel oder Lücke in der Mitte nicht die Wand
+dahinter. Ohne gültige Tiefe in der Fläche bleibt es bei `found: false`.
+
+Für den Test im Stand gibt es eine eigene Datei,
+[config/semantic_perception_s2_params.yaml](config/semantic_perception_s2_params.yaml):
+zweite Instanz `ki_sehen_sucher`, eigener Dienst `/ki_sehen/get_object_pose`,
+Ort in `base_link`, kein Katalog. Der Dienst `amadeus-ki` und seine
+Parameterdatei bleiben unverändert (YOLO-World, Tiefe an der Mitte). Ablauf:
+`ki_sehen/AUFTRAG_S2.md`.
 
 ## OAK-Transport zum KI-Server
 

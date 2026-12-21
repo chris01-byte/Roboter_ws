@@ -16,8 +16,17 @@
 #  MODELL-BACKEND (Parameter model_backend):
 #    "stub"      -> simulierte Erkennung fuer den Trockentest (Standard).
 #    "yoloworld" -> YOLO-World (open-vocabulary) via ultralytics, IMPLEMENTIERT.
+#    "grounding" -> LLMDet / Grounding DINO via transformers (model_id), seit
+#                   Stufe S-2 der Linie ki_sehen. In S-1 erfuellte llmdet_base
+#                   allein alle Kriterien (ki_sehen/STATUS.md, 21.12.2026).
 #    "owlvit"    -> Platzhalter fuer OWL-ViT / NanoOWL; meldet keine Treffer.
 #    yoloworld benoetigt: pip install ultralytics + RGB/Depth/CameraInfo-Topics.
+#    grounding benoetigt: pip install transformers + dieselben Topics.
+#
+#  WORTGRUPPEN: model_class_prompts darf je Klasse mehrere Suchwoerter haben,
+#    "cup|mug". Alle Woerter zusammen sind das Vokabular des Modells.
+#  TIEFE: depth_mode "mitte" (bisher) nimmt das Pixel in der Rahmenmitte,
+#    "flaeche" ein niedriges Perzentil im inneren Teil des Rahmens.
 #    WICHTIG: Nur das explizite Backend "stub" darf simulierte Posen liefern.
 #
 #  SCHNITTSTELLEN:
@@ -52,6 +61,13 @@ from robot_interfaces.srv import GetObjectPose
 import tf2_ros
 import tf2_geometry_msgs  # noqa: F401  (registriert do_transform fuer PointStamped)
 
+from .erkennung import (
+    GroundingErkenner,
+    baue_prompt_map,
+    bester_treffer,
+    flaechen_tiefe,
+    vokabular,
+)
 from .stream_codec import (
     decode_depth_png,
     decode_rgb_jpeg,
@@ -64,6 +80,8 @@ DEFAULT_CLASS_QUERIES = [
     'Tasse', 'Flasche', 'Fernbedienung', 'Werkzeug', 'Schluessel']
 DEFAULT_MODEL_CLASS_PROMPTS = [
     'cup', 'bottle', 'remote control', 'tool', 'key']
+MODELL_BACKENDS = ('yoloworld', 'grounding')
+TIEFEN_ARTEN = ('mitte', 'flaeche')
 
 
 class SemanticPerception(Node):
@@ -91,6 +109,7 @@ class SemanticPerception(Node):
             'model_class_prompts', DEFAULT_MODEL_CLASS_PROMPTS).value)
         self._model_prompt_by_class = self._build_model_prompt_map(
             self._class_queries, self._model_class_prompts)
+        self._model_vocabulary = vokabular(self._model_class_prompts)
         self._publish_catalog = bool(self.declare_parameter('publish_catalog', True).value)
         self._catalog_topic = self.declare_parameter(
             'catalog_topic', '/semantic/perception_catalog_json').value
@@ -105,6 +124,19 @@ class SemanticPerception(Node):
         self._caminfo_topic   = self.declare_parameter(
             'camera_info_topic', '/oak/semantic/camera_info').value
         self._model_path      = self.declare_parameter('model_path', 'yolov8s-worldv2.pt').value
+        # --- Backend 'grounding' (LLMDet / Grounding DINO, transformers) ---
+        self._model_id        = self.declare_parameter(
+            'model_id', 'iSEE-Laboratory/llmdet_base').value
+        self._text_threshold  = float(self.declare_parameter('text_threshold', 0.25).value)
+        # --- Tiefe des Gegenstands ---
+        self._depth_mode      = str(self.declare_parameter('depth_mode', 'mitte').value)
+        self._depth_area_fraction = float(self.declare_parameter(
+            'depth_area_fraction', 0.5).value)
+        self._depth_percentile = float(self.declare_parameter('depth_percentile', 25.0).value)
+        if self._depth_mode not in TIEFEN_ARTEN:
+            raise ValueError(f"depth_mode muss eines von {TIEFEN_ARTEN} sein")
+        if not 0.0 < self._depth_area_fraction <= 1.0 or not 0.0 <= self._depth_percentile <= 100.0:
+            raise ValueError('depth_area_fraction oder depth_percentile ausserhalb des Bereichs')
         self._depth_scale     = float(self.declare_parameter('depth_scale', 0.001).value)  # mm -> m
         self._max_input_age_s = float(self.declare_parameter(
             'max_input_age_s', 2.0).value)
@@ -175,16 +207,19 @@ class SemanticPerception(Node):
         self.get_logger().info(
             f"semantic_perception bereit (Backend='{self._backend}'). "
             f"Service '{self._service_name}', erkennbar: {self._class_queries}")
-        if self._backend == 'yoloworld':
+        if self._backend in MODELL_BACKENDS:
+            modell = self._model_path if self._backend == 'yoloworld' else self._model_id
             self.get_logger().info(
-                "Backend 'yoloworld' aktiv - benoetigt ultralytics + Gewichte + Kamera "
-                "(RGB/Depth/CameraInfo). Fehlende Voraussetzungen liefern keinen Treffer. "
+                f"Backend '{self._backend}' aktiv ({modell}) - benoetigt die Bibliothek, "
+                "Gewichte und Kamera (RGB/Depth/CameraInfo). Fehlende Voraussetzungen "
+                "liefern keinen Treffer. "
                 f"Eingang={'komprimiert' if self._compressed_input else 'roh'}, "
-                f"Modell-Prompts: {self._model_class_prompts}")
+                f"Schwelle={self._conf_threshold}, Tiefe={self._depth_mode}, "
+                f"Vokabular: {self._model_vocabulary}")
         elif self._backend != 'stub':
             self.get_logger().warn(
                 f"Backend '{self._backend}' ist nicht implementiert "
-                "(nur stub/yoloworld). Erkennung bleibt fail-closed.")
+                "(nur stub/yoloworld/grounding). Erkennung bleibt fail-closed.")
 
     # ======================= Kamera-Eingang =============================
     def _on_image(self, msg: Image):
@@ -243,7 +278,7 @@ class SemanticPerception(Node):
         """Hintergrund-Scan: erkennt die bekannten Klassen im aktuellen Bild
         und merkt sich Treffer im map-Frame. Baut so die semantische Karte auf,
         waehrend der Roboter faehrt/erkundet."""
-        if self._backend == 'yoloworld':
+        if self._backend in MODELL_BACKENDS:
             results = self._predict_current_image()
             if results is None:
                 return
@@ -284,7 +319,7 @@ class SemanticPerception(Node):
             return None
         if self._backend == 'stub':
             return self._detect_stub(query)
-        if self._backend == 'yoloworld':
+        if self._backend in MODELL_BACKENDS:
             return self._detect_with_model(query)
         # Ein reales oder unbekanntes Backend darf nie eine simulierte Pose
         # ausgeben. Fehlende Bilder, Tiefe, TF, Gewichte oder Implementierung
@@ -313,27 +348,9 @@ class SemanticPerception(Node):
 
     @staticmethod
     def _build_model_prompt_map(class_queries, model_class_prompts):
-        """Build a fail-closed, one-to-one UI-class -> model-prompt map."""
-        if len(class_queries) != len(model_class_prompts):
-            raise ValueError(
-                'class_queries und model_class_prompts muessen gleich lang sein')
-
-        mapping = {}
-        used_prompts = set()
-        for canonical, prompt in zip(class_queries, model_class_prompts):
-            canonical_key = str(canonical).strip().casefold()
-            model_prompt = str(prompt).strip()
-            prompt_key = model_prompt.casefold()
-            if not canonical_key or not model_prompt:
-                raise ValueError(
-                    'class_queries und model_class_prompts duerfen nicht leer sein')
-            if canonical_key in mapping:
-                raise ValueError(f'Doppelte Objektklasse: {canonical}')
-            if prompt_key in used_prompts:
-                raise ValueError(f'Doppelter Modell-Prompt: {model_prompt}')
-            mapping[canonical_key] = model_prompt
-            used_prompts.add(prompt_key)
-        return mapping
+        """Fail-closed UI-class -> model-prompt map; one class may own a word
+        group like "cup|mug", but every single word belongs to one class."""
+        return baue_prompt_map(class_queries, model_class_prompts)
 
     def _canonical_class(self, query: str) -> Optional[str]:
         q = query.strip().casefold()
@@ -359,8 +376,23 @@ class SemanticPerception(Node):
     #  API-Stand: ultralytics YOLOWorld.
     # ------------------------------------------------------------------
     def _ensure_model(self):
-        """Laedt das YOLO-World-Modell einmalig (lazy). None bei Fehler."""
+        """Laedt das Modell einmalig (lazy). None bei Fehler."""
         if self._model is not None or self._model_failed:
+            return self._model
+        if self._backend == 'grounding':
+            try:
+                model = GroundingErkenner(
+                    self._model_id, self._model_vocabulary, self._conf_threshold,
+                    self._text_threshold)
+                model.laden()
+                self._model = model
+                self.get_logger().info(
+                    f"Grounding-Modell geladen: {self._model_id} auf {model.geraet}")
+            except Exception as exc:
+                self._model_failed = True
+                self.get_logger().error(
+                    f"Grounding-Modell nicht ladbar ({exc}) - 'pip install transformers' "
+                    "und Netz fuer die Gewichte pruefen. Erkennung bleibt fail-closed.")
             return self._model
         try:
             from ultralytics import YOLOWorld   # pip install ultralytics
@@ -369,7 +401,7 @@ class SemanticPerception(Node):
             # sein CLIP-Modell auf dem aktuellen Device. Wiederholtes
             # set_classes() nach dem automatischen CUDA-Wechsel mischt sonst
             # CPU-Tokens und GPU-Gewichte.
-            model.set_classes(list(self._model_class_prompts))
+            model.set_classes(list(self._model_vocabulary))
             self._model = model
             self.get_logger().info(f"YOLO-World geladen: {self._model_path}")
         except Exception as exc:
@@ -438,10 +470,12 @@ class SemanticPerception(Node):
         if rgb is None:
             return None
         try:
+            if self._backend == 'grounding':
+                return model.erkenne(rgb)
             return model.predict(
                 rgb, conf=self._conf_threshold, verbose=False)
         except Exception as exc:
-            self.get_logger().warn(f"YOLO-World-Inferenz fehlgeschlagen ({exc}).")
+            self.get_logger().warn(f"Inferenz ({self._backend}) fehlgeschlagen ({exc}).")
             return None
 
     def _detection_from_results(
@@ -450,11 +484,18 @@ class SemanticPerception(Node):
         target_prompt = self._model_prompt_for_class(canonical_class)
         if target_prompt is None:
             return None
-        box = self._best_box(results, target_prompt)
-        if box is None:
-            return None
-        u, v, conf = box
-        point_cam = self._pixel_to_3d(u, v)
+        if self._backend == 'grounding':
+            best = bester_treffer(results, target_prompt)
+            if best is None:
+                return None
+            rect, conf = best
+        else:
+            best = self._best_rect(results, target_prompt)
+            if best is None:
+                return None
+            rect, conf = best[:4], best[4]
+        u, v = 0.5 * (rect[0] + rect[2]), 0.5 * (rect[1] + rect[3])
+        point_cam = self._pixel_to_3d(u, v, rect)
         if point_cam is None:
             return None
         pose = self._to_global(point_cam)
@@ -462,7 +503,7 @@ class SemanticPerception(Node):
 
     def _detect_with_model(self, query: str) -> Optional[Tuple[PoseStamped, float]]:
         """Open-Vocabulary-Erkennung: Text-Query -> 2D-Box -> 3D-Pose (map)."""
-        if self._backend != 'yoloworld':
+        if self._backend not in MODELL_BACKENDS:
             return None   # owlvit / NanoOWL hier separat einhaengen
         canonical_class = self._canonical_class(query)
         if canonical_class is None:
@@ -475,8 +516,17 @@ class SemanticPerception(Node):
     @staticmethod
     def _best_box(results, target_prompt: str):
         """Beste Box der angefragten Klasse als (u_mitte, v_mitte, conf)."""
+        best = SemanticPerception._best_rect(results, target_prompt)
+        if best is None:
+            return None
+        x1, y1, x2, y2, conf = best
+        return (0.5 * (x1 + x2), 0.5 * (y1 + y2), conf)
+
+    @staticmethod
+    def _best_rect(results, target_prompt: str):
+        """Beste ultralytics-Box der Wortgruppe als (x1, y1, x2, y2, conf)."""
         best = None
-        wanted = target_prompt.strip().casefold()
+        wanted = {w.strip().casefold() for w in str(target_prompt).split('|') if w.strip()}
         try:
             for r in results:
                 if r.boxes is None:
@@ -487,18 +537,21 @@ class SemanticPerception(Node):
                         detected_class = r.names.get(class_index, '')
                     else:
                         detected_class = r.names[class_index]
-                    if str(detected_class).strip().casefold() != wanted:
+                    if str(detected_class).strip().casefold() not in wanted:
                         continue
                     conf = float(b.conf[0])
                     x1, y1, x2, y2 = b.xyxy[0].tolist()
-                    if best is None or conf > best[2]:
-                        best = (0.5 * (x1 + x2), 0.5 * (y1 + y2), conf)
+                    if best is None or conf > best[4]:
+                        best = (x1, y1, x2, y2, conf)
         except Exception:
             return None
         return best
 
-    def _pixel_to_3d(self, u: float, v: float):
-        """Pixel + Tiefe -> PointStamped im Kamera-Frame (Pinhole-Modell)."""
+    def _pixel_to_3d(self, u: float, v: float, rect=None):
+        """Pixel + Tiefe -> PointStamped im Kamera-Frame (Pinhole-Modell).
+
+        Mit depth_mode 'flaeche' und Rahmen kommt die Tiefe aus dem inneren
+        Teil des Rahmens, sonst aus dem Pixel (u, v)."""
         if (
                 self._last_depth is None or self._camera_info is None or
                 not self._input_is_fresh(self._last_depth_received_s)):
@@ -520,7 +573,14 @@ class SemanticPerception(Node):
             di, dj = int(round(v)), int(round(u))
             if di < 0 or dj < 0 or di >= depth.shape[0] or dj >= depth.shape[1]:
                 return None
-            z = float(depth[di, dj]) * self._depth_scale
+            if self._depth_mode == 'flaeche' and rect is not None:
+                roh = flaechen_tiefe(
+                    depth, rect, self._depth_area_fraction, self._depth_percentile)
+                if roh is None:
+                    return None
+                z = roh * self._depth_scale
+            else:
+                z = float(depth[di, dj]) * self._depth_scale
             if z <= 0.0 or not math.isfinite(z):
                 return None
             k = self._camera_info.k          # 3x3 Intrinsics, row-major

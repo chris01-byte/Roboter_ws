@@ -1,0 +1,272 @@
+"""Knoten semantic_perception, Stufe S-2: Backend grounding, Wortgruppen,
+Tiefe ueber die Flaeche und die Parameterdatei der zweiten Instanz.
+
+Laeuft mit echtem ROS 2. Fehlt ROS (etwa im CI ohne ROS-Container), werden
+die wenigen ROS-Module nachgebaut, die das Laden des Knotenmoduls braucht;
+die Tests rufen die Methoden ohne laufenden Knoten auf.
+"""
+from pathlib import Path
+import sys
+import types
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+
+def _ros_nachbauen():
+    """Nur fuer Rechner ohne ROS: gerade so viel, dass das Modul laedt."""
+    def modul(name, **inhalt):
+        m = types.ModuleType(name)
+        m.__dict__.update(inhalt)
+        sys.modules[name] = m
+        return m
+
+    class _Leer:
+        def __init__(self, *a, **k):
+            pass
+
+    class _Kopf:
+        def __init__(self):
+            self.frame_id = ''
+            self.stamp = None
+
+    class _Punkt:
+        def __init__(self):
+            self.x = self.y = self.z = 0.0
+
+    class PointStamped:
+        def __init__(self):
+            self.header = _Kopf()
+            self.point = _Punkt()
+
+    rclpy = modul('rclpy', init=lambda *a, **k: None, ok=lambda: False, shutdown=lambda: None,
+                  spin=lambda *a, **k: None)
+    rclpy.node = modul('rclpy.node', Node=_Leer)
+    rclpy.duration = modul('rclpy.duration', Duration=_Leer)
+    rclpy.qos = modul('rclpy.qos', QoSHistoryPolicy=_Leer, QoSProfile=_Leer,
+                      QoSDurabilityPolicy=_Leer, QoSReliabilityPolicy=_Leer)
+    modul('sensor_msgs')
+    modul('sensor_msgs.msg', CameraInfo=_Leer, CompressedImage=_Leer, Image=_Leer)
+    modul('geometry_msgs')
+    modul('geometry_msgs.msg', PoseStamped=_Leer, PointStamped=PointStamped)
+    modul('std_msgs')
+    modul('std_msgs.msg', String=_Leer)
+    modul('robot_interfaces')
+    modul('robot_interfaces.srv', GetObjectPose=_Leer)
+    modul('tf2_ros', Buffer=_Leer, TransformListener=_Leer)
+    modul('tf2_geometry_msgs')
+
+
+try:
+    import rclpy  # noqa: F401
+except ImportError:
+    _ros_nachbauen()
+
+import numpy as np  # noqa: E402
+import yaml  # noqa: E402
+
+from semantic_perception import semantic_perception_node as knoten  # noqa: E402
+from semantic_perception.semantic_perception_node import SemanticPerception  # noqa: E402
+
+PAKET = Path(__file__).resolve().parents[1]
+S1_WOERTER = ['cup', 'mug', 'bottle', 'drinking glass', 'bowl', 'remote control', 'apple',
+              'knife', 'fork', 'plate', 'lamp', 'spoon', 'can', 'tin can']
+
+
+class _Werte:
+    def __init__(self, werte):
+        self._werte = werte
+
+    def __getitem__(self, i):
+        return self._werte[i]
+
+    def tolist(self):
+        return list(self._werte)
+
+
+class _Box:
+    def __init__(self, klasse, wert, xyxy):
+        self.cls = _Werte([klasse])
+        self.conf = _Werte([wert])
+        self.xyxy = [_Werte(xyxy)]
+
+
+class _Logger:
+    def __init__(self):
+        self.meldungen = []
+
+    def info(self, text):
+        self.meldungen.append(('info', text))
+
+    def warn(self, text):
+        self.meldungen.append(('warn', text))
+
+    def error(self, text):
+        self.meldungen.append(('error', text))
+
+
+class Wortgruppen(unittest.TestCase):
+    def test_tasse_mit_zwei_woertern(self):
+        mapping = SemanticPerception._build_model_prompt_map(['Tasse', 'Dose'], ['cup|mug', 'can|tin can'])
+        node = SimpleNamespace(_model_prompt_by_class=mapping)
+        self.assertEqual(SemanticPerception._model_prompt_for_class(node, 'Tasse'), 'cup|mug')
+
+    def test_bisherige_regeln_gelten_weiter(self):
+        for klassen, gruppen in ((['Tasse'], ['cup', 'mug']), (['Tasse', 'Becher'], ['cup|mug', 'MUG'])):
+            with self.subTest(klassen=klassen), self.assertRaises(ValueError):
+                SemanticPerception._build_model_prompt_map(klassen, gruppen)
+
+    def test_ultralytics_box_aus_der_gruppe(self):
+        ergebnisse = [SimpleNamespace(names={0: 'cup', 1: 'mug', 2: 'bottle'}, boxes=[
+            _Box(2, 0.99, [0, 0, 10, 10]), _Box(0, 0.5, [0, 0, 20, 20]), _Box(1, 0.7, [10, 20, 30, 60])])]
+        self.assertEqual(SemanticPerception._best_rect(ergebnisse, 'cup|mug'), (10, 20, 30, 60, 0.7))
+        self.assertEqual(SemanticPerception._best_box(ergebnisse, 'cup|mug'), (20.0, 40.0, 0.7))
+        self.assertEqual(SemanticPerception._best_box(ergebnisse, 'cup'), (10.0, 10.0, 0.5))
+
+
+class Grounding(unittest.TestCase):
+    def node(self, **mehr):
+        aufrufe = []
+        n = SimpleNamespace(
+            _backend='grounding',
+            _model_prompt_by_class={'tasse': 'cup|mug'},
+            _pixel_to_3d=lambda u, v, rect=None: aufrufe.append((u, v, rect)) or 'punkt',
+            _to_global=lambda punkt: f'pose-{punkt}',
+            aufrufe=aufrufe, **mehr)
+        n._model_prompt_for_class = lambda k: SemanticPerception._model_prompt_for_class(n, k)
+        return n
+
+    def test_treffer_wird_zum_ort(self):
+        n = self.node()
+        treffer = [('bottle', 0.9, (0, 0, 5, 5)), ('mug', 0.7, (10, 20, 30, 60)), ('cup', 0.5, (1, 1, 2, 2))]
+        self.assertEqual(SemanticPerception._detection_from_results(n, 'Tasse', treffer), ('pose-punkt', 0.7))
+        self.assertEqual(n.aufrufe, [(20.0, 40.0, (10.0, 20.0, 30.0, 60.0))], 'der ganze Rahmen geht mit')
+
+    def test_ohne_treffer_der_gruppe(self):
+        self.assertIsNone(SemanticPerception._detection_from_results(
+            self.node(), 'Tasse', [('bottle', 0.9, (0, 0, 5, 5))]))
+
+    def test_dispatch_und_ein_lauf_fuer_alle_klassen(self):
+        aufrufe = {'modell': 0, 'stub': 0, 'predict': 0, 'gemerkt': []}
+        n = SimpleNamespace(
+            _backend='grounding',
+            _detect_with_model=lambda q: aufrufe.__setitem__('modell', aufrufe['modell'] + 1) or ('p', 0.8),
+            _detect_stub=lambda q: aufrufe.__setitem__('stub', aufrufe['stub'] + 1),
+            _class_queries=['Tasse', 'Glas'],
+            _predict_current_image=lambda: aufrufe.__setitem__('predict', aufrufe['predict'] + 1) or ['t'],
+            _detection_from_results=lambda k, r: ('pose', 0.6) if k == 'Tasse' else None,
+            _remember=lambda name, pose, wert: aufrufe['gemerkt'].append((name, pose, wert)))
+        self.assertEqual(SemanticPerception._detect(n, 'Tasse'), ('p', 0.8))
+        SemanticPerception._scan_cb(n)
+        self.assertEqual((aufrufe['modell'], aufrufe['stub'], aufrufe['predict']), (1, 0, 1))
+        self.assertEqual(aufrufe['gemerkt'], [('Tasse', 'pose', 0.6)])
+
+    def test_modell_laden(self):
+        gebaut = []
+
+        class Erkenner:
+            def __init__(self, modell_id, woerter, schwelle, text_schwelle):
+                gebaut.append((modell_id, woerter, schwelle, text_schwelle))
+                self.geraet = 'cuda'
+
+            def laden(self):
+                pass
+
+        n = SimpleNamespace(_model=None, _model_failed=False, _backend='grounding',
+                            _model_id='iSEE-Laboratory/llmdet_base', _model_vocabulary=S1_WOERTER,
+                            _conf_threshold=0.34, _text_threshold=0.25, get_logger=_Logger)
+        logger = _Logger()
+        n.get_logger = lambda: logger
+        with mock.patch.object(knoten, 'GroundingErkenner', Erkenner):
+            modell = SemanticPerception._ensure_model(n)
+        self.assertIsInstance(modell, Erkenner)
+        self.assertEqual(gebaut, [('iSEE-Laboratory/llmdet_base', S1_WOERTER, 0.34, 0.25)])
+
+    def test_modell_nicht_ladbar_bleibt_fail_closed(self):
+        class Kaputt:
+            def __init__(self, *a):
+                pass
+
+            def laden(self):
+                raise RuntimeError('kein Netz')
+
+        logger = _Logger()
+        n = SimpleNamespace(_model=None, _model_failed=False, _backend='grounding', _model_id='x/y',
+                            _model_vocabulary=['cup'], _conf_threshold=0.34, _text_threshold=0.25,
+                            get_logger=lambda: logger)
+        with mock.patch.object(knoten, 'GroundingErkenner', Kaputt):
+            self.assertIsNone(SemanticPerception._ensure_model(n))
+            self.assertIsNone(SemanticPerception._ensure_model(n), 'kein zweiter Versuch')
+        self.assertTrue(n._model_failed)
+        self.assertTrue(any('kein Netz' in text for art, text in logger.meldungen if art == 'error'))
+
+
+def _stempel(sec):
+    """Mit echtem ROS (KI-Rechner) prueft PointStamped den Typ des Stempels."""
+    try:
+        from builtin_interfaces.msg import Time
+    except ImportError:
+        return SimpleNamespace(sec=sec, nanosec=0)
+    return Time(sec=sec, nanosec=0)
+
+
+class Tiefe(unittest.TestCase):
+    """Bild 320 x 180, Wand 3 m, Tasse 2 m im Rahmen 100..140 x 50..90, in
+    der Rahmenmitte eine Luecke zum Hintergrund (Henkel)."""
+
+    def node(self, art):
+        tiefe = np.full((180, 320), 3000, dtype=np.uint16)
+        tiefe[50:90, 100:140] = 2000
+        tiefe[66:74, 116:124] = 3000
+        kopf = SimpleNamespace(stamp=_stempel(100), frame_id='oak_rgb_camera_optical_frame')
+        return SimpleNamespace(
+            _last_depth=SimpleNamespace(header=kopf), _last_image=SimpleNamespace(header=kopf),
+            _camera_info=SimpleNamespace(k=[200.0, 0, 160.0, 0, 200.0, 90.0, 0, 0, 1], header=kopf),
+            _last_depth_received_s=1.0, _input_is_fresh=lambda s: True, _max_rgb_depth_skew_s=0.2,
+            _depth_array=lambda: tiefe, _depth_scale=0.001, _depth_mode=art, _depth_area_fraction=0.5,
+            _depth_percentile=25.0, _camera_frame='oak_rgb_camera_optical_frame',
+            get_logger=_Logger)
+
+    def test_mitte_trifft_die_luecke_flaeche_die_tasse(self):
+        rahmen = (100.0, 50.0, 140.0, 90.0)
+        mitte = SemanticPerception._pixel_to_3d(self.node('mitte'), 120.0, 70.0, rahmen)
+        flaeche = SemanticPerception._pixel_to_3d(self.node('flaeche'), 120.0, 70.0, rahmen)
+        self.assertAlmostEqual(mitte.point.z, 3.0)
+        self.assertAlmostEqual(flaeche.point.z, 2.0)
+        self.assertAlmostEqual(flaeche.point.x, (120.0 - 160.0) * 2.0 / 200.0)
+        self.assertAlmostEqual(flaeche.point.y, (70.0 - 90.0) * 2.0 / 200.0)
+
+    def test_flaeche_ohne_rahmen_wie_bisher(self):
+        punkt = SemanticPerception._pixel_to_3d(self.node('flaeche'), 120.0, 70.0)
+        self.assertAlmostEqual(punkt.point.z, 3.0)
+
+
+class ParameterS2(unittest.TestCase):
+    def setUp(self):
+        daten = yaml.safe_load((PAKET / 'config' / 'semantic_perception_s2_params.yaml').read_text(encoding='utf-8'))
+        self.p = daten['/**']['ros__parameters']
+
+    def test_wie_in_s1_gemessen(self):
+        self.assertEqual((self.p['model_backend'], self.p['model_id']), ('grounding', 'iSEE-Laboratory/llmdet_base'))
+        self.assertEqual((self.p['confidence_threshold'], self.p['text_threshold']), (0.34, 0.25))
+        from semantic_perception.erkennung import baue_prompt_map, vokabular
+        self.assertEqual(vokabular(self.p['model_class_prompts']), S1_WOERTER)
+        self.assertEqual(baue_prompt_map(self.p['class_queries'], self.p['model_class_prompts'])['tasse'], 'cup|mug')
+
+    def test_stoert_den_dienst_amadeus_ki_nicht(self):
+        produktiv = yaml.safe_load((PAKET / 'config' / 'semantic_perception_params.yaml').read_text(encoding='utf-8'))
+        produktiv = produktiv['semantic_perception']['ros__parameters']
+        self.assertNotEqual(self.p['service_name'], produktiv['service_name'])
+        self.assertFalse(self.p['publish_catalog'])
+        self.assertNotIn('catalog_topic', self.p)
+
+    def test_probe_im_stand(self):
+        self.assertEqual(self.p['global_frame'], 'base_link')
+        self.assertEqual(self.p['depth_mode'], 'flaeche')
+        self.assertTrue(self.p['compressed_input'])
+        self.assertEqual(self.p['rgb_topic'], '/oak/semantic/rgb/compressed')
+        self.assertIn(self.p['depth_mode'], knoten.TIEFEN_ARTEN)
+
+
+if __name__ == '__main__':
+    unittest.main()
