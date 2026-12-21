@@ -17,6 +17,9 @@ Amadeus nicht bewegen:
     Raddrehung roh und den Kreisel roh, „best effort“; keine
     Action-Themen), sendet nichts und endet selbst, wenn die Höchstdauer um
     ist oder der beobachtete Start (``--solange-pid``) nicht mehr läuft.
+    Seit K-6v holt er die Nachrichten im Takt ab (ohne Executor, niedrige
+    Priorität) und legt sie mit der Zeit ihres Senders ab: Er braucht rund
+    ein Fünftel der Rechenzeit, und sein Rückstand verfälscht keine Zeiten.
     Danach eine Zusammenfassung ``<ausgabe>-aufzeichnung.json``.
     Die Aufzeichnung enthält Karte, Kostenkarte, Scans und Lage: Sie bleibt am
     Jetson (wie jede ROS-Aufzeichnung, AGENTS.md Regel 5) und gehört nie ins
@@ -121,7 +124,7 @@ if str(_BAUSTEINE) not in sys.path:
     sys.path.insert(0, str(_BAUSTEINE))
 
 # Diese Zeile steht wörtlich im Kopf des Berichts (grep findet sie im Quelltext).
-STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 10'
+STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 11'
 WERKZEUG = STAND_DER_AUSWERTUNG[len('Stand der Auswertung '):]
 
 # --- feste Größen (aus den Profilen der Raumfahrt) -------------------------
@@ -177,6 +180,12 @@ QOS = {'/tf': (True, False, 200), '/tf_static': (True, True, 100), '/map': (True
        # Räder mit etwa 50 Hz, Kreisel mit 100 Hz (poll_rate_hz)
        RAD_ODOM: (False, False, 50), KREISEL_ROH: (False, False, 200)}
 KNOTEN_NAME = 'raumfahrt_messung_aufzeichnung'   # raumfahrt_pruefen.BEOBACHTER
+# Der Aufzeichner soll die Fahrt nicht stören (K-6v: Last 9 bis 16 auf sechs
+# Kernen): niedrige Priorität, und der Schreiber legt aus einem eigenen Faden
+# ab, statt jede Nachricht einzeln auf die Platte zu bringen.
+AUFZEICHNER_NICE = 10
+AUFZEICHNER_PUFFER_B = 32 * 1024 * 1024
+ABHOLEN_S = 0.02           # Takt des Abholens; die Tiefen in QOS reichen für über 1 s
 KARTE = 'map'
 BASIS = 'base_link'
 KONTUR_M = 0.28            # global_costmap robot_radius (nav2_params_real.yaml)
@@ -1075,6 +1084,10 @@ MAX_MOTOR_RPM = 700.0       # base_hardware_params.yaml; Encoderschritte über d
 # braucht unter der Rampe des Glätters bis 3 s). Gewählt wird die erste
 # Spitze, deren Korrelation höchstens 0,01 unter der besten liegt; darunter
 # 0,3 gilt der Verzug als unklar.
+# Lücke zwischen zwei Befehlen eines Glieds (Takt 0,05 s); länger als die
+# zweite Grenze ist eine Pause (kein Ziel in Nav2)
+STOCKUNG_S = 0.2
+STOCKUNG_HOECHSTENS_S = 5.0
 VERZUG_BIS_S = 4.0
 VERZUG_BREITE_R = 0.01
 VERZUG_MIN_R = 0.3
@@ -1105,6 +1118,49 @@ def halten(t_q, werte, zeiten, alter):
     return aus
 
 
+def stockungen(odom_t, odom_e, kette_s):
+    """Stockte ein Glied der Befehlskette, oder hing die Aufzeichnung?
+
+    Gezählt sind Lücken zwischen zwei empfangenen Befehlen eines Glieds von
+    STOCKUNG_S bis STOCKUNG_HOECHSTENS_S (länger: eine Pause). /odom trägt den
+    Stempel seines Senders: Kam es in der Lücke um mindestens die Hälfte der
+    Lücke zu spät an, war die Aufzeichnung nicht an der Reihe, und die Lücke
+    sagt nichts über den Roboter. Kam es pünktlich, stockte der Sender. Ohne
+    /odom in der Lücke: unklar. ``odom_e`` ist der Empfang im Bezug der
+    Stempel (Median abgezogen). None ohne /odom."""
+    odom_t, odom_e = np.asarray(odom_t, dtype=float), np.asarray(odom_e, dtype=float)
+    if len(odom_t) < 2:
+        return None
+    spaet = odom_e - odom_t
+    glieder = []
+    for thema, (zeiten, _v, _w) in kette_s.items():
+        zeiten = np.sort(np.asarray(zeiten, dtype=float))
+        dauer = np.diff(zeiten)
+        treffer = np.flatnonzero((dauer > STOCKUNG_S) & (dauer <= STOCKUNG_HOECHSTENS_S))
+        if not len(treffer):
+            continue
+        ursache = {'aufzeichnung': 0, 'sender': 0, 'unklar': 0}
+        for i in treffer:
+            drin = spaet[np.searchsorted(odom_t, zeiten[i], side='right'):
+                         np.searchsorted(odom_t, zeiten[i + 1], side='left')]
+            ursache['unklar' if not len(drin) else
+                    'aufzeichnung' if drin.max() >= 0.5 * dauer[i] else 'sender'] += 1
+        glieder.append({'thema': thema, 'luecken': int(len(treffer)),
+                        'groesste_s': float(dauer[treffer].max()), **ursache})
+    return {'odom_spaet_99_s': float(np.percentile(spaet, 99)),
+            'odom_spaet_max_s': float(spaet.max()), 'glieder': glieder}
+
+
+def stockungen_text(s) -> str:
+    teile = [f"{KETTE_NAMEN.get(g['thema'], g['thema'])} {g['luecken']} (größte "
+             f"{komma(g['groesste_s'], 2)} s; Aufzeichnung hing {g['aufzeichnung']}, "
+             f"Sender stockte {g['sender']}, unklar {g['unklar']})" for g in s['glieder']]
+    return (f"Lücken über {komma(STOCKUNG_S, 1)} s in der Befehlskette, Ursache nach dem "
+            f"Empfang von /odom: {'; '.join(teile) if teile else 'keine'}. /odom kam "
+            f"höchstens {komma(s['odom_spaet_max_s'], 2)} s zu spät an "
+            f"(99 %: {komma(s['odom_spaet_99_s'], 2)} s)")
+
+
 def verzug(a, b, takt=KETTE_TAKT_S, bis_s=VERZUG_BIS_S, schwelle=W_KLEIN):
     """Um wie viele Sekunden ``b`` hinter ``a`` herläuft.
 
@@ -1114,13 +1170,14 @@ def verzug(a, b, takt=KETTE_TAKT_S, bis_s=VERZUG_BIS_S, schwelle=W_KLEIN):
     Spitze mit höchstens 0,01 unter der besten Korrelation (eine Nebenspitze
     eine Periode später gewinnt so nicht); ``bereich`` ist das zusammen-
     hängende Stück um sie mit dieser Korrelation, ``am_rand``: es reicht bis
-    zur Suchgrenze, der Verzug kann größer sein. Beste Korrelation unter 0,3:
-    ``s`` None (unklar)."""
+    zur Suchgrenze (oder ans Ende eines kurzen Abschnitts), der Verzug kann
+    größer sein. Beste Korrelation unter 0,3: ``s`` None (unklar)."""
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
     r = {}
-    grenze = int(round(bis_s / takt))
+    # nie weiter als der Abschnitt lang ist (K-6v, Lauf 3: Abbruch)
+    grenze = min(int(round(bis_s / takt)), len(a) - 1)
     for k in range(grenze + 1):
-        x = a[:len(a) - k] if k else a
+        x = a[:len(a) - k]
         y = b[k:]
         m = np.isfinite(x) & np.isfinite(y) & ((np.abs(x) >= schwelle) | (np.abs(y) >= schwelle))
         if m.sum() < 20 or np.std(x[m]) < 1e-6 or np.std(y[m]) < 1e-6:
@@ -1138,7 +1195,7 @@ def verzug(a, b, takt=KETTE_TAKT_S, bis_s=VERZUG_BIS_S, schwelle=W_KLEIN):
         k1 += 1
     spitze = max(range(k0, k1 + 1), key=lambda k: r[k])
     return {'s': round(spitze * takt, 2), 'korrelation': r[spitze],
-            'bereich': (round(k0 * takt, 2), round(k1 * takt, 2)), 'am_rand': k1 >= grenze}
+            'bereich': (round(k0 * takt, 2), round(k1 * takt, 2)), 'am_rand': k1 >= max(r)}
 
 
 def verzug_text(v) -> str:
@@ -1776,7 +1833,20 @@ LOG_MUSTER = (('kollision', 'detected collision ahead'),
               ('kein_weg', KEIN_WEG_TEXTE),
               ('navfn', 'legal potential was found'),
               ('halt', 'Robot to stop due to'))
-LOG_INFO = ('Robot to stop due to',)          # INFO-Zeilen, die mitgelesen werden
+# Was Amadeus selbst behebt (KONZEPT 10.42), aus den Zeilen von Fahrtor und
+# Missionsdienst. Eine Raumfahrt aus der App besteht seitdem oft aus mehreren
+# Fahrten von Nav2; ihre Nummer steht in der Zeile vor dem Losfahren.
+SELBST_MUSTER = (('sensorhalte', 'Sensorpruefung haelt an:'),
+                 ('sensor_weiter', 'Sensoren wieder gesund: Die laufende'),
+                 ('sperre_geloest', 'HWT-Sperre ohne Erkunder geloest'),
+                 ('weiter', 'Raumfahrt geht von selbst weiter ('),
+                 ('gedreht', 'beginnt (Fenster'),
+                 ('vorgefahren', 'beginnt gerade vorwaerts'))
+WARTET_GRUND = re.compile(r'Raumfahrt wartet im Stand \(Grund (\w+)')
+WEITER_VERSUCH = re.compile(r'Raumfahrt geht von selbst weiter \(Versuch (\d+)\)')
+# INFO-Zeilen, die mitgelesen werden
+LOG_INFO = ('Robot to stop due to', 'Raumfahrt geht von selbst weiter',
+            'HWT-Sperre ohne Erkunder geloest')
 WAECHTER = 'localization_guard'
 ZIEL_IM_TEXT = re.compile(r'\((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)')
 
@@ -2208,6 +2278,32 @@ def _sicher(funktion, *args):
         return None
 
 
+def selbst_zaehlen(zeilen, start, ende) -> dict:
+    """Zeilen (t, Text) eines Zeitraums [start, ende) nach SELBST_MUSTER, dazu
+    die Gründe, aus denen eine Raumfahrt wartete."""
+    aus = {name: 0 for name, _ in SELBST_MUSTER}
+    aus['gewartet'] = {}
+    for t, text in zeilen:
+        if start <= t < ende:
+            for name, muster in SELBST_MUSTER:
+                aus[name] += muster in text
+            m = WARTET_GRUND.search(text)
+            if m:
+                aus['gewartet'][m[1]] = aus['gewartet'].get(m[1], 0) + 1
+    return aus
+
+
+def selbst_zeile(s, einzug='  ') -> str | None:
+    if not s or not any(s.values()):
+        return None
+    gruende = ', '.join(f'{g} {n}' for g, n in sorted(s['gewartet'].items()))
+    return (f"{einzug}Von selbst weiter (KONZEPT 10.42): gewartet "
+            f"{sum(s['gewartet'].values())}{f' ({gruende})' if gruende else ''}, wieder "
+            f"losgefahren {s['weiter']}; Sensorhalte {s['sensorhalte']}, danach dieselbe Fahrt "
+            f"weiter {s['sensor_weiter']}, Sperre im Stand gelöst {s['sperre_geloest']}; "
+            f"umgesehen: gedreht {s['gedreht']}, vorgefahren {s['vorgefahren']}")
+
+
 def log_zaehlen(zeilen, start, ende) -> dict:
     """Zeilen (t, Text) eines Zeitraums [start, ende) nach LOG_MUSTER gezählt.
     „collision ahead“ zählt Zeilen des Reglers (20 je Sekunde), keine Ereignisse."""
@@ -2423,12 +2519,19 @@ def bericht_text(e: dict) -> str:
                  + ('' if _klemme_wirkt(d['klemme_rad']) else ' – kann nicht greifen'))
     z.append(f"Zeitbezug (Empfang minus Zeitstempel, Median): Baumlog "
              f"{komma(a['versatz_baum_s'], 3)} s, Odometrie {komma(a['versatz_lage_s'], 3)} s")
+    if a.get('stockungen'):
+        z.append(stockungen_text(a['stockungen']))
+    zeile = selbst_zeile(e.get('selbst'), einzug='Ganze Aufzeichnung: ')
+    if zeile:
+        z.append(zeile)
     z.append(f"Fahrten erkannt aus: {e.get('fahrten_quelle', '–')}")
     if not e['fahrten']:
         z.append('Keine Fahrt erkannt.')
     for f in e['fahrten']:
         z.append('')
-        z.append(f"Fahrt {f['nr']}: {komma(f['dauer_s'], 1)} s, Ausgang {f['ausgang']}")
+        z.append(f"Fahrt {f['nr']}: {komma(f['dauer_s'], 1)} s, Ausgang {f['ausgang']}"
+                 + (f" – Fortsetzung desselben Auftrags (Versuch {f['versuch']})"
+                    if f.get('versuch', 1) > 1 else ''))
         b = f.get('bewegung')
         if b:
             z.append(f"  Bewegung (Odometrie): Weg {komma(b['weg_m'])} m, Drehung "
@@ -2510,6 +2613,9 @@ def bericht_text(e: dict) -> str:
         z.append('  Laser zur Karte (mittlerer Abstand der Punkte an bekannten Wänden): '
                  + passung_zeile(f['passung']))
         z.extend(stand_zeilen(f))
+        zeile = selbst_zeile(f.get('selbst'))
+        if zeile:
+            z.append(zeile)
         z.extend(lagepruefung_zeilen(f.get('lagepruefung'), f.get('lagepruefung_aufgezeichnet')))
         zeile = ohne_befehl_regel_zeile(f.get('ohne_befehl_regel'), 'der Fahrt')
         if zeile:
@@ -5948,6 +6054,13 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         f['stand'] = _sicher(stand_auswerten, stand, s, e)
         f['treffer'] = _sicher(treffer_auswerten, tr_t, tr_q, s, e) if len(tr_t) else None
         f['log'] = log_zaehlen(log_s, s, f['log_bis'])
+        f['selbst'] = selbst_zaehlen(log_s, s, f['log_bis'])
+        # Fortsetzung desselben Auftrags: Zeile zwischen der Fahrt davor und
+        # dem Losfahren (1 s Spiel zwischen Log und Baumlog)
+        davor = fahrten[i - 1]['ende_s'] - 1.0 if i else -math.inf
+        nummern = [int(m[1]) for t, x in log_s if davor <= t <= s + 1.0
+                   for m in [WEITER_VERSUCH.search(x)] if m]
+        f['versuch'] = nummern[-1] if nummern else 1
         f['kein_weg'] = [b for t, b in kein_weg if s <= t < f['log_bis']]
         nps = f['neuplanen']
         f['neuplanen_abstaende'] = [b - a for a, b in zip(nps, nps[1:])]
@@ -6225,6 +6338,7 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         'werkzeug': WERKZEUG,
         'fehler_auswertung_4': [list(x) for x in FEHLER_AUSWERTUNG_4],
         'pausen': pausen, 'waechter': waechter, 'notaus': notaus,
+        'selbst': selbst_zaehlen(log_s, -math.inf, math.inf),
         'wiederfinden': wiederfinden,
         'freikommen': freikommen,
         'freikommen_b': freikommen_b,
@@ -6237,7 +6351,8 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
                        'quelle': grenze_quelle},
         'aufzeichnung': {'name': pfad.name, 'dauer_s': max(0.0, t_letzt - t_erst),
                          'nachrichten': zaehler, 'versatz_baum_s': vb,
-                         'versatz_lage_s': vl},
+                         'versatz_lage_s': vl,
+                         'stockungen': _sicher(stockungen, odom_t, odom_e, kette_s)},
         'fahrten': fahrten, 'fahrten_quelle': quelle, 'versatz': versatz,
         'drehfehler_odom': drehfehler, 'scan': scan,
         'passung_gesamt': passung_gesamt,
@@ -6299,6 +6414,13 @@ def _qos(thema: str):
         durability=DurabilityPolicy.TRANSIENT_LOCAL if dauerhaft else DurabilityPolicy.VOLATILE)
 
 
+def _sendezeit(angaben) -> int:
+    """Zeit des Senders [ns]; Humble gibt ein dict, neuere Stände ein Objekt."""
+    wert = (angaben.get('source_timestamp', 0) if isinstance(angaben, dict)
+            else getattr(angaben, 'source_timestamp', 0))
+    return wert if isinstance(wert, int) else 0
+
+
 def aufzeichnen(ausgabe: Path, hoechstens_s: float, solange_pid=None) -> dict:
     """Eigener, nur lesender Aufzeichner (ein rclpy-Knoten, rosbag2_py als Schreiber).
 
@@ -6319,6 +6441,10 @@ def aufzeichnen(ausgabe: Path, hoechstens_s: float, solange_pid=None) -> dict:
     from rosidl_runtime_py.utilities import get_message
 
     zusammenfassung = ausgabe.with_name(ausgabe.name + '-aufzeichnung.json')
+    try:
+        os.nice(max(0, AUFZEICHNER_NICE - os.nice(0)))
+    except OSError:
+        pass
     info = {'ausgabe': str(ausgabe), 'knoten': KNOTEN_NAME, 'themen': list(THEMEN),
             'beginn': time.time(), 'hoechstens_s': hoechstens_s, 'solange_pid': solange_pid,
             'pid': os.getpid()}
@@ -6338,10 +6464,12 @@ def aufzeichnen(ausgabe: Path, hoechstens_s: float, solange_pid=None) -> dict:
     halter = {'schreiber': rosbag2_py.SequentialWriter()}
     schreiber = halter['schreiber']
     optionen = rosbag2_py.StorageOptions(uri=str(ausgabe), storage_id='sqlite3')
-    try:
-        optionen.storage_preset_profile = 'resilient'   # SQLite-WAL wie hwt_diagnose_record
-    except (AttributeError, TypeError):
-        pass
+    for name, wert in (('storage_preset_profile', 'resilient'),   # SQLite-WAL
+                       ('max_cache_size', AUFZEICHNER_PUFFER_B)):
+        try:
+            setattr(optionen, name, wert)
+        except (AttributeError, TypeError):
+            pass
     schreiber.open(optionen, rosbag2_py.ConverterOptions(
         input_serialization_format='cdr', output_serialization_format='cdr'))
     for i, (thema, typ) in enumerate(TYPEN.items()):
@@ -6361,19 +6489,36 @@ def aufzeichnen(ausgabe: Path, hoechstens_s: float, solange_pid=None) -> dict:
     zaehler = {t: 0 for t in THEMEN}
     fehler = []
 
-    def rueckruf(thema):
-        def schreiben(daten):
-            try:
-                halter['schreiber'].write(thema, daten, time.time_ns())
-                zaehler[thema] += 1
-            except Exception as f:  # noqa: BLE001 - als Befund festhalten
-                if len(fehler) < 5:
-                    fehler.append(f'{thema}: {type(f).__name__}: {f}')
-        return schreiben
+    abos = {thema: knoten.create_subscription(
+        get_message(TYPEN[thema]), thema, lambda _daten: None, _qos(thema), raw=True)
+        for thema in THEMEN}
+    ab_ns = time.time_ns()
 
-    for thema in THEMEN:
-        knoten.create_subscription(get_message(TYPEN[thema]), thema, rueckruf(thema),
-                                   _qos(thema), raw=True)
+    def abholen():
+        """Alle wartenden Nachrichten ablegen, dann kurz schlafen.
+
+        Ohne Executor: Er baut für jede Nachricht seine Warteliste neu, das
+        kostete den größten Teil der Rechenzeit. Zeit ist die des Senders
+        (source_timestamp); so verschiebt ein später Aufzeichner nichts. Was
+        vor dem Beginn gesendet wurde (/map, /tf_static), zählt ab Empfang.
+        """
+        for thema, abo in abos.items():
+            for _ in range(QOS[thema][2]):
+                with abo.handle:
+                    empfangen = abo.handle.take_message(abo.msg_type, True)
+                if empfangen is None:
+                    break
+                daten, angaben = empfangen
+                gesendet = _sendezeit(angaben)
+                try:
+                    halter['schreiber'].write(
+                        thema, daten, gesendet if gesendet >= ab_ns else time.time_ns())
+                    zaehler[thema] += 1
+                except Exception as f:  # noqa: BLE001 - als Befund festhalten
+                    if len(fehler) < 5:
+                        fehler.append(f'{thema}: {type(f).__name__}: {f}')
+        time.sleep(ABHOLEN_S)
+
     print(f'Aufzeichnung gestartet: Knoten {KNOTEN_NAME}, PID {os.getpid()}, '
           f'{len(THEMEN)} Themen, höchstens {komma(hoechstens_s, 0)} s', flush=True)
     gemeldet = {'ja': False}
@@ -6393,7 +6538,7 @@ def aufzeichnen(ausgabe: Path, hoechstens_s: float, solange_pid=None) -> dict:
     try:
         info['grund'] = warten_bis_stopp(
             stopp, hoechstens_s, solange_pid,
-            drehen=lambda: rclpy.spin_once(knoten, timeout_sec=0.1),
+            drehen=abholen,
             zwischenstand=zwischenstand)
     finally:
         knoten.destroy_node()

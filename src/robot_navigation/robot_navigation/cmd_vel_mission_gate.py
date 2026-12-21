@@ -3911,6 +3911,8 @@ class CmdVelMissionGate(Node):
                 ('HOLD', 'RECOVERY_VALIDATION', 'TERMINAL_FAULT')):
             if not getattr(self, '_hwt_resume_pending', False):
                 self._hwt_hold_sequence = None
+                if getattr(self, '_hwt_selbstheilung', False) is True:
+                    self.get_logger().warn(f'Sensorpruefung haelt an: {hwt_failure}')
             self._hwt_resume_pending = True
         if getattr(self, '_hwt_selbstheilung', False) is True and health_status is not None:
             CmdVelMissionGate._hwt_silence_tick(self, health_status)

@@ -1106,6 +1106,21 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Werkzeugen (`BEOBACHTER`); als Sender oder Kunde einer Aktion zählt er
   weiter als fremd. Die Aufzeichnung enthält Karte, Scans und Lage: **nur
   lokal**, nie ins Repository.
+  Seit K-6v holt er die Nachrichten alle 20 ms ohne Executor ab, läuft mit
+  Priorität „nice 10“ und legt sie mit der **Zeit des Senders** ab (vorher
+  Zeit des Empfangs). Mit den Raten aus K-6v braucht er hier 4 statt 19 %
+  eines Kerns (Cloud-Rechner; am Jetson noch zu messen), und sein eigener
+  Rückstand erscheint nicht mehr als Lücke der Befehlskette. Was vor seinem
+  Beginn gesendet wurde (`/map`, `/tf_static`), zählt ab Empfang.
+- **Lücken und Selbsthilfe (Stand „raumfahrt_messung 11“, 21.12.2026).**
+  Im Kopf steht je Glied der Befehlskette, wie oft über 0,2 s nichts kam und
+  ob dabei die Aufzeichnung hing (`/odom` kam ebenfalls verspätet an) oder
+  der Sender stockte; das gilt auch für alte Aufzeichnungen. Dazu, gezählt
+  aus den Logzeilen (KONZEPT 10.42): warum eine Raumfahrt wartete, wie oft
+  sie von selbst wieder losfuhr, Sensorhalte und ihre Lösung, Umsehen
+  (gedreht, vorgefahren). Eine Fahrt von Nav2, die denselben Auftrag
+  fortsetzt, trägt „Fortsetzung desselben Auftrags (Versuch n)“. Berichtigt:
+  Ein Abschnitt kürzer als 4 s brach die Auswertung ab (K-6v, Lauf 3).
 - **Auswerten** liest die fertige Aufzeichnung zweimal (erst TF, Odometrie,
   Baumlog, Wege; dann Scans und Kostenkarten nur, wo nötig). Je Fahrt
   (aus dem Baumlog, Wurzel „Raumfahrt“; das Ende der letzten Fahrt schreibt
@@ -1566,7 +1581,7 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
 
   ```bash
   cd ~/roboter_worktrees/selbstheilung-v2 && git pull --ff-only
-  grep -c 'Stand der Auswertung raumfahrt_messung 10' tools/kartierung/raumfahrt_messung.py  # 1
+  grep -c 'Stand der Auswertung raumfahrt_messung 11' tools/kartierung/raumfahrt_messung.py  # 1
 
   # Tests MIT geladener ROS-Umgebung (ohne sie fehlen rosbag2_py und die
   # Nachrichtentypen – dann nicht weiter)
@@ -1612,7 +1627,7 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   ```
 
   Erwartung: Die erste Zeile endet mit „Stand der Auswertung
-  raumfahrt_messung 10“ (seit 14.12.2026 abends; vorher 9, davor 8). Teil C beginnt mit „Freikommen, wann der Anlass
+  raumfahrt_messung 11“ (seit 21.12.2026; vorher 10, davor 9). Teil C beginnt mit „Freikommen, wann der Anlass
   entsteht (Auswertung 6, Teil C; …): N Ereignis(se): …“ und hat je
   Ereignis sieben Zeilen („Ereignis k (Fahrt …)“, „Regler
   (/cmd_vel_nav_raw) …“, „Fahrtor (/cmd_vel_nav) …“, „Bewegung (/odom) …“,

@@ -821,7 +821,7 @@ class DurchlaufAuswertung7Test(unittest.TestCase):
         self.assertAlmostEqual(d['ohne_polster']['anteil_mit_punkt'], 1.0)
 
     def test_bericht_nur_zahlen_und_stand(self):
-        self.assertIn('Stand der Auswertung raumfahrt_messung 10', self.text.splitlines()[0])
+        self.assertIn('Stand der Auswertung raumfahrt_messung 11', self.text.splitlines()[0])
         self.assertIn('Kreisel, Räder und eigene Laserpunkte (Auswertung 7, P-G3 und P-G7):',
                       self.text)
         self.assertIn('(a) VORSCHLAG (nicht übernommen', self.text)

@@ -124,7 +124,7 @@ def test_wechsel_von_ruhe_ohne_auftrag_zur_fahrt_zaehlt_neu():
 def test_echter_aussetzer_haelt_an_heilt_und_die_fahrt_geht_weiter():
     """Mit der echten Pruefung: Halt, 1 s gesund, dann faehrt der naechste Befehl."""
     from robot_state_estimation.hwt601_fusion_health import Hwt601FusionHealth
-    gate, vorlage, output, status, _ = fahrendes_tor()
+    gate, vorlage, output, status, logs = fahrendes_tor()
     health = Hwt601FusionHealth(True, self_healing=True)
     gate._hwt_guard.health = health
     gate._hwt_resume_pending = False
@@ -150,6 +150,9 @@ def test_echter_aussetzer_haelt_an_heilt_und_die_fahrt_geht_weiter():
         quellen(ohne=('wheel',))
         time.sleep(0.02)
     assert health.recovery_state == 'HOLD' and output[-1].linear.x == 0.0
+    # Der Grund steht einmal je Halt im Log (Auswertung der naechsten Fahrt)
+    gruende = [zeile for zeile in logs if zeile.startswith('Sensorpruefung haelt an: ')]
+    assert len(gruende) == 1 and 'wheel' in gruende[0], logs
     gemeldet = json.loads(status[-1].data)
     assert gemeldet['hwt_motion_ready'] is False
     assert gemeldet['selbstheilung']['aktiv'] is True

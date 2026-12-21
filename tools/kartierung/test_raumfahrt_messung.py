@@ -634,6 +634,87 @@ class BefehlsketteTest(unittest.TestCase):
         self.assertIsNone(unklar['s'])
         self.assertIn('unklar', rm.verzug_text(unklar))
 
+    def test_verzug_kurzer_abschnitt(self):
+        """K-6v, Lauf 3: Ein Abschnitt kürzer als die Suchgrenze (4 s) brach die
+        ganze Auswertung ab. Gesucht wird, so weit die Proben reichen."""
+        t = np.arange(0.0, 3.0, 0.05)
+        a = 0.3 + 0.1 * np.sin(2.0 * np.pi * t / 1.5)
+        for n in (60, 50, 21, 20, 1, 0):
+            v = rm.verzug(a[:n], a[:n])
+            self.assertEqual(None if v is None else v['s'], 0.0 if n >= 20 else None, n)
+        b = np.interp(t - 0.3, t, a, left=0.3)
+        self.assertAlmostEqual(rm.verzug(a, b)['s'], 0.3, delta=0.06)
+        # reicht es bis ans Ende der prüfbaren Verschiebungen: am Rand
+        rampe = np.linspace(0.1, 0.4, 40)
+        self.assertTrue(rm.verzug(rampe, rampe)['am_rand'])
+
+    def test_stockungen_aufzeichnung_oder_sender(self):
+        """Kam /odom in der Lücke verspätet an, hing die Aufzeichnung."""
+        t = np.arange(0.0, 10.0, 0.05)
+        empfang = t.copy()
+        haengt = (t > 2.0) & (t < 2.5)               # Empfang erst bei 2,5 s
+        empfang[haengt] = 2.5
+        regler = [x for x in t if not haengt[int(round(x / 0.05))]
+                  and not 6.0 < x < 6.4]             # Sender schweigt 0,4 s
+        kette = {'/cmd_vel_nav_raw': (regler, None, None),
+                 '/cmd_vel_nav': (list(t[t < 3.0]) + [9.5], None, None),   # Pause
+                 '/cmd_vel': ([], None, None)}
+        s = rm.stockungen(t, empfang, kette)
+        glied, = s['glieder']
+        self.assertEqual((glied['thema'], glied['luecken'], glied['aufzeichnung'],
+                          glied['sender'], glied['unklar']), ('/cmd_vel_nav_raw', 2, 1, 1, 0))
+        self.assertAlmostEqual(glied['groesste_s'], 0.5, delta=0.051)
+        self.assertAlmostEqual(s['odom_spaet_max_s'], 0.45, delta=0.01)
+        text = rm.stockungen_text(s)
+        self.assertIn('Regler 2 (größte 0,50 s; Aufzeichnung hing 1, Sender stockte 1', text)
+        # ohne /odom in der Lücke: unklar; ohne /odom: keine Aussage
+        ohne = t[(t < 5.9) | (t > 6.5)]
+        glied, = rm.stockungen(ohne, ohne, {'/cmd_vel_nav_raw': kette['/cmd_vel_nav_raw']})[
+            'glieder']
+        self.assertEqual((glied['sender'], glied['unklar']), (1, 1))
+        self.assertIsNone(rm.stockungen([], [], kette))
+        self.assertIn('keine', rm.stockungen_text(rm.stockungen(t, t, {})))
+
+    def test_selbst_behoben_aus_den_logzeilen(self):
+        """Die Zeilen kommen wörtlich aus Fahrtor und Missionsdienst."""
+        quellen = ''.join(
+            (Path(rm.__file__).resolve().parents[2] / 'src' / pfad).read_text(encoding='utf-8')
+            for pfad in ('robot_navigation/robot_navigation/cmd_vel_mission_gate.py',
+                         'mission_manager/mission_manager/mission_manager_node.py'))
+        for muster in ('Sensorpruefung haelt an: {', 'Sensoren wieder gesund: Die laufende',
+                       'HWT-Sperre ohne Erkunder geloest', "f'(Fenster {",
+                       "f'gerade vorwaerts (Schritt '", "beginnt '",
+                       "WEITERFAHREN_WARTET_LOG = 'Raumfahrt wartet im Stand'",
+                       "{WEITERFAHREN_WARTET_LOG} (Grund {grund}, Versuch '",
+                       "WEITERFAHREN_SENDET_LOG = 'Raumfahrt geht von selbst weiter'",
+                       "{WEITERFAHREN_SENDET_LOG} (Versuch {fahrt.versuche})."):
+            self.assertIn(muster, quellen)
+        zeilen = [
+            (1.0, 'Sensorpruefung haelt an: wheel_stale'),
+            (2.4, 'Sensoren wieder gesund: Die laufende Raumfahrt geht weiter (Halt 1.1 s, …)'),
+            (3.0, 'Raumfahrt wartet im Stand (Grund weg, Versuch 1, seit 4 s ohne Fortschritt).'),
+            (3.5, 'Raumfahrt wartet im Stand: Der Weg ist frei.'),
+            (5.0, 'Raumfahrt geht von selbst weiter (Versuch 2).'),
+            (6.0, 'Raumfahrt wartet im Stand (Grund standort, Versuch 2, seit 1 s ohne …).'),
+            (6.5, 'HWT-Sperre ohne Erkunder geloest: Quellen gesund, die Raumfahrt wartet, …'),
+            (7.0, 'Umsehen-Fenster 1 beginnt (Fenster 1 von 3 in diesem Verlust).'),
+            (8.0, 'Umsehen-Fenster 2 beginnt gerade vorwaerts (Schritt 1 von 3 in …).'),
+            (9.0, 'detected collision ahead')]
+        s = rm.selbst_zaehlen(zeilen, 0.0, 9.0)
+        self.assertEqual(s, {'sensorhalte': 1, 'sensor_weiter': 1, 'sperre_geloest': 1,
+                             'weiter': 1, 'gedreht': 1, 'vorgefahren': 1,
+                             'gewartet': {'weg': 1, 'standort': 1}})
+        self.assertEqual(rm.selbst_zaehlen(zeilen, 5.0, 6.0)['weiter'], 1)
+        text = rm.selbst_zeile(s)
+        self.assertIn('gewartet 2 (standort 1, weg 1), wieder losgefahren 1', text)
+        self.assertIn('gedreht 1, vorgefahren 1', text)
+        self.assertIsNone(rm.selbst_zeile(rm.selbst_zaehlen(zeilen, 9.0, 10.0)))
+        self.assertIsNone(rm.selbst_zeile(None))
+        # INFO-Zeilen kommen nur mit, wenn der Leser sie auswählt
+        for zeile in ('Raumfahrt geht von selbst weiter (Versuch 2).',
+                      'HWT-Sperre ohne Erkunder geloest: Quellen gesund'):
+            self.assertTrue(any(m in zeile for m in rm.LOG_INFO))
+
     def test_regler_ueber_0_2_begrenzt(self):
         """Amadeus dreht mit 0,42 rad/s links, der Zielpunkt liegt rechts: RPP will
         −0,2, darf aber nur 0,1 unter /odom – der Befehl ist +0,32 (über 0,2)."""
@@ -1159,7 +1240,7 @@ class DurchlaufTest(unittest.TestCase):
 
     def test_auswertung_4_im_guten_lauf(self):
         # Stand der Auswertung seit Auswertung 7; geprüft auch in WiederfindenTextTest
-        self.assertEqual(self.e['werkzeug'], 'raumfahrt_messung 10')
+        self.assertEqual(self.e['werkzeug'], 'raumfahrt_messung 11')
         f = self.e['fahrten'][0]
         self.assertGreater(f['treffer']['median'], 0.9)
         self.assertGreater(f['treffer']['schlechteste'], 0.9)
@@ -1724,17 +1805,20 @@ class AufzeichnerMitRosTest(unittest.TestCase):
             tf_pub = knoten.create_publisher(TFMessage, '/tf', 100)
             cmd_pub = knoten.create_publisher(Twist, '/cmd_vel', 10)
             time.sleep(1.0)
+            kind_beginn = time.time()
             kind = subprocess.Popen([sys.executable, str(Path(rm.__file__)), 'aufzeichnen',
                                      '--ausgabe', str(aus), '--hoechstens', '9'],
                                     env=umgebung, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             t0 = time.monotonic()
+            gesendet = []
             while time.monotonic() - t0 < 7.5:
                 s = LaserScan()
                 s.header.frame_id = 'laser_frame'
                 s.ranges = [1.0] * 10
                 scan_pub.publish(s)
                 tf_pub.publish(TFMessage())
+                gesendet.append(time.time())
                 cmd_pub.publish(Twist())
                 if graph is None and time.monotonic() - t0 > 4.0 and \
                         rm.KNOTEN_NAME in knoten.get_node_names():
@@ -1743,6 +1827,7 @@ class AufzeichnerMitRosTest(unittest.TestCase):
                              knoten.get_service_names_and_types_by_node(rm.KNOTEN_NAME, '/'),
                              knoten.get_subscriptions_info_by_topic('/cmd_vel'),
                              knoten.get_publishers_info_by_topic('/cmd_vel'))
+                    prioritaet = os.getpriority(os.PRIO_PROCESS, kind.pid)
                 time.sleep(0.1)
             ausgabe, _ = kind.communicate(timeout=60)
             knoten.destroy_node()
@@ -1769,6 +1854,14 @@ class AufzeichnerMitRosTest(unittest.TestCase):
         self.assertGreaterEqual(n.get('/scan_normiert', 0), 20)
         self.assertGreaterEqual(n.get('/tf', 0), 20)
         self.assertGreaterEqual(n.get('/cmd_vel', 0), 20)
+        # Zeit des Senders, nicht des Abholens (Takt 20 ms); was vor dem Beginn
+        # gesendet wurde (die Karte), zählt ab dem Beginn der Aufzeichnung
+        zeiten = [t for _, _, t in rm._leser(aus, ['/cmd_vel'])]
+        self.assertTrue(all(min(abs(t - g) for g in gesendet) < 0.005 for t in zeiten))
+        self.assertGreaterEqual(min(t for _, _, t in rm._leser(aus, ['/map'])), kind_beginn)
+        self.assertLess(e['aufzeichnung']['dauer_s'], 12.0)
+        # sie stört die Fahrt nicht: niedrige Priorität, Schreiben aus dem Puffer
+        self.assertEqual(prioritaet, rm.AUFZEICHNER_NICE)
 
 
 # --- Auswertung 5 (nach K-6k): Lageprüfung nachgerechnet, Bewegung ohne Befehl --
@@ -1803,9 +1896,9 @@ class StandUndVorgabenTest(unittest.TestCase):
     def test_stand_steht_woertlich_im_quelltext(self):
         # K-6k: Prüfzeilen nur auf Text, der wörtlich im Quelltext steht (grep)
         quelltext = Path(rm.__file__).read_text(encoding='utf-8')
-        self.assertIn('Stand der Auswertung raumfahrt_messung 10', quelltext)
-        self.assertEqual(rm.STAND_DER_AUSWERTUNG, 'Stand der Auswertung raumfahrt_messung 10')
-        self.assertEqual(rm.WERKZEUG, 'raumfahrt_messung 10')
+        self.assertIn('Stand der Auswertung raumfahrt_messung 11', quelltext)
+        self.assertEqual(rm.STAND_DER_AUSWERTUNG, 'Stand der Auswertung raumfahrt_messung 11')
+        self.assertEqual(rm.WERKZEUG, 'raumfahrt_messung 11')
 
     def test_vorgaben_wie_der_lokalisierer(self):
         import re
@@ -2205,6 +2298,8 @@ class KnotenGegenNachrechnungTest(unittest.TestCase):
         from tf2_ros import Buffer
         k = gsl.GlobalScanLocalizer.__new__(gsl.GlobalScanLocalizer)
         k._continuous_pose_check = True
+        # KONZEPT 10.42 (Vorgabe aus)
+        k._several_views, k._settle, k._contour = False, None, None
         k._scan_message = k._scan_received = k._previous_scan = None
         k._map_message = karte
         k._pose_check_scorer = k._pose_check_scorer_map = None
@@ -2556,7 +2651,7 @@ class WiederfindenGutTest(unittest.TestCase):
 
     def test_stand_im_kopf(self):
         self.assertTrue(self.text.splitlines()[0].endswith(
-            ', Stand der Auswertung raumfahrt_messung 10'))
+            ', Stand der Auswertung raumfahrt_messung 11'))
 
     def test_bestaetigt_ohne_verlust(self):
         w = self.e['wiederfinden']
