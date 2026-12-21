@@ -4,13 +4,42 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.1).
 
 ## Nächster Schritt
 
-**Ergebnis mit dem Werkzeug bestätigen:** Christopher hat entschieden: „Glas
-ist kein Fehler“ (E-S9, 21.12.2026). Die Zahlen mit Glas als Grauklasse
-stammen bisher aus einem eigenen Skript des Agenten. Auf dem KI-Rechner ohne
-Modelllauf mit `vergleichen.py --nur-auswerten --grau Glas` bestätigen. Hält
-das Ergebnis, ist llmdet base allein der Sucher. Danach S-2: das Modell in
-den Knoten `semantic_perception` bringen (heute kennt er nur YOLO-World) und
-im Stand den Ort gegen das Maßband prüfen (B3).
+**S-1 ist abgeschlossen.** Sucher wird llmdet base allein (Schwelle 0,34 mit
+der Wortliste aus 14 Suchwörtern, Glas als Grauklasse). Nächste Stufe S-2,
+noch nicht beauftragt: llmdet base in den Knoten `semantic_perception`
+bringen (heute nur YOLO-World), Tiefe über die Fläche des Rahmens statt nur
+der Mitte, Kamera auf etwa 19° einmessen, dann im Stand den Ort einer Tasse
+gegen das Maßband prüfen (B3). Vorher klären: Netzwerkprofil des Dienstes
+`amadeus-ki` (nennt `enp4s0`, der KI-Rechner hängt im WLAN).
+
+## 21.12.2026: S-1 abgeschlossen – llmdet base wird der Sucher
+
+Der lokale Agent hat auf `86c393e` mit dem Werkzeug selbst ausgewertet, ohne
+Modelllauf (Bericht auf dem KI-Rechner, `~/amadeus_bilder/s1_grau_glas_86c393e.log`).
+Die Zahlen aus seinem Skript sind damit bestätigt.
+
+| Regeln | llmdet base | gdino tiny | yoloe-26l | Ergebnis des Werkzeugs |
+|---|---|---|---|---|
+| `--grau Glas` (gilt, E-S9) | Schwelle 0,34: nah 66/69 (96 %), fern 76/82 (93 %), B2 1 von 65, 0,190 s, 2,44 GB | nah 96 %, fern 88 % | nah 94 %, fern 85 % | llmdet base erfüllt allein alle Kriterien |
+| `--eine-klasse-je-ort` | nah 0 %, fern 0 % (Schwelle 0,80) | nah 39 %, fern 4 % | nah 0 %, fern 0 % | kein Modell |
+| beide Regeln | nah 94 %, fern 88 % | nah 96 %, fern 88 % | nah 94 %, fern 85 % | kein Modell (B1 fern) |
+
+**Was daraus folgt:**
+
+- **Sucher:** llmdet base allein, ohne eigenen Prüfer. 0,19 s je Bild
+  reichen für die Weitergabe mit 2 Bildern je Sekunde. Grafikspeicher mit
+  Planer etwa 10 GB.
+- **Die Modelle halten Glas und Tasse nicht auseinander,** auch wenn man sie
+  zwingt, sich je Ort für eine Klasse zu entscheiden. Mit dieser Regel wird
+  es eher schlechter (bei llmdet fern 88 statt 93 %), sie wird nicht
+  verwendet. Im Betrieb wird Amadeus also gelegentlich ein Glas als Tasse
+  melden; Christopher bestätigt jeden Fund mit Bild in der App (E-S4, E-S9).
+- **Die Schwelle 0,34 gilt nur für diese Wortliste** (cup, mug, bottle,
+  drinking glass, bowl, remote control, apple, knife, fork, plate, lamp,
+  spoon, can, tin can). Der Knoten `semantic_perception` arbeitet heute mit
+  fünf Suchwörtern; in S-2 übernimmt er die 14.
+- Grenzen der Messung: ein Bildsatz aus einer Wohnung, ein Tisch, 184 Fotos.
+  Neue Räume oder Gegenstände brauchen einen eigenen Bildsatz.
 
 ## 21.12.2026: Entscheidung E-S9 – Glas ist kein Fehler
 
