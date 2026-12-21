@@ -735,6 +735,12 @@ def main(args=None):
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        # Humble kann beim globalen SIGINT waehrend take_message() statt der
+        # vorgesehenen ExternalShutdownException einen RuntimeError werfen.
+        # Im laufenden Kontext bleibt er sichtbar.
+        if rclpy.ok():
+            raise
     finally:
         node.destroy_node()
         if rclpy.ok():
