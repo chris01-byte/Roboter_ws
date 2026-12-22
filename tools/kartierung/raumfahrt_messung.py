@@ -1151,6 +1151,61 @@ def stockungen(odom_t, odom_e, kette_s):
             'odom_spaet_max_s': float(spaet.max()), 'glieder': glieder}
 
 
+# Halt des Fahrtors: So lange muss es null bleiben, damit er zählt, und so lange wird auf
+# /cmd_vel gewartet. Der Glätter bremst aus 0,12 m/s in 0,4 s; mit zwei Takten der Kette
+# ist /cmd_vel nach spätestens 0,6 s null. In der Simulation (22.12.2026) waren es im
+# Mittel 0,3 s, auf dem überlasteten Rechner dreimal bis zu 1,1 s.
+NACHLAUF_RUHE_S, NACHLAUF_BIS_S, NACHLAUF_LANG_S = 0.8, 3.0, 0.6
+
+
+def tor_nachlauf(kette_s):
+    """Wie lange fährt /cmd_vel weiter, nachdem das Fahrtor auf null ging?
+
+    Gezählt ist jeder Wechsel des Fahrtors (/cmd_vel_nav) von einem Fahrbefehl auf
+    null, nach dem es NACHLAUF_RUHE_S null bleibt und bei dem /cmd_vel noch fuhr.
+    ``offen``: keine Null auf /cmd_vel binnen NACHLAUF_BIS_S. None ohne eines der
+    beiden Themen."""
+    reihen = []
+    for thema in ('/cmd_vel_nav', '/cmd_vel'):
+        t, v, w = (np.asarray(x, dtype=float) for x in kette_s.get(thema, ((), (), ())))
+        if not len(t):
+            return None
+        ordnung = np.argsort(t, kind='stable')
+        reihen.append((t[ordnung], (np.abs(v) + np.abs(w))[ordnung] > 1e-6))
+    (t_tor, faehrt_tor), (t_cmd, faehrt_cmd) = reihen
+    dauern, offen = [], 0
+    for i in np.flatnonzero(faehrt_tor[:-1] & ~faehrt_tor[1:]) + 1:
+        t0 = t_tor[i]
+        if faehrt_tor[i:np.searchsorted(t_tor, t0 + NACHLAUF_RUHE_S, side='right')].any():
+            continue
+        k = np.searchsorted(t_cmd, t0, side='right')
+        if k == 0 or not faehrt_cmd[k - 1]:
+            continue                                  # stand schon (Kollisionsmonitor)
+        null = np.flatnonzero(~faehrt_cmd[k:np.searchsorted(t_cmd, t0 + NACHLAUF_BIS_S,
+                                                            side='right')])
+        if len(null):
+            dauern.append(float(t_cmd[k + null[0]] - t0))
+        else:
+            offen += 1
+    return {'halte': len(dauern) + offen, 'offen': offen,
+            'lang': sum(1 for d in dauern if d > NACHLAUF_LANG_S),
+            'median_s': float(np.median(dauern)) if dauern else None,
+            'p90_s': float(np.percentile(dauern, 90)) if dauern else None,
+            'max_s': max(dauern) if dauern else None}
+
+
+def tor_nachlauf_text(s) -> str:
+    if not s['halte']:
+        return 'Nachlauf nach einem Halt des Fahrtors: kein Halt aus der Fahrt'
+    zeiten = ('' if s['median_s'] is None else
+              f", bis /cmd_vel null im Mittel (Median) {komma(s['median_s'], 2)} s, 90 % "
+              f"{komma(s['p90_s'], 2)} s, höchstens {komma(s['max_s'], 2)} s; über "
+              f"{komma(NACHLAUF_LANG_S, 1)} s: {s['lang']}")
+    return (f"Nachlauf nach einem Halt des Fahrtors: {s['halte']} Halt(e) aus der Fahrt{zeiten}"
+            + (f"; ohne Null binnen {komma(NACHLAUF_BIS_S, 0)} s: {s['offen']}" if s['offen']
+               else ''))
+
+
 def stockungen_text(s) -> str:
     teile = [f"{KETTE_NAMEN.get(g['thema'], g['thema'])} {g['luecken']} (größte "
              f"{komma(g['groesste_s'], 2)} s; Aufzeichnung hing {g['aufzeichnung']}, "
@@ -2521,6 +2576,8 @@ def bericht_text(e: dict) -> str:
              f"{komma(a['versatz_baum_s'], 3)} s, Odometrie {komma(a['versatz_lage_s'], 3)} s")
     if a.get('stockungen'):
         z.append(stockungen_text(a['stockungen']))
+    if a.get('tor_nachlauf'):
+        z.append(tor_nachlauf_text(a['tor_nachlauf']))
     zeile = selbst_zeile(e.get('selbst'), einzug='Ganze Aufzeichnung: ')
     if zeile:
         z.append(zeile)
@@ -6352,7 +6409,8 @@ def auswerten(pfad: Path, drehgrenze=None, vollscan: bool = True,
         'aufzeichnung': {'name': pfad.name, 'dauer_s': max(0.0, t_letzt - t_erst),
                          'nachrichten': zaehler, 'versatz_baum_s': vb,
                          'versatz_lage_s': vl,
-                         'stockungen': _sicher(stockungen, odom_t, odom_e, kette_s)},
+                         'stockungen': _sicher(stockungen, odom_t, odom_e, kette_s),
+                         'tor_nachlauf': _sicher(tor_nachlauf, kette_s)},
         'fahrten': fahrten, 'fahrten_quelle': quelle, 'versatz': versatz,
         'drehfehler_odom': drehfehler, 'scan': scan,
         'passung_gesamt': passung_gesamt,

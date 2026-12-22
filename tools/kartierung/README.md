@@ -1152,7 +1152,11 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
 - **Lücken und Selbsthilfe (Stand „raumfahrt_messung 11“, 21.12.2026).**
   Im Kopf steht je Glied der Befehlskette, wie oft über 0,2 s nichts kam und
   ob dabei die Aufzeichnung hing (`/odom` kam ebenfalls verspätet an) oder
-  der Sender stockte; das gilt auch für alte Aufzeichnungen. Dazu, gezählt
+  der Sender stockte; das gilt auch für alte Aufzeichnungen. Darunter steht
+  der **Nachlauf nach einem Halt des Fahrtors**: wie lange `/cmd_vel` noch
+  fährt, nachdem das Tor auf null ging (Median, 90 %, größter Wert, Zahl über
+  0,6 s). In der Simulation 0,3 s, auf dem überlasteten Rechner dreimal bis zu
+  1,1 s. Dazu, gezählt
   aus den Logzeilen (KONZEPT 10.42): warum eine Raumfahrt wartete, wie oft
   sie von selbst wieder losfuhr, Sensorhalte und ihre Lösung, Umsehen
   (gedreht, vorgefahren). Eine Fahrt von Nav2, die denselben Auftrag

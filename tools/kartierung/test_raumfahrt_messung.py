@@ -675,6 +675,31 @@ class BefehlsketteTest(unittest.TestCase):
         self.assertIsNone(rm.stockungen([], [], kette))
         self.assertIn('keine', rm.stockungen_text(rm.stockungen(t, t, {})))
 
+    def test_nachlauf_nach_einem_halt_des_fahrtors(self):
+        """Zeit vom Nullbefehl des Fahrtors, bis /cmd_vel null ist (Glätter dahinter)."""
+        def kette(null_ab_tor, null_ab_cmd, bis=12.0):
+            t = np.arange(0.0, bis, 0.05)
+            tor = np.where([any(a <= x < b for a, b in null_ab_tor) for x in t], 0.0, 0.1)
+            cmd = np.where([any(a <= x < b for a, b in null_ab_cmd) for x in t], 0.0, 0.1)
+            leer = np.zeros(len(t))
+            return {'/cmd_vel_nav': (t, tor, leer), '/cmd_vel': (t + 0.01, leer, cmd)}
+        s = rm.tor_nachlauf(kette([(2.0, 4.0), (6.0, 8.0)], [(2.3, 4.2), (7.1, 8.2)]))
+        self.assertEqual((s['halte'], s['offen'], s['lang']), (2, 0, 1))
+        self.assertAlmostEqual(s['median_s'], 0.71, delta=0.03)
+        self.assertAlmostEqual(s['max_s'], 1.11, delta=0.03)
+        text = rm.tor_nachlauf_text(s)
+        self.assertIn('2 Halt(e) aus der Fahrt', text)
+        self.assertIn('höchstens 1,11 s; über 0,6 s: 1', text)
+        # kurze Null (0,5 s) ist kein Halt; stand /cmd_vel schon, zählt es nicht
+        s = rm.tor_nachlauf(kette([(2.0, 2.5), (6.0, 8.0)], [(5.5, 8.2)]))
+        self.assertEqual((s['halte'], s['median_s']), (0, None))
+        self.assertIn('kein Halt', rm.tor_nachlauf_text(s))
+        # /cmd_vel wird gar nicht null
+        s = rm.tor_nachlauf(kette([(2.0, 8.0)], []))
+        self.assertEqual((s['halte'], s['offen'], s['max_s']), (1, 1, None))
+        self.assertIn('ohne Null binnen 3 s: 1', rm.tor_nachlauf_text(s))
+        self.assertIsNone(rm.tor_nachlauf({'/cmd_vel_nav': ((), (), ())}))
+
     def test_selbst_behoben_aus_den_logzeilen(self):
         """Die Zeilen kommen wörtlich aus Fahrtor und Missionsdienst."""
         quellen = ''.join(
