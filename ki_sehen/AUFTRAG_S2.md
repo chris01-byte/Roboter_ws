@@ -107,8 +107,10 @@ machst du.
 2. `ros2 node list` auf dem Jetson: Stehen dort Knoten von Nav2, des
    Fahrtors oder des Antriebs, läuft ein Fahrstart: Regel 1.
 3. Christopher fragen: „Steht die Mastkamera noch fest auf etwa 19° nach
-   unten wie in S-1, ist die Linse sauber, und ist der Boden vor Amadeus von
-   1,5 bis 4 m frei und eben?“ Weiter erst nach seinem Ja.
+   unten wie in S-1, ist die Linse sauber, und ist der Boden vor Amadeus bis
+   etwa 4 m frei und eben, ohne Tisch, Stühle oder Teppichkante?“ Der Tisch
+   kommt erst in Schritt 5; bis dahin steht Amadeus davon weggedreht. Weiter
+   erst nach seinem Ja.
 4. Kamera starten wie in S-1 (640 × 360, ohne Punktwolke), Prozessnummer
    merken:
 
@@ -208,15 +210,15 @@ Sag Christopher, wie es geht:
 
 - **Gerade ausrichten ist nicht nötig.** Amadeus steht nur grob mit der
   Front zum Tisch. Wie schräg er steht, rechnet die Seite aus den drei
-  Tassen heraus.
+  Messungen derselben Tasse heraus.
 - **Aufbau, einmal:** drei Marken an der Tischkante, links, Mitte, rechts,
   je 30 cm auseinander (auf dem Tisch messen). Die Tasse steht immer mit der
   Vorderkante an der Tischkante, mittig auf der Marke.
 - **Bodenmarke, einmal:** Das Maßband an der mittleren Marke über die
   Tischkante hängen und bis zum Boden herunterlassen. Wo es den Boden
   berührt, ein Stück Klebeband als Bodenmarke. Dazu ein kleines Stück
-  Klebeband unten an die Mitte der Gehäusefront (Gehäuse 46 cm breit, also
-  23 cm von jeder Seite).
+  Klebeband unten an die Mitte der Gehäusefront (die gerade Stirnfläche ist
+  36 cm breit, die Mitte liegt also bei 18 cm).
 - **Im Bild nur diese eine Tasse:** andere Tassen, Becher und Gläser im
   Blickfeld wegräumen. Der Sucher meldet sonst womöglich die falsche, und
   ein Glas hält er für eine Tasse.
