@@ -316,6 +316,7 @@ class PolicyInputs:
     unbidden: bool = False
     look_around_enabled: bool = False
     look_around_available: bool = False
+    look_around_locked: str = ''
     look_around_result: Optional[str] = None
     look_around_result_window: int = 0
     look_around_reason: str = ''
@@ -442,7 +443,7 @@ class RelocalizationPolicy:
     def _turns_possible(self, i: PolicyInputs) -> bool:
         if self.persistent:
             return (
-                i.look_around_enabled
+                i.look_around_enabled and not i.look_around_locked
                 and self._steps_used < self.look_around_steps
                 and self._refusals < STEP_REFUSALS_MAX)
         return (
@@ -712,6 +713,8 @@ class RelocalizationPolicy:
             self._pause_until = i.now + self.pause_s
 
     def _exhausted_help(self, i: PolicyInputs) -> Tuple[str, str]:
+        if self.persistent and i.look_around_locked:
+            return 'look_around_locked', i.look_around_locked
         if self.persistent and self._refusals >= STEP_REFUSALS_MAX:
             return self._refusal
         if self._last_failure_no_fit:
@@ -998,6 +1001,8 @@ class RelocalizationPolicy:
                 'standing', 'commanded_motion', 'unbidden',
                 'look_around_enabled', 'look_around_available'):
             _flag(getattr(i, name), name)
+        if not isinstance(i.look_around_locked, str):
+            raise ValueError('look_around_locked muss Text sein')
         if i.loss not in LOSS_KINDS:
             raise ValueError(f'loss ist ungueltig: {i.loss!r}')
         if i.order not in ORDER_STATES:

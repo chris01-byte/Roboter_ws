@@ -856,11 +856,20 @@ def test_sensorstand_nennt_die_ruhe_fuer_den_knoten(uhr):  # noqa: F811
     assert set(knoten.DRIVE_LOCK_REASONS) == set(tor_modul.LOOK_AROUND_LOCK_TEXTS)
 
 
-@pytest.mark.parametrize('heilt,umsehen', [(False, True), (True, False)])
-def test_sensorstand_ohne_das_feld(uhr, heilt, umsehen):  # noqa: F811
-    gate, _, stati = _tor_mit_pruefung(uhr, heilt=heilt, umsehen=umsehen)
+@pytest.mark.parametrize('heilt', [False, True])
+def test_sperre_im_sensorstand_nur_mit_umsehen(uhr, heilt):  # noqa: F811
+    """Auch ohne --sensorheilung: Sonst drehte der Knoten gegen das gesperrte Tor und
+    meldete „Drehen blockiert“ (Gegenpruefung 22.12.2026)."""
+    gate, _, stati = _tor_mit_pruefung(uhr, heilt=heilt, umsehen=False)
     gate._publish()
     assert 'umsehen_gesperrt' not in stati[-1]
+    gate, output, stati = _tor_mit_pruefung(uhr, heilt=heilt)
+    gate._on_estop(Bool(data=True))
+    gate._on_estop(Bool(data=False))
+    gate._publish()
+    assert T.gesperrt(gate, output)
+    assert (stati[-1]['umsehen_gesperrt'], stati[-1]['umsehen_gesperrt_grund']) == (
+        True, 'notaus')
 
 
 # ---------------------------------------------------------------------------

@@ -328,6 +328,45 @@ def test_umsehen_knoten_fehlt_suche_im_stand_geht_weiter():
     assert a.fenster == []
 
 
+def test_gesperrt_kuendigt_er_keine_bewegung_an():
+    """Nach NOT-AUS bis zum naechsten Auftrag: nur im Stand suchen. Die App sagte vorher
+    „Gleich dreht er sich“, und nichts geschah (Gegenpruefung 22.12.2026)."""
+    a = Beharrlich()
+    a.unterwegs()
+    grund = 'nach NOT-AUS keine eigene Bewegung bis zum nächsten Auftrag'
+    zu = {'look_around_locked': grund}
+    a.bis_auftrag(a.verlieren(**zu), **zu)
+    a.erschoepfen(**zu)
+
+    def takt(bis, max_s):
+        ende = a.now + max_s
+        while a.now < ende:
+            out = a.takt(order='exhausted' if a.policy._order_active else 'none', **zu)
+            assert not out.step_follows and out.window_id == 0
+            if bis(out):
+                return out
+        raise AssertionError('Bedingung nicht erreicht')
+    out = takt(lambda out: out.phase == 'needs_help', 60.0)
+    assert out.help_reason == 'look_around_locked'
+    assert out.reason == f'Braucht Hilfe: {grund}'
+    suchen = a.auftraege()
+    takt(lambda out: a.auftraege() >= suchen + 3, 4 * HELP_RETRY_S)
+    assert a.fenster == []
+    # Hebt das Tor die Sperre auf, fuehrt der naechste Fehlschlag zum Schritt
+    assert a.erschoepfen().step_follows
+    assert a.bis_fenster().window_id == 1
+
+
+def test_sperre_waehrend_der_ankuendigung_nimmt_sie_zurueck():
+    a = Beharrlich()
+    a.unterwegs()
+    assert a.verlieren_und_nichts_finden().step_follows
+    out = a.takt(look_around_locked='gesperrt')
+    assert not out.step_follows and out.window_id == 0
+    a.bis_auftrag(max_s=PAUSE_S + 1.0, look_around_locked='gesperrt')
+    assert a.fenster == []
+
+
 def test_verdeckte_sicht_wartet_hoechstens_zehn_sekunden():
     a = Beharrlich()
     a.unterwegs()

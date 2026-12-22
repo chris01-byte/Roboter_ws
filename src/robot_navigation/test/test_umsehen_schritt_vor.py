@@ -387,6 +387,134 @@ def test_scan_haelt_sofort_ohne_auf_den_takt_zu_warten():
     assert raum.step.result == 'aborted' and raum.step.reason == modul.REASON_LANE
 
 
+def _hand(raum, sekunden, *, w=0.0, v=0.0):
+    """Jemand bewegt ihn, gleich was er selbst befiehlt (Kreisel und Raeder messen es)."""
+    for _ in range(int(round(sekunden / TAKT))):
+        raum.w, raum.v = w, v
+        raum.schritt()
+
+
+@pytest.mark.parametrize('w', [-0.6, 0.6])
+def test_von_hand_gedreht_waehrend_er_sich_dreht(w):
+    raum = Raum()
+    raum.oeffne()
+    raum.bis(lambda: raum.step.state == 'turning')
+    raum.laufe(1.0)
+    _hand(raum, 1.5, w=w)
+    assert raum.step.pushed == 1
+    assert (raum.step.result, raum.step.reason) == ('aborted', modul.REASON_PUSHED)
+    raum.laufe(5.0)
+    assert raum.step.pushed == 1 and raum.step.state == 'idle'
+
+
+@pytest.mark.parametrize('v,sekunden', [(-0.3, 0.5), (0.3, 0.5)])
+def test_geschoben_waehrend_er_vorwaerts_faehrt(v, sekunden):
+    raum = unterwegs()
+    raum.laufe(1.0)
+    _hand(raum, sekunden, v=v)
+    assert raum.step.pushed == 1
+    assert (raum.step.result, raum.step.reason) == ('aborted', modul.REASON_PUSHED)
+
+
+@pytest.mark.parametrize('art', ['turning', 'driving'])
+@pytest.mark.parametrize('warten', [0.2, 0.7, 1.2])
+def test_geschoben_nach_dem_letzten_befehl(art, warten):
+    """Der Waechter zaehlt Bewegung erst 2 s nach dem letzten Befehl."""
+    raum = Raum() if art == 'turning' else unterwegs()
+    if art == 'turning':
+        raum.oeffne()
+        raum.bis(lambda: raum.step.state == art)
+    raum.bis(lambda: raum.step.state == 'stopping')
+    raum.laufe(warten)
+    fertig = warten > 1.0                         # Schritt schon beruhigt und gemeldet
+    assert raum.step.pushed == 0 and (raum.step.result is None) is not fertig
+    _hand(raum, 0.6, w=0.6)
+    assert raum.step.pushed == 1
+    assert (raum.step.result, raum.step.reason) == (
+        ('turned', '') if fertig else ('aborted', modul.REASON_PUSHED))
+
+
+def test_geschoben_nach_einem_abgebrochenen_schritt():
+    """Wer herankommt, loest den Abbruch aus; schiebt er dann, zaehlt es auch."""
+    raum = Raum()
+    raum.oeffne()
+    raum.bis(lambda: raum.step.state == 'turning')
+    raum.laufe(1.0)
+    raum.ring = 50
+    raum.bis(lambda: raum.step.state == 'idle')
+    assert raum.step.reason == modul.REASON_RING
+    stand = raum.step.revision
+    _hand(raum, 0.6, w=0.6)
+    assert raum.step.pushed == 1 == raum.step.status(raum.now, 0.0)['pushed']
+    assert raum.step.revision == stand + 1        # die Huelle meldet es sofort
+    assert raum.step.result == 'aborted' and raum.step.reason == modul.REASON_RING
+
+
+def test_zwei_sekunden_nach_dem_letzten_befehl_zaehlt_der_waechter():
+    raum = Raum()
+    raum.oeffne()
+    raum.bis(lambda: raum.step.state == 'stopping')
+    raum.laufe(modul.PUSH_WATCH_S + 0.1)
+    _hand(raum, 0.6, w=0.6)
+    assert raum.step.pushed == 0 and raum.step.result == 'turned'
+    assert modul.PUSH_WATCH_S > modul.UNBIDDEN_QUIET_S
+
+
+def test_eigene_bewegung_klemmen_und_haengen_ist_kein_schieben():
+    # ganze Schritte, auch traege, mit Nachlauf und Rechenstau
+    for folgt in (0.6, 1.0):
+        raum = Raum()
+        raum.folgt = folgt
+        for _ in range(3):
+            assert raum.fenster_zu_ende()[0] == 'turned'
+            raum.laufe(3.0)
+        assert raum.step.pushed == 0
+    # festgehalten: „Drehen blockiert“, niemand hat ihn bewegt
+    raum = Raum()
+    raum.oeffne()
+    raum.bis(lambda: raum.step.state == 'turning')
+    raum.folgt = 0.0
+    raum.bis(lambda: raum.step.result is not None)
+    raum.laufe(4.0)
+    assert raum.step.reason == modul.REASON_STALL and raum.step.pushed == 0
+    # ein Rad haengt beim Vorwaertsfahren: schief, Abbruch bei 6 Grad
+    raum = unterwegs()
+    raum.schief = 1.0 / 0.35
+    raum.bis(lambda: raum.step.result is not None)
+    raum.laufe(4.0)
+    assert raum.step.reason == modul.REASON_SKEW and raum.step.pushed == 0
+
+
+def test_ein_rad_haengt_beim_drehen_ist_kein_schieben():
+    """Er dreht um das stehende Rad: Die Mitte wandert, Abbruch nach 4 cm."""
+    wache = modul.OwnMotionWatch(modul.MAX_DRIFT_M)
+    wache.begin(0.0, 'turn', 0.15, (0.0, 0.0, 0.0))
+    halb = 0.175                                  # halbe Spurweite
+    winkel, t, gestoppt = 0.0, 0.0, False
+    while t < 6.0:
+        t += TAKT
+        if not gestoppt or t < 1.7 + 0.4:         # 0,4 s Nachlauf
+            winkel += 0.15 * TAKT
+        if not gestoppt and winkel * halb > modul.MAX_DRIFT_M:
+            gestoppt = True
+            wache.stop(t)
+        assert not wache.odom(t, (halb * math.sin(winkel), halb * (1 - math.cos(winkel)),
+                                  winkel)), t
+    assert gestoppt
+
+
+def test_pause_der_odometrie_ist_kein_schieben():
+    """Waehrend eines Rechenstaus dreht er weiter; danach springt die Drehung."""
+    wache = modul.OwnMotionWatch(modul.MAX_DRIFT_M)
+    wache.begin(0.0, 'turn', 0.15, (0.0, 0.0, 0.0))
+    assert not wache.odom(0.5, (0.0, 0.0, 0.07))
+    assert not wache.odom(3.5, (0.0, 0.0, 0.52))
+    # Hand in derselben Zeit: weiter, als der Befehl reicht
+    wache.begin(0.0, 'turn', 0.15, (0.0, 0.0, 0.0))
+    assert wache.odom(1.0, (0.0, 0.0, 0.15 + math.radians(modul.PUSH_ANGLE_DEG) + 0.01))
+    assert not wache.odom(1.05, (0.0, 0.0, 1.0))  # einmal je Schritt
+
+
 def test_abgebrochener_schritt_zaehlt():
     raum = unterwegs()
     raum.platz = 0.0
@@ -410,6 +538,20 @@ def test_tor_zu_abgelehnt_ohne_befehl_und_ohne_verbrauch(stoerung, grund):
     assert raum.step.reason == grund
     assert raum.ausgang == []
     assert (raum.step.turns, raum.step.forward_steps) == (0, 0)
+
+
+def test_sperre_des_tors_steht_im_status():
+    """Der Waechter kuendigt dann keine Bewegung an."""
+    raum = Raum(watch_drive=True)
+    raum.laufe(0.2)
+    assert raum.step.status(raum.now, 0.0)['locked'] is None
+    raum.gesperrt = modul.REASON_DRIVE_CANCELED
+    raum.laufe(0.2)
+    stand = raum.step.status(raum.now, 0.0)
+    assert stand['locked'] == modul.REASON_DRIVE_CANCELED
+    assert decode_look_around_status(json.dumps(stand))[0]['locked'] == (
+        modul.REASON_DRIVE_CANCELED)
+    assert 'locked' not in Raum(forward=False).step.status(0.0, 0.0)
 
 
 def test_ohne_beobachtung_zaehlt_der_sensorstand_nicht():

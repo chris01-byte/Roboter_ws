@@ -263,8 +263,9 @@ def test_status_schluessel():
     assert set(payload) == {
         'schema_version', 'ok', 'available', 'rear_unseen_confirmed', 'state',
         'window', 'turned_deg', 'ring_points', 'result', 'reason',
-        'estop_latched', 'time'}
+        'estop_latched', 'pushed', 'time'}
     assert payload['window'] == 0 and payload['result'] is None
+    assert payload['pushed'] == 0
     assert payload['ok'] is False and payload['available'] is True
 
 

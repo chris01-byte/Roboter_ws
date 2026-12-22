@@ -441,12 +441,13 @@ class WeiterfahrenTests(unittest.TestCase):
 
     def test_vor_der_ersten_gesunden_messung_kein_auftrag(self):
         manager = self.manager()
-        self.sensoren = regeln.sensoren(zustand='STARTUP', bereit=False, quellen=False)
+        self.sensoren = regeln.sensoren(zustand='STARTUP', bereit=False, quellen=False,
+                                        grund='wheel_missing_stale_or_invalid')
         self.frisch(manager)
         self.command(manager, attrappen.GO_TO_ROOM)
         self.assertEqual(manager.navigation_client.sent, [])
         self.assertEqual(manager.last_rejection,
-                         'Raumfahrt gesperrt: ' + W.SPERRE_SENSOREN_START)
+                         'Raumfahrt gesperrt: ' + W.SPERRE_RADSENSOREN_START)
         self.assertEqual(self.letzter(manager)['auftrag_nr'], 0)
         self.sensoren = regeln.sensoren()
         self.frisch(manager)

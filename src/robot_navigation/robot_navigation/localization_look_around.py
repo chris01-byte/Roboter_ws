@@ -101,6 +101,7 @@ from robot_navigation.relocalization_policy import (
     LOOK_AROUND_RESULTS,
     STANDSTILL_ANGULAR_RADPS,
     STANDSTILL_LINEAR_MPS,
+    UNBIDDEN_QUIET_S,
 )
 
 NODE_NAME = 'localization_look_around'
@@ -153,6 +154,14 @@ STEP_LEAD_M = 0.01
 # Schiefer faehrt nur, wer auf einer Seite haengt (ein stehendes Rad dreht
 # ihn mit 8 Grad/s).
 FORWARD_MAX_YAW_DEG = 6.0
+# Schieben waehrend der eigenen Bewegung: Der Waechter zaehlt Bewegung erst
+# UNBIDDEN_QUIET_S nach dem letzten Befehl als „ohne Fahrbefehl“. Bis dahin
+# vergleicht dieser Knoten mit seinem Befehl. Die Grenzen liegen ueber dem
+# Nachlauf (2,8 Grad, 1 cm) und ueber dem, was ein haengendes Rad bis zum
+# Abbruch anrichtet; Haengen oder Blockieren allein ist kein Schieben.
+PUSH_ANGLE_DEG = 10.0
+PUSH_DISTANCE_M = 0.04
+PUSH_WATCH_S = UNBIDDEN_QUIET_S + 0.5
 MAX_TURNS = 3
 MAX_FORWARD_STEPS = 3
 # So viele Drehungen kommen vor dem ersten Schritt vorwaerts, wo beides geht.
@@ -192,6 +201,7 @@ REASON_USED_UP = 'kurze Bewegungen aufgebraucht'
 REASON_LANE = 'Weg nach vorn nicht mehr frei'
 REASON_FORWARD_STALL = 'Räder folgen beim Vorwärtsfahren nicht'
 REASON_SKEW = 'Amadeus fährt schief, hängt vielleicht an etwas'
+REASON_PUSHED = 'Amadeus wurde von Hand bewegt'
 REASON_DRIVE = 'Radsensoren noch nicht bereit'
 REASON_DRIVE_STALE = 'Meldung der Sensorprüfung fehlt'
 REASON_DRIVE_SILENT = (
@@ -274,6 +284,64 @@ def drive_status(data):
         grund = DRIVE_LOCK_REASONS.get(
             str(payload.get('umsehen_gesperrt_grund')), REASON_DRIVE_SILENT)
     return payload['hwt_motion_ready'], grund
+
+
+class OwnMotionWatch:
+    """Bewegt sich Amadeus anders, als sein eigener Schritt es erklaert?
+
+    Von ``begin`` bis PUSH_WATCH_S nach ``stop`` (letzter Befehl) vergleicht
+    ``odom`` Weg und Drehung mit dem Befehl: Weiter als befohlen oder zurueck
+    kommt er nur von fremder Hand, quer dazu nur bis zur Abbruchgrenze des
+    Schritts.
+    """
+
+    def __init__(self, max_drift_m):
+        self._across_m = max_drift_m + PUSH_DISTANCE_M
+        self._across_rad = math.radians(FORWARD_MAX_YAW_DEG + PUSH_ANGLE_DEG)
+        self._started = None
+
+    def begin(self, now, kind, speed, pose):
+        self._forward = kind == 'forward'
+        self._margin = (
+            PUSH_DISTANCE_M if self._forward else math.radians(PUSH_ANGLE_DEG))
+        self._speed = speed
+        self._origin = self._previous = pose
+        self._turned = self._path = self._best = 0.0
+        self._started = now
+        self._stopped = None
+
+    def stop(self, now):
+        if self._started is not None and self._stopped is None:
+            self._stopped = now
+
+    def odom(self, now, pose):
+        """True einmal je Schritt, sobald ihn jemand bewegt hat."""
+        if self._started is None:
+            return False
+        if self._stopped is not None and now - self._stopped > PUSH_WATCH_S:
+            self._started = None
+            return False
+        x, y, yaw = self._previous
+        self._previous = pose
+        self._turned += _wrap(pose[2] - yaw)
+        self._path += math.hypot(pose[0] - x, pose[1] - y)
+        if self._forward:
+            x, y, yaw = self._origin
+            progress = (math.cos(yaw) * (pose[0] - x)
+                        + math.sin(yaw) * (pose[1] - y))
+            pushed = abs(self._turned) > self._across_rad
+        else:
+            progress = self._turned
+            pushed = self._path > self._across_m
+        self._best = max(self._best, progress)
+        until = now if self._stopped is None else self._stopped
+        if (
+                pushed or progress < self._best - self._margin
+                or progress > self._speed * (until - self._started)
+                + self._margin):
+            self._started = None
+            return True
+        return False
 
 
 class LookAroundStep:
@@ -383,6 +451,8 @@ class LookAroundStep:
         self._drive_time = None
         self._drive_ready = False
         self._drive_locked = ''
+        self._own_motion = OwnMotionWatch(self.max_drift_m)
+        self.pushed = 0                # so oft von Hand bewegt, waechst nur
 
     # -- Zustand --------------------------------------------------------
     @property
@@ -407,6 +477,7 @@ class LookAroundStep:
         self._pending_turned = False
 
     def _start_stop(self, now, *, turned):
+        self._own_motion.stop(now)
         self.state = 'stopping'
         self._stop_until = now + STOP_ZERO_S
         self._pending_turned = turned
@@ -540,6 +611,10 @@ class LookAroundStep:
             self._standing_since = now
         current = (float(x), float(y), float(yaw))
         self._pose = current
+        if self._own_motion.odom(now, current):
+            self.pushed += 1
+            self.revision += 1
+            return self._abort(now, REASON_PUSHED)
         if self.state == 'driving':
             return self._drive_progress(now)
         if self.state != 'turning':
@@ -722,6 +797,7 @@ class LookAroundStep:
         else:
             self.turns += 1
             self.state = 'turning'
+        self._own_motion.begin(now, self.kind, self.command_speed, self._pose)
         return self.command_speed
 
     # -- Takt -----------------------------------------------------------
@@ -808,6 +884,7 @@ class LookAroundStep:
                              else round(self.free_ahead, 2)),
             'turns': self.turns,
             'forward_steps': self.forward_steps,
+            'locked': self._drive_locked or None,
         }
         return {
             'schema_version': STATUS_SCHEMA,
@@ -821,6 +898,7 @@ class LookAroundStep:
             'result': self.result,
             'reason': self.reason or None,
             'estop_latched': self.estop_latched,
+            'pushed': self.pushed,
             'time': wall_time,
             **extra,
         }

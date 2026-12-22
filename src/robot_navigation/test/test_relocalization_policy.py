@@ -905,7 +905,7 @@ def test_eingaenge_und_parameter_werden_geprueft():
             {'odom_path_m': float('inf')}, {'look_around_result': 'ok'},
             {'look_around_result_window': -1},
             {'look_around_result_window': True},
-            {'look_around_reason': None}):
+            {'look_around_reason': None}, {'look_around_locked': None}):
         with pytest.raises(ValueError):
             policy.step(PolicyInputs(**{**gueltig, **changed}))
     with pytest.raises(ValueError):

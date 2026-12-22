@@ -4021,10 +4021,9 @@ class CmdVelMissionGate(Node):
             self._hwt_resume_pending = True
         if getattr(self, '_hwt_selbstheilung', False) is True and health_status is not None:
             CmdVelMissionGate._hwt_silence_tick(self, health_status)
-            if getattr(self, '_look_around_enabled', False) is True:
-                health_status['umsehen_gesperrt'] = (
-                    self._look_around_locked is not None)
-                health_status['umsehen_gesperrt_grund'] = self._look_around_locked
+        if getattr(self, '_look_around_enabled', False) is True and health_status is not None:
+            health_status['umsehen_gesperrt'] = self._look_around_locked is not None
+            health_status['umsehen_gesperrt_grund'] = self._look_around_locked
         if getattr(self, '_hwt_release_without_explorer', False) is True:
             CmdVelMissionGate._hwt_release_tick(self, now, health_status)
         hwt_motion_ready = (

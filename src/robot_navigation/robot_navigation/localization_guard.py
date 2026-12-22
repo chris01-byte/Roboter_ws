@@ -161,8 +161,11 @@ def decode_look_around_status(data):
 
     Verlangt: ``schema_version`` 1, ``available`` als Wahrheitswert,
     ``window`` als ganze Zahl >= 0, ``result`` None oder eines aus
-    LOOK_AROUND_RESULTS, ``reason`` None oder Text. ``state`` (Text) und
-    ``estop_latched`` (Wahrheitswert) werden mitgelesen, wenn vorhanden.
+    LOOK_AROUND_RESULTS, ``reason`` None oder Text. ``state`` (Text),
+    ``estop_latched`` (Wahrheitswert) und ``pushed`` (Zaehler: so oft wurde
+    Amadeus waehrend der eigenen Bewegung von Hand bewegt) und ``locked``
+    (Text: warum er sich gerade nicht selbst bewegen darf) werden
+    mitgelesen, wenn vorhanden.
     -> (dict, None) oder (None, Fehler); jeder Formfehler: kein Status
     (fail-closed: Umsehen nicht verfuegbar).
     """
@@ -184,6 +187,8 @@ def decode_look_around_status(data):
     reason = payload.get('reason')
     state = payload.get('state')
     latched = payload.get('estop_latched', False)
+    pushed = payload.get('pushed', 0)
+    locked = payload.get('locked')
     if (
             not isinstance(available, bool)
             or isinstance(window, bool) or not isinstance(window, int)
@@ -191,12 +196,15 @@ def decode_look_around_status(data):
             or (result is not None and result not in LOOK_AROUND_RESULTS)
             or (reason is not None and not isinstance(reason, str))
             or (state is not None and not isinstance(state, str))
+            or isinstance(pushed, bool) or not isinstance(pushed, int)
+            or (locked is not None and not isinstance(locked, str))
             or not isinstance(latched, bool)):
         return None, 'Status des Umsehen-Knotens: Formfehler'
     return {
         'available': available, 'window': window, 'result': result,
         'reason': (reason or '').strip(), 'state': state,
-        'estop_latched': latched,
+        'estop_latched': latched, 'pushed': pushed,
+        'locked': (locked or '').strip(),
     }, None
 
 
@@ -496,6 +504,7 @@ class LocalizationGuard(Node):
         window_topic = self._string_parameter('look_around_window_topic')
         status_topic = self._string_parameter('look_around_status_topic')
         self._look_around_status = None
+        self._look_around_pushed = None
         self._look_around_status_received = None
         self._look_around_status_error = 'Noch kein Status des Umsehen-Knotens'
         self._look_around_published = 0
@@ -517,6 +526,13 @@ class LocalizationGuard(Node):
         self._look_around_status_error = error
         self._look_around_status_received = (
             time.monotonic() if status is not None else None)
+        if status is None:
+            return
+        seen, self._look_around_pushed = self._look_around_pushed, status['pushed']
+        if seen is not None and status['pushed'] > seen:
+            # Waehrend der eigenen Bewegung merkt es nur der Knoten.
+            self._unbidden_detected(
+                self._look_around_status_received, None, None)
 
     def _look_around_status_fresh(self, now):
         return self._look_around_status is not None and self._fresh(
@@ -532,6 +548,7 @@ class LocalizationGuard(Node):
             return fields
         status = self._look_around_status
         fields['look_around_available'] = status['available']
+        fields['look_around_locked'] = status['locked']
         if status['result'] is not None:
             fields.update(
                 look_around_result=status['result'],
@@ -966,9 +983,11 @@ class LocalizationGuard(Node):
         moved = self._unbidden.odom(
             now=now, x=pose.position.x, y=pose.position.y, yaw=yaw,
             v=math.hypot(twist.linear.x, twist.linear.y), w=twist.angular.z)
-        if moved is None:
-            return
-        distance, rotation = moved
+        if moved is not None:
+            self._unbidden_detected(now, *moved)
+
+    def _unbidden_detected(self, now, distance, rotation):
+        """Jemand hat Amadeus bewegt (Weg und Drehung None: beim Umsehen)."""
         if self._auto_relocalization:
             # Stufe suchen: Jemand hat Amadeus bewegt; der Ablauf wertet das
             # im naechsten Takt (neuer Fall, laufender Auftrag zaehlt nicht).
@@ -984,6 +1003,8 @@ class LocalizationGuard(Node):
                 UNBIDDEN_DETECTED_LOG if self._unbidden_motion_loss
                 else UNBIDDEN_SHADOW_LOG)
             self.get_logger().warn(
+                f'{line}: waehrend der eigenen Bewegung beim Umsehen.'
+                if distance is None else
                 f'{line}: {distance:.3f} m, '
                 f'{math.degrees(rotation):.1f} Grad.')
         self._unbidden_last = (now, distance, rotation)
@@ -1051,7 +1072,8 @@ class LocalizationGuard(Node):
             'last': None if last is None else {
                 'age_seconds': max(0.0, now - last[0]),
                 'distance_m': last[1],
-                'rotation_deg': math.degrees(last[2]),
+                'rotation_deg': (
+                    None if last[2] is None else math.degrees(last[2])),
             },
             'accumulated': {
                 'distance_m': distance, 'rotation_deg': math.degrees(rotation)},

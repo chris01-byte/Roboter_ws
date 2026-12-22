@@ -115,9 +115,12 @@ ENDE_STANDORT_ZU_OFT = (
     'nachsehen, ob er an etwas hängt.')
 ENDE_ZIEL_FEHLT = 'Raumfahrt beendet: Das Raumziel gilt nicht mehr.'
 
-SPERRE_SENSOREN_START = (
+SPERRE_RADSENSOREN_START = (
     'Die Radsensoren sind seit dem Start noch nicht bereit. Ist der Not-Halt '
     'am Gerät gelöst? Dann bitte in ein paar Sekunden noch einmal antippen.')
+SPERRE_SENSOREN_START = (
+    'Die Sensoren sind seit dem Start noch nicht bereit. Bitte in ein paar '
+    'Sekunden noch einmal antippen.')
 SPERRE_MOTOREN_STUMM = (
     'Amadeus prüft gerade noch die Radsensoren. Bitte in ein paar Sekunden '
     'noch einmal antippen.')
@@ -253,7 +256,8 @@ def auftrag_ablehnen(stand: Optional[Sensorstand]) -> Optional[str]:
     if stand.nie_bereit:
         # Sonst wartete die Fahrt, bis jemand den Not-Halt loest, und Amadeus
         # fuehre los, waehrend er danebensteht.
-        return SPERRE_SENSOREN_START
+        return (SPERRE_RADSENSOREN_START if stand.radsensoren
+                else SPERRE_SENSOREN_START)
     return SPERRE_MOTOREN_STUMM if stand.neuer_auftrag is not None else None
 
 

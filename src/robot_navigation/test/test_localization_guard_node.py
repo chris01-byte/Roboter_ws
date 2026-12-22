@@ -2699,7 +2699,10 @@ def test_status_des_umsehen_knotens_lesen_fail_closed():
     status, fehler = module.decode_look_around_status(json.dumps(gut))
     assert fehler is None
     assert status == {'available': True, 'window': 3, 'result': None,
-                      'reason': '', 'state': 'turning', 'estop_latched': False}
+                      'reason': '', 'state': 'turning', 'estop_latched': False,
+                      'pushed': 0, 'locked': ''}
+    assert module.decode_look_around_status(
+        json.dumps(dict(gut, pushed=2)))[0]['pushed'] == 2
     for ergebnis in policy.LOOK_AROUND_RESULTS:
         status, _ = module.decode_look_around_status(json.dumps(
             dict(gut, result=ergebnis, reason=' Drehen blockiert ')))
@@ -2711,7 +2714,9 @@ def test_status_des_umsehen_knotens_lesen_fail_closed():
             dict(gut, available='true'), dict(gut, window=-1),
             dict(gut, window=True), dict(gut, window=1.0),
             dict(gut, result='done'), dict(gut, reason=5),
-            dict(gut, state=1), dict(gut, estop_latched=None)):
+            dict(gut, state=1), dict(gut, estop_latched=None),
+            dict(gut, pushed=True), dict(gut, pushed='1'), dict(gut, pushed=1.0),
+            dict(gut, locked=True)):
         assert module.decode_look_around_status(json.dumps(kaputt))[0] is None
     for kaputt in ('', '[]', 'kein json', None, b'{}',
                    json.dumps(dict(gut, reason='x' * 20000))):
@@ -2971,6 +2976,50 @@ def test_umsehen_drehen_von_hand_im_fenster_wertet_der_ablauf():
         assert status['relocalization']['episode'] == episode + 1
 
 
+def test_umsehen_knoten_meldet_schieben_wie_bewegung_ohne_befehl():
+    """Gegenpruefung 22.12.2026: Wer Amadeus waehrend seines Umsehens schob, blieb
+    unbemerkt, und eine wartende Fahrt ging danach von selbst weiter."""
+    from mission_manager.execution_policy import (
+        decode_localization_report, loss_may_resume)
+    with waechter(UMSEHEN_SCHARF) as lauf:
+        fenster = _umsehen(lauf)
+        status = _bis_fenster(lauf)
+        episode = status['relocalization']['episode']
+        lauf.tor_befehl = (0.0, 0.15)            # er dreht sich selbst
+        _knoten(lauf, window=1, state='turning', pushed=0)
+        status = lauf.schritt(vollscan=False)
+        assert status['unbidden_motion']['movements'] == 0
+        assert loss_may_resume(decode_localization_report(json.dumps(status)), fresh=True)
+        _knoten(lauf, window=1, result='aborted', pushed=1,
+                reason='Amadeus wurde von Hand bewegt')
+        status = lauf.schritt(vollscan=False)
+        assert status['phase'] == 'lost' and fenster[-1] == 0
+        assert status['relocalization']['episode'] == episode + 1
+        assert status['relocalization']['cause'] == 'unbidden'
+        assert not loss_may_resume(
+            decode_localization_report(json.dumps(status)), fresh=True)
+        assert status['unbidden_motion']['movements'] == 1
+        assert status['unbidden_motion']['last']['distance_m'] is None
+        assert status['unbidden_motion']['last']['rotation_deg'] is None
+        assert sum(1 for z in lauf.logzeilen() if 'beim Umsehen' in z
+                   and z.startswith(module.UNBIDDEN_DETECTED_LOG)) == 1
+        # derselbe Zaehler noch einmal: nichts Neues
+        status = lauf.schritt(vollscan=False)
+        assert status['unbidden_motion']['movements'] == 1
+        assert status['relocalization']['episode'] == episode + 1
+
+
+def test_zaehler_des_umsehen_knotens_beim_start_und_nach_seinem_neustart():
+    with waechter(UMSEHEN_SCHARF) as lauf:
+        _umsehen(lauf)
+        _knoten(lauf, pushed=5)                  # erster Status: nur der Stand
+        _bereit_gehalten(lauf)
+        _knoten(lauf, pushed=0)                  # Knoten neu gestartet
+        assert lauf.schritt(probe='confirmed')['unbidden_motion']['movements'] == 0
+        _knoten(lauf, pushed=1)
+        assert lauf.schritt(probe='confirmed')['unbidden_motion']['movements'] == 1
+
+
 # ---------------------------------------------------------------------------
 # Beharrliche Suche (persistent_search, KONZEPT 10.42)
 # ---------------------------------------------------------------------------
@@ -3041,6 +3090,30 @@ def test_beharrlich_nach_dem_start_kuendigt_an_bewegt_sich_und_findet():
         status = lauf.bis(lambda s: s['ready'], probe='confirmed')
         assert app(status) is None
         assert status['relocalization']['look_around_step'] == 1      # verbraucht
+
+
+def test_beharrlich_gesperrt_keine_ankuendigung_und_kein_fenster():
+    """Das Fahrtor laesst nach NOT-AUS nichts mehr von selbst fahren; die App sagte
+    trotzdem „Gleich dreht er sich“ (Gegenpruefung 22.12.2026)."""
+    texte = _mission_texte()
+    grund = 'nach NOT-AUS keine eigene Bewegung bis zum nächsten Auftrag'
+    with waechter(BEHARRLICH) as lauf:
+        fenster = _umsehen(lauf)
+        _knoten(lauf, locked=grund)
+        lauf.schritt(vollscan=False)
+        lauf.erschoepft()
+        for _ in range(150):                    # 30 s
+            status = lauf.schritt(vollscan=False)
+            assert status['relocalization']['step_follows'] is False
+            if status['phase'] == 'needs_help':
+                break
+            if status['phase'] == 'searching':
+                lauf.erschoepft()
+        assert status['relocalization']['help_reason'] == 'look_around_locked'
+        assert set(fenster) == {0}
+        text = texte.localization_user_text(
+            texte.decode_localization_report(json.dumps(status)), fresh=True)
+        assert grund in text and 'sucht von selbst weiter' in text
 
 
 def test_beharrlich_braucht_hilfe_ist_kein_ende():
