@@ -484,6 +484,27 @@ class WeiterfahrenTests(unittest.TestCase):
         self.finish_goal(handle, self.GoalStatus.STATUS_CANCELED)
         self.assertEqual(stand(manager), (2, True, 'canceled'))
 
+    def test_notaus_steht_im_status_bis_zum_naechsten_auftrag(self):
+        """Fuer ein Fahrtor, das den NOT-AUS verpasst hat (Rechenstau); auch im Leerlauf."""
+        def stand(manager):
+            self.takt(manager)
+            status = self.letzter(manager)
+            return status['auftrag_nr'], status['vom_nutzer_beendet'], status['state']
+        manager = self.manager()
+        manager._on_estop(self.Bool(data=True))
+        manager._on_estop(self.Bool(data=False))
+        self.assertEqual(stand(manager), (0, True, 'idle'))
+        self.command(manager, attrappen.GO_TO_ROOM)
+        self.assertEqual(stand(manager), (1, False, 'running'))
+        griff = self.accept(manager)
+        # Auftrag und NOT-AUS kommen nach einem Stau zusammen an
+        manager._on_estop(self.Bool(data=True))
+        manager._on_estop(self.Bool(data=False))
+        self.assertEqual(stand(manager)[:2], (1, True))
+        self.answer_cancel(griff)
+        self.finish_goal(griff, self.GoalStatus.STATUS_CANCELED)
+        self.assertEqual(stand(manager), (1, True, 'canceled'))
+
     def test_abbruch_von_nav2_abgelehnt_faehrt_nicht_weiter(self):
         manager = self.manager()
         self.command(manager, attrappen.GO_TO_ROOM)

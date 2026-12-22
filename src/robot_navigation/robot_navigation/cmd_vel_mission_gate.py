@@ -1727,6 +1727,7 @@ class CmdVelMissionGate(Node):
         self._near_statuses = {}
         self._estop_clear = None
         self._estop_time = None
+        self._estop_order = None        # Auftrag, den der NOT-AUS getroffen hat
         self._mode = 'blocked'
         self._stage3_command = Twist()
         self._stage3_command_time = None
@@ -3378,13 +3379,16 @@ class CmdVelMissionGate(Node):
             return
         self._status = status
         self._status_time = time.monotonic()
+        if order_number(status) not in (None, getattr(self, '_estop_order', None)):
+            self._estop_order = None        # neuer Auftrag, neuer Missionsdienst
         if getattr(self, '_look_around_enabled', False) is True:
             self._look_around_on_status(self._status_time, status)
         if getattr(self, '_allow_freikommen', False) is True:
             self._freikommen_status(self._status_time, status)
         if isinstance(status, dict) and not idle_without_active_command(status):
             self._hwt_mission_seen = True
-        if not self._mission_authorized(status, time.monotonic()):
+        if (CmdVelMissionGate._order_stopped(self)
+                or not self._mission_authorized(status, time.monotonic())):
             # Nicht erst auf den naechsten Timer-Tick warten.
             if not self._search_authorized(time.monotonic()):
                 guard = getattr(self, '_hwt_guard', None)
@@ -3801,10 +3805,21 @@ class CmdVelMissionGate(Node):
             self._freikommen_localization(
                 self._localization_time, self._localization_ready)
 
+    def _order_stopped(self):
+        """Hat ein NOT-AUS den Auftrag im Missionsstatus getroffen?
+
+        Er faehrt dann nie weiter, auch wenn der Missionsdienst den NOT-AUS
+        verpasst hat (Rechenstau) und ihn weiter als laufend meldet. Ohne
+        auftrag_nr im Status unbekannt: wie bisher.
+        """
+        order = getattr(self, '_estop_order', None)
+        return order is not None and order_number(self._status) == order
+
     def _on_estop(self, message):
         self._estop_clear = message.data is False
         self._estop_time = time.monotonic()
         if not self._estop_clear:
+            self._estop_order = order_number(self._status)
             _null_ausgeben(self)
             if getattr(self, '_look_around_enabled', False) is True:
                 # NOT-AUS verbraucht das Fenster (auch ein angebotenes) und
@@ -4035,8 +4050,10 @@ class CmdVelMissionGate(Node):
                 worker.submit(health_status)
         estop_clear = estop_motion_authorized(
             self._estop_clear, self._estop_time, now, self._estop_timeout)
+        order_stopped = CmdVelMissionGate._order_stopped(self)
         mission_authorized = (
             estop_clear
+            and not order_stopped
             and hwt_motion_ready
             and self._motion_tf_authorized()
             and self._mission_authorized(self._status, now)
@@ -4067,7 +4084,8 @@ class CmdVelMissionGate(Node):
         if freikommen_on:
             try:
                 freikommen_command, freikommen_wants = self._freikommen_tick(
-                    now, estop_clear, hwt_motion_ready, command_fresh)
+                    now, estop_clear and not order_stopped, hwt_motion_ready,
+                    command_fresh)
             except Exception as error:  # noqa: BLE001 - neuer Zweig
                 self._freikommen_error(now, error)
                 freikommen_command, freikommen_wants = None, False

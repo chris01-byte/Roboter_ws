@@ -400,8 +400,8 @@ class MissionManager(Node):
         self.history: List[Dict] = []
         self.offboard_available = None
         self.last_rejection = ''          # S1-Fix: Ablehnung getrennt vom Zustand
-        # „Fahrt abbrechen“ seit dem letzten angenommenen Auftrag, und dessen
-        # laufende Nummer (0: noch keiner)
+        # „Fahrt abbrechen“ oder NOT-AUS seit dem letzten angenommenen
+        # Auftrag, und dessen laufende Nummer (0: noch keiner)
         self._vom_nutzer_beendet = False
         self._auftrag_nr = 0
         self._semantic_snapshot = None
@@ -1416,6 +1416,8 @@ class MissionManager(Node):
                 'NOT-AUS-Signal: ' + ('aktiv.' if active else 'frei.'))
         self._estop_active = active
         if active:
+            # Fuer das Fahrtor, falls es das Signal verpasst hat (Rechenstau)
+            self._vom_nutzer_beendet = True
             self._end_room_drive_for_estop(rising_edge)
 
     def _end_room_drive_for_estop(self, rising_edge: bool):

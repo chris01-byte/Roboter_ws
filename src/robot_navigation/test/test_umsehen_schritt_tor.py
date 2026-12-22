@@ -648,6 +648,110 @@ def test_solange_der_notaus_steht_zaehlt_kein_auftrag_davor(uhr):  # noqa: F811
     assert T.gesperrt(gate, output)
 
 
+@pytest.mark.parametrize('umsehen', [True, False])
+def test_auftrag_den_ein_notaus_traf_faehrt_nie_weiter(uhr, umsehen):  # noqa: F811
+    """Der Missionsdienst hat den NOT-AUS verpasst (Rechenstau) und meldet denselben Auftrag
+    nach dem Loesen weiter als laufend. Auch ohne Stufe selbst (Weiterfahren mit suchen)."""
+    gate, output, _ = schritt_tor(uhr, ready=True)
+    gate._look_around_enabled = umsehen
+    _status(gate, ROOM, auftrag_nr=4)
+    gate._on_command(twist(0.10))
+    gate._publish()
+    assert gate._mode == 'mission' and output[-1].linear.x == 0.10
+    gate._on_estop(Bool(data=True))
+    gate._on_estop(Bool(data=False))
+    for _ in range(5):
+        uhr.now += 0.05
+        frisch(gate, ready=True)
+        _status(gate, ROOM, auftrag_nr=4)
+        gate._on_command(twist(0.10))
+        gate._publish()
+        assert gate._mode == 'blocked' and is_zero(output[-1])
+    assert (gate._look_around_locked == 'notaus') is umsehen
+    _status(gate, ROOM, auftrag_nr=5)
+    gate._on_command(twist(0.10))
+    gate._publish()
+    assert gate._mode == 'mission' and output[-1].linear.x == 0.10
+
+
+def test_getroffener_auftrag_null_schon_mit_dem_status(uhr):  # noqa: F811
+    """Der Fahrbefehl steht nicht bis zum naechsten Takt (0,05 s)."""
+    gate, output, _ = schritt_tor(uhr, ready=True)
+    gate._room_near_field_waived = lambda now: True      # Raumfahrt
+    _status(gate, ROOM, auftrag_nr=4)
+    output.clear()
+    _status(gate, ROOM, auftrag_nr=4)
+    assert output == []                                  # laufende Fahrt: keine Null
+    gate._on_estop(Bool(data=True))
+    gate._on_estop(Bool(data=False))
+    output.clear()
+    _status(gate, ROOM, auftrag_nr=4)
+    assert output and is_zero(output[-1])
+
+
+def test_neuer_auftrag_vergisst_den_getroffenen(uhr):  # noqa: F811
+    """Der Missionsdienst zaehlt nach einem Neustart wieder von vorn."""
+    gate, _, _ = schritt_tor(uhr, ready=True)
+    _status(gate, ROOM, auftrag_nr=2)
+    gate._on_estop(Bool(data=True))
+    gate._on_estop(Bool(data=False))
+    for nummer in (0, 1, 2):
+        _status(gate, ROOM, auftrag_nr=nummer)
+        gate._on_command(twist(0.10))
+        gate._publish()
+        assert gate._mode == 'mission', nummer
+
+
+def test_getroffener_auftrag_setzt_auch_nicht_zurueck(uhr, monkeypatch):  # noqa: F811
+    """Freikommen haengt am selben Auftrag."""
+    gate, _, _ = schritt_tor(uhr, ready=True)
+    gate._allow_freikommen = True
+    for name in ('_freikommen_status', '_freikommen_estop', '_freikommen_localization',
+                 '_freikommen_publish_stand'):
+        monkeypatch.setattr(gate, name, lambda *_: None)
+    frei = []
+    monkeypatch.setattr(gate, '_freikommen_tick', lambda now, estop_clear, *_: (
+        frei.append(estop_clear), (None, False))[1])
+    _status(gate, ROOM, auftrag_nr=4)
+    gate._publish()
+    gate._on_estop(Bool(data=True))
+    gate._on_estop(Bool(data=False))
+    _status(gate, ROOM, auftrag_nr=4)
+    gate._publish()
+    assert frei == [True, False]
+
+
+def test_ohne_auftragsnummer_gilt_der_status_wie_bisher(uhr):  # noqa: F811
+    """Missionsdienst ohne auftrag_nr: Er beendet die Fahrt selbst (K-6b), das Tor kann den
+    alten nicht vom neuen Auftrag unterscheiden."""
+    gate, output, _ = schritt_tor(uhr, ready=True)
+    _status(gate, ROOM)
+    gate._on_estop(Bool(data=True))
+    gate._on_estop(Bool(data=False))
+    _status(gate, ROOM)
+    gate._on_command(twist(0.10))
+    gate._publish()
+    assert gate._mode == 'mission' and output[-1].linear.x == 0.10
+
+
+def test_notaus_den_nur_der_missionsdienst_sah(uhr):  # noqa: F811
+    """Das Tor stockte laenger, als der NOT-AUS dauerte (Tiefe 1), und sah nur „frei“. Der
+    Missionsdienst meldet das Ende durch den Nutzer."""
+    gate, output, _ = schritt_tor(uhr, status=WARTET)
+    _status(gate, WARTET, auftrag_nr=4, vom_nutzer_beendet=False)
+    gate._on_estop(Bool(data=False))
+    ende = {'state': 'canceled', 'phase': 'abgebrochen', 'cancel_pending': False,
+            'active_command': {}}
+    _status(gate, ende, auftrag_nr=4, vom_nutzer_beendet=True)
+    _neues_fenster(gate, uhr, 6)
+    assert T.gesperrt(gate, output)
+    # Auftrag 5 getippt, dann NOT-AUS: Der Dienst holt beides erst nach dem Loesen nach
+    _status(gate, dict(ROOM, phase='nav2_ziel_senden'), auftrag_nr=5, vom_nutzer_beendet=False)
+    _status(gate, ende, auftrag_nr=5, vom_nutzer_beendet=True)
+    _neues_fenster(gate, uhr, 7)
+    assert T.gesperrt(gate, output)
+
+
 def test_nur_ein_laufender_auftrag_zaehlt_und_zwar_nach_dem_letzten_halt(uhr):  # noqa: F811
     """Ein Auftrag, der gleich scheitert, weil der NOT-AUS noch steht, hebt nichts auf;
     ein zweiter Halt sperrt ab der dann juengsten Nummer."""
