@@ -256,7 +256,7 @@ def test_ohne_heilung_kein_stillstand_auch_ohne_jede_messung(antrieb_bauen):  # 
     a.knoten.stillstand_pub.publish = meldungen.append
     a.takt(1.0, v=0.1)
     assert a.knoten.encoder_last_success is None and a.knoten.heilung is None
-    assert a.knoten.x > 0.05 and meldungen == []
+    assert a.knoten.x > 0.0 and meldungen == []       # /odom rechnet in echter Zeit
 
 
 def test_inhalt_der_stillstand_meldung(antrieb_bauen):  # noqa: F811
