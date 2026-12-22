@@ -669,9 +669,6 @@ class LocalizationGuard(Node):
         """
         # Ausgang des Fahrtors (20 Hz, auch Nullen): liegt ein Befehl an?
         self.declare_parameter('gate_output_topic', '/cmd_vel_nav')
-        # Ohne frischen Ausgang gilt jede Bewegung als ohne Befehl; Frist wie
-        # odom_timeout_s.
-        self.declare_parameter('gate_output_timeout_s', 0.5)
         # Ab dieser Bewegung rechnet AMCL selbst neu (update_min_d,
         # update_min_a in nav2_params_real.yaml).
         self.declare_parameter('unbidden_motion_m', 0.02)
@@ -685,8 +682,6 @@ class LocalizationGuard(Node):
         # 100 ms Bremszeit ist am Roboter nicht gemessen.
         self.declare_parameter('unbidden_quiet_s', 2.0)
         gate_output_topic = self._string_parameter('gate_output_topic')
-        self._gate_output_timeout = self._positive_parameter(
-            'gate_output_timeout_s')
         self._unbidden = UnbiddenMotion(
             motion_m=self._positive_parameter('unbidden_motion_m'),
             motion_rad=self._positive_parameter('unbidden_motion_rad'),
@@ -694,8 +689,7 @@ class LocalizationGuard(Node):
             standstill_linear_mps=self._positive_parameter(
                 'standstill_linear_mps'),
             standstill_angular_radps=self._positive_parameter(
-                'standstill_angular_radps'),
-            gate_output_timeout_s=self._gate_output_timeout)
+                'standstill_angular_radps'))
         self._gate_output_received = None
         self._unbidden_last = None
         self._unbidden_movements = 0
@@ -946,8 +940,8 @@ class LocalizationGuard(Node):
         values = (message.linear.x, message.linear.y, message.linear.z,
                   message.angular.x, message.angular.y, message.angular.z)
         if not all(math.isfinite(value) for value in values):
-            # Kein gueltiger Ausgang: zaehlt nicht als frisch; nach der Frist
-            # gilt jede Bewegung als ohne Befehl.
+            # Kein gueltiger Ausgang: kein Befehl; nach unbidden_quiet_s gilt
+            # jede Bewegung als ohne Befehl.
             return
         now = time.monotonic()
         self._gate_output_received = now

@@ -107,9 +107,11 @@ UNBIDDEN_QUIET_S = 2.0
 # Totband der Odometrie wie raumfahrt_messung (STEHEN_V, STEHEN_W).
 STANDSTILL_LINEAR_MPS = 0.005
 STANDSTILL_ANGULAR_RADPS = 0.01
-# Ohne frischen Ausgang des Fahrtors (20 Hz) gilt jede Bewegung als ohne
-# Befehl; Frist wie die Odometriefrist der Suche im Fahrtor.
-GATE_OUTPUT_TIMEOUT_S = 0.5
+# Kommt so lange keine Odometrie (30 Hz) an, stockte der Rechner: Die
+# aufgelaufenen Befehle liest der Waechter oft erst nach der aufgelaufenen
+# Odometrie. Bewegung gilt dann ``quiet_s`` lang als befohlen (Gegenpruefung
+# 22.12.2026: 0,9 s Stau in einer Fahrt galten als „ohne Fahrbefehl bewegt“).
+ODOM_GAP_S = 0.3
 
 LOSS_KINDS = ('none', 'refuted', 'unconfirmed', 'unbidden', 'occluded', 'other')
 # Verluste, die eine neue Suche ausloesen. Verdeckte Sicht allein nicht: Die
@@ -186,20 +188,19 @@ class UnbiddenMotion:
 
     Summiert Weg und Drehung der Odometrie ueber dem Totband, solange kein
     Befehl anliegt, und loest bei ``motion_m`` oder ``motion_rad`` aus. Ein
-    Befehl liegt an, solange der Ausgang des Fahrtors frisch ist und
-    hoechstens ``quiet_s`` seit dem letzten Befehl ungleich null vergangen
-    sind, oder solange ``allow`` hoechstens ``quiet_s`` her ist (Verlust eben
-    eingetreten, Umsehen-Fenster offen). Ohne frischen Ausgang des Fahrtors
-    gilt jede Bewegung als ohne Befehl. Reines Verschieben mit stehenden
-    Raedern und ohne Drehung sieht die Odometrie nie.
+    Befehl liegt an, solange hoechstens ``quiet_s`` seit dem letzten Befehl
+    ungleich null vergangen sind (auch wenn das Fahrtor danach verstummt: Der
+    Glaetter laeuft nach) oder ``allow`` hoechstens ``quiet_s`` her ist
+    (Verlust eben eingetreten, Umsehen-Fenster offen, Luecke in der Odometrie
+    ueber ODOM_GAP_S). Reines Verschieben mit stehenden Raedern und ohne
+    Drehung sieht die Odometrie nie.
     """
 
     def __init__(self, *, motion_m: float = UNBIDDEN_MOTION_M,
                  motion_rad: float = UNBIDDEN_MOTION_RAD,
                  quiet_s: float = UNBIDDEN_QUIET_S,
                  standstill_linear_mps: float = STANDSTILL_LINEAR_MPS,
-                 standstill_angular_radps: float = STANDSTILL_ANGULAR_RADPS,
-                 gate_output_timeout_s: float = GATE_OUTPUT_TIMEOUT_S):
+                 standstill_angular_radps: float = STANDSTILL_ANGULAR_RADPS):
         self.motion_m = _positive(motion_m, 'Schwelle Weg')
         self.motion_rad = _positive(motion_rad, 'Schwelle Drehung')
         self.quiet_s = _positive(quiet_s, 'Ruhezeit nach einem Befehl')
@@ -207,14 +208,12 @@ class UnbiddenMotion:
             standstill_linear_mps, 'Totband Weg')
         self.standstill_angular_radps = _positive(
             standstill_angular_radps, 'Totband Drehung')
-        self.gate_output_timeout_s = _positive(
-            gate_output_timeout_s, 'Frist des Fahrtor-Ausgangs')
         self.triggers = 0
         self.last_trigger: Optional[Tuple[float, float, float]] = None
-        self._output_at: Optional[float] = None
         self._nonzero_at: Optional[float] = None
         self._allowed_at: Optional[float] = None
         self._previous: Optional[Tuple[float, float, float]] = None
+        self._odom_at: Optional[float] = None
         self._distance = 0.0
         self._rotation = 0.0
 
@@ -226,7 +225,6 @@ class UnbiddenMotion:
     def command(self, *, now: float, nonzero: bool) -> None:
         """Eine Nachricht vom Ausgang des Fahrtors (auch Nullen)."""
         now = _finite(now, 'Zeit')
-        self._output_at = now
         if _flag(nonzero, 'nonzero'):
             self._nonzero_at = now
 
@@ -240,11 +238,8 @@ class UnbiddenMotion:
                 self._allowed_at is not None
                 and 0.0 <= now - self._allowed_at <= self.quiet_s):
             return True
-        output_fresh = (
-            self._output_at is not None
-            and 0.0 <= now - self._output_at <= self.gate_output_timeout_s)
         return (
-            output_fresh and self._nonzero_at is not None
+            self._nonzero_at is not None
             and 0.0 <= now - self._nonzero_at <= self.quiet_s)
 
     def odom(self, *, now: float, x: float, y: float, yaw: float, v: float,
@@ -258,6 +253,9 @@ class UnbiddenMotion:
             # Nicht messbar: Bezug verwerfen, nichts aufsummieren.
             self._previous = None
             return None
+        if self._odom_at is not None and now - self._odom_at > ODOM_GAP_S:
+            self.allow(now=now)
+        self._odom_at = now
         previous = self._previous
         self._previous = (float(x), float(y), float(yaw))
         if previous is None:

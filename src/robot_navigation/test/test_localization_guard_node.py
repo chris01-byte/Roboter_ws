@@ -52,6 +52,7 @@ Knotens. Alle Daten sind erfunden.
 
 from contextlib import contextmanager
 import json
+import math
 from pathlib import Path
 import random
 import re
@@ -108,7 +109,6 @@ SCHATTEN_PARAMETER = {
     'unbidden_motion_watch': {'typ': 'BOOL', 'wert': True, 'read_only': False},
     'gate_output_topic': {
         'typ': 'STRING', 'wert': '/cmd_vel_nav', 'read_only': False},
-    'gate_output_timeout_s': {'typ': 'DOUBLE', 'wert': 0.5, 'read_only': False},
     'unbidden_motion_m': {'typ': 'DOUBLE', 'wert': 0.02, 'read_only': False},
     'unbidden_motion_rad': {'typ': 'DOUBLE', 'wert': 0.05, 'read_only': False},
     'standstill_linear_mps': {
@@ -1027,7 +1027,7 @@ def test_schatten_ohne_lagepruefung_startet_nicht():
 
 @pytest.mark.parametrize('parameter', [
     'unbidden_motion_m:=0.0', 'unbidden_motion_rad:=-0.1',
-    'unbidden_quiet_s:=0.0', 'gate_output_timeout_s:=0.0',
+    'unbidden_quiet_s:=0.0',
     'standstill_linear_mps:=0.0', 'standstill_angular_radps:=-1.0',
 ])
 def test_schatten_ungueltige_werte_starten_den_waechter_nicht(parameter):
@@ -1047,8 +1047,6 @@ def test_vorgaben_des_schattens_folgen_aus_amcl_odometrie_und_antrieb():
     assert neu['standstill_linear_mps'] == policy.STANDSTILL_LINEAR_MPS
     assert neu['standstill_angular_radps'] == policy.STANDSTILL_ANGULAR_RADPS
     assert neu['unbidden_quiet_s'] == policy.UNBIDDEN_QUIET_S >= 1.8
-    assert neu['gate_output_timeout_s'] == policy.GATE_OUTPUT_TIMEOUT_S == (
-        NEUE_PARAMETER['odom_timeout_s']['wert'])
     # Ausgang des Fahrtors (dessen Vorgabe).
     tor = R.referenz_lesen('knoten_schnittstellen.json')[
         'cmd_vel_mission_gate/vorgabe']['parameter']
@@ -1060,6 +1058,15 @@ def _drehen_von_hand(lauf, schritte, *, dyaw=0.02, dt=0.05):
     for _ in range(schritte):
         lauf.zeit.now += dt
         lauf.odometrie(yaw=lauf.odom_yaw + dyaw, w=dyaw / dt, v=0.0)
+
+
+def _stehen(lauf, sekunden):
+    """Amadeus steht; Fahrtor (solange es sendet) und Odometrie melden weiter."""
+    for _ in range(math.ceil(sekunden / 0.1)):
+        lauf.zeit.now += 0.1
+        if lauf.tor_befehl is not None:
+            lauf.tor()
+        lauf.odometrie(v=0.0, w=0.0)
 
 
 def test_bewegung_ohne_befehl_nur_im_status_und_ende_der_kennung():
@@ -1103,8 +1110,7 @@ def test_mehrere_ausloesungen_einer_bewegung_eine_logzeile():
         assert status['unbidden_motion']['movements'] == 1
         assert sum(1 for z in lauf.logzeilen()
                    if z.startswith(module.UNBIDDEN_SHADOW_LOG)) == 1
-        lauf.zeit.now += 2.5                    # Ruhe, dann neue Bewegung
-        lauf.tor()
+        _stehen(lauf, 2.5)                      # Ruhe, dann neue Bewegung
         _drehen_von_hand(lauf, 3)
         assert lauf.takt()['unbidden_motion']['movements'] == 2
 
@@ -1128,7 +1134,7 @@ def test_bewegung_mit_befehl_und_nachlauf_ist_keine():
             lauf.odometrie(x=lauf.odom_xy[0] + 0.002, v=0.04)
         assert guard._unbidden.triggers == 0
         # Danach zaehlt Bewegung wieder als ohne Befehl.
-        lauf.zeit.now += 1.0
+        _stehen(lauf, 1.0)
         for _ in range(15):
             lauf.zeit.now += 0.05
             lauf.tor()
@@ -1137,32 +1143,59 @@ def test_bewegung_mit_befehl_und_nachlauf_ist_keine():
         assert lauf.ready == []                 # kein ready aus dem Schatten
 
 
-def test_ohne_frischen_tor_ausgang_zaehlt_jede_bewegung():
+def test_verstummtes_tor_nach_der_ruhezeit_zaehlt_jede_bewegung():
+    """Bis dahin rollt Amadeus aus: Der Glaetter faehrt den letzten Befehl noch nach."""
     with waechter(SCHATTEN) as lauf:
         lauf.bis_bereit()
         lauf.tor(0.1, 0.0)                      # Befehl, dann schweigt das Tor
         lauf.tor_befehl = None
-        lauf.zeit.now += 0.6                    # Ausgang aelter als 0,5 s
+        _stehen(lauf, 0.6)
         status = lauf.takt()
-        assert status['unbidden_motion']['commanded'] is False
+        assert status['unbidden_motion']['commanded'] is True
         assert status['unbidden_motion']['gate_output_age_seconds'] == (
             pytest.approx(0.6))
+        _drehen_von_hand(lauf, 6)
+        assert lauf.guard._unbidden.triggers == 0
+        _stehen(lauf, 1.2)                      # 2,1 s nach dem Befehl
+        assert lauf.takt()['unbidden_motion']['commanded'] is False
         _drehen_von_hand(lauf, 3)
         assert lauf.guard._unbidden.triggers == 1
 
 
-def test_ungueltiger_tor_ausgang_haelt_den_befehl_nicht_frisch():
+def test_waechter_ohne_rechenzeit_haelt_die_fahrt_nicht_fuer_geschoben():
+    """Gegenpruefung 22.12.2026: Bekam der Waechter 0,9 s keine Rechenzeit, las er danach
+    zuerst die aufgelaufene Odometrie, dann erst die Befehle dazu."""
+    with waechter(SCHATTEN) as lauf:
+        lauf.bis_bereit()
+        for stau in (0.5, 0.9, 3.0):
+            for _ in range(10):                 # Fahrt mit 0,10 m/s
+                lauf.zeit.now += 0.05
+                lauf.tor(0.1, 0.0)
+                lauf.odometrie(x=lauf.odom_xy[0] + 0.005, v=0.1)
+            lauf.zeit.now += stau
+            for _ in range(20):                 # alles auf einmal (Tiefe 20)
+                lauf.odometrie(x=lauf.odom_xy[0] + 0.0033, v=0.1)
+            lauf.tor(0.1, 0.0)
+            for _ in range(20):
+                lauf.zeit.now += 0.05
+                lauf.tor(0.1, 0.0)
+                lauf.odometrie(x=lauf.odom_xy[0] + 0.005, v=0.1)
+            assert lauf.guard._unbidden.triggers == 0, stau
+
+
+def test_ungueltiger_tor_ausgang_ist_kein_befehl():
     with waechter(SCHATTEN) as lauf:
         lauf.bis_bereit()
         lauf.tor_befehl = None
         lauf.tor(0.1, 0.0)                      # letzter gueltiger Befehl
         gueltig = lauf.guard._gate_output_received
-        for _ in range(20):                     # 1,0 s nur NaN vom Tor
+        for _ in range(42):                     # 2,1 s nur NaN vom Tor
             lauf.zeit.now += 0.05
             lauf.guard._on_gate_output(R._twist(0.1, float('nan')))
+            lauf.odometrie()
         assert lauf.guard._gate_output_received == gueltig
         assert lauf.takt()['unbidden_motion']['commanded'] is False
-        _drehen_von_hand(lauf, 3)               # unter der Ruhezeit von 2,0 s
+        _drehen_von_hand(lauf, 3)
         assert lauf.guard._unbidden.triggers == 1
 
 
@@ -2320,18 +2353,17 @@ def test_scharf_bewegung_mit_ausgabe_des_tors_und_nachlauf_kein_verlust():
         assert _scharf_verlust(lauf.status[-1])
 
 
-def test_scharf_ohne_frischen_tor_ausgang_zaehlt_jede_bewegung():
+def test_scharf_verstummtes_tor_nach_der_ruhezeit_zaehlt_jede_bewegung():
     with waechter(SCHARF) as lauf:
         _bereit_gehalten(lauf)
         lauf.tor(0.1, 0.0)                      # Befehl, dann schweigt das Tor
         lauf.tor_befehl = None
-        lauf.zeit.now += 0.6                    # Ausgang aelter als 0,5 s
-        lauf.probe('confirmed')
-        status = lauf.takt()
+        for _ in range(11):                     # 2,2 s
+            status = lauf.schritt(probe='confirmed')
         assert status['ready'] is True
         assert status['unbidden_motion']['commanded'] is False
         lauf.ready.clear()
-        _drehen_von_hand(lauf, 3)               # 0,75 s nach dem Befehl
+        _drehen_von_hand(lauf, 3)
         assert lauf.ready == [False]
         assert _scharf_verlust(lauf.status[-1])
 
@@ -2930,7 +2962,7 @@ def test_umsehen_drehen_von_hand_im_fenster_wertet_der_ablauf():
         status = _bis_fenster(lauf)
         episode = status['relocalization']['episode']
         lauf.tor_befehl = (0.0, 0.0)
-        lauf.zeit.now += 2.5                     # Ruhezeit nach jedem Befehl um
+        _stehen(lauf, 2.5)                       # Ruhezeit nach jedem Befehl um
         _drehen_von_hand(lauf, 4)
         assert guard._unbidden.triggers >= 1
         assert guard._unbidden_losses == 0

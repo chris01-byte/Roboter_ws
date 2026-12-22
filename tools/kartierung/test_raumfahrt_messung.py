@@ -1942,8 +1942,9 @@ class StandUndVorgabenTest(unittest.TestCase):
         self.assertIn(f"'pose_check_status_topic', '{rm.LAGEPRUEFUNG}'",
                       quelltext.replace('\n', '').replace('  ', ''))
         b = rm.bausteine()
-        # Frist der Odometrie wie die Suchfrist des Fahrtors (Entwurf Wiederfinden 2.4)
-        self.assertEqual(rm.LP_ODOM_ALTER_S, b.policy.GATE_OUTPUT_TIMEOUT_S)
+        # Frist der Odometrie wie im Wächter (Entwurf Wiederfinden 2.4)
+        waechter = (LOKALISIERER.parent / 'localization_guard.py').read_text(encoding='utf-8')
+        self.assertIn(f"declare_parameter('odom_timeout_s', {rm.LP_ODOM_ALTER_S})", waechter)
         self.assertEqual(b.quelle, 'Quelltext dieses Stands')
 
     def test_rad_und_kreisel_im_aufzeichner(self):

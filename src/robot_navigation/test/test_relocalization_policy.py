@@ -17,7 +17,7 @@ from robot_navigation import relocalization_policy as policy_module
 from robot_navigation.localization_contract import POSE_CHECK_TIMEOUT_S
 from robot_navigation.relocalization_policy import (
     EPISODE_RESET_DISTANCE_M,
-    GATE_OUTPUT_TIMEOUT_S,
+    ODOM_GAP_S,
     HOLD_PHASES,
     LOOK_AROUND_STEPS,
     LOOK_AROUND_TIMEOUT_S,
@@ -161,7 +161,6 @@ def test_vorgaben_aus_grenzen_des_starts_amcl_und_messwerkzeug():
         float(treffer.group(1)), float(treffer.group(2)))
     waechter = _referenz('localization_guard')
     lokalisierer = _referenz('global_scan_localizer')
-    tor = _referenz('cmd_vel_mission_gate')
     assert RELAPSE_TIME_S == POSE_CHECK_TIMEOUT_S
     assert PAUSE_S == waechter['status_timeout_s']
     assert EPISODE_RESET_DISTANCE_M > 3 * waechter['global_scan_maximum_seed_error_m']
@@ -169,7 +168,6 @@ def test_vorgaben_aus_grenzen_des_starts_amcl_und_messwerkzeug():
     # den Abstaenden des Lokalisierers.
     attempts = lokalisierer['maximum_attempts_per_reset']
     assert ORDER_TIMEOUT_S >= attempts * (4.6 + lokalisierer['retry_interval_s'])
-    assert GATE_OUTPUT_TIMEOUT_S == tor['localization_search_odom_timeout_s']
     assert ORDERS_WITHOUT_TURN == 2 and LOOK_AROUND_STEPS == 3
     assert UNBIDDEN_QUIET_S >= 1.8 and STANDSTILL_TIME_S == 1.0
     assert LOOK_AROUND_TIMEOUT_S == 30.0
@@ -1020,18 +1018,61 @@ def test_ruhezeit_nach_einem_befehl_und_umsehen_fenster():
     assert regel.triggers == 0
 
 
-def test_ohne_frischen_ausgang_des_fahrtors_zaehlt_jede_bewegung():
+def test_verstummt_das_fahrtor_gilt_sein_letzter_befehl_noch_die_ruhezeit():
+    """Der Glaetter faehrt ohne neuen Befehl 0,5 s weiter und bremst dann; die Raeder folgen
+    mit Verzug. Danach zaehlt jede Bewegung (Fahrtor tot, jemand schiebt)."""
     regel = UnbiddenMotion()
     odometrie = Odometrie(regel)
     odometrie.schritt()
     odometrie.tor(True)
-    # Befehl ungleich null, danach schweigt das Tor: nach 0,5 s zaehlt alles.
-    odometrie.now += GATE_OUTPUT_TIMEOUT_S + 0.01
-    assert _summe(odometrie, dyaw=0.01, schritte=6, tor=False)
-    # Nie ein Ausgang: ebenso.
+    schritte = int(UNBIDDEN_QUIET_S / 0.05) - 1
+    assert _summe(odometrie, dx=0.005, dyaw=0.01, schritte=schritte, tor=False) == []
+    assert _summe(odometrie, dyaw=0.01, schritte=8, tor=False)
+    # Nie ein Ausgang: jede Bewegung zaehlt sofort.
     odometrie = Odometrie(UnbiddenMotion())
     odometrie.schritt()
     assert _summe(odometrie, dx=0.003, schritte=8, tor=False)
+
+
+def test_stockt_der_rechner_zaehlt_der_sprung_nicht():
+    """Gegenpruefung 22.12.2026: Der Waechter bekam mitten in der Fahrt 0,9 bis 3 s keine
+    Rechenzeit; danach liest er zuerst die Odometrie, dann die Befehle von davor."""
+    for stau in (ODOM_GAP_S + 0.05, 0.9, 3.15):
+        regel = UnbiddenMotion()
+        odometrie = Odometrie(regel)
+        odometrie.schritt()
+        odometrie.tor(True)
+        odometrie.schritt(dx=0.005)
+        odometrie.now += stau
+        assert odometrie.schritt(dx=0.10 * stau, dyaw=0.2) is None, stau
+        odometrie.tor(True)                       # der aufgelaufene Befehl
+        assert _summe(odometrie, dx=0.005, schritte=20) == [], stau
+        # wird er nach der Ruhezeit geschoben, zaehlt es wieder
+        assert _summe(odometrie, schritte=int(UNBIDDEN_QUIET_S / 0.05) + 1) == []
+        assert _summe(odometrie, dyaw=0.01, schritte=8), stau
+
+
+def test_langer_stau_mit_aufgelaufener_odometrie():
+    """3 s ohne Rechenzeit: Der letzte bekannte Befehl ist aelter als die Ruhezeit, zwanzig
+    Nachrichten der Odometrie (Tiefe 20) kommen auf einmal, erst danach die Befehle."""
+    regel = UnbiddenMotion()
+    odometrie = Odometrie(regel)
+    odometrie.schritt()
+    odometrie.tor(True)
+    odometrie.schritt(dx=0.005)
+    odometrie.now += 3.0
+    for _ in range(20):
+        odometrie.x += 0.0033
+        assert regel.odom(now=odometrie.now, x=odometrie.x, y=0.0, yaw=0.0,
+                          v=0.10, w=0.0) is None
+
+
+def test_kurze_pause_der_odometrie_ist_kein_stau():
+    regel = UnbiddenMotion()
+    odometrie = Odometrie(regel)
+    odometrie.schritt()
+    odometrie.now += ODOM_GAP_S - 0.1
+    assert odometrie.schritt(dx=0.05) is not None
 
 
 def test_bewegung_mit_befehl_setzt_die_summe_zurueck_ungueltiges_wird_verworfen():
@@ -1051,7 +1092,7 @@ def test_bewegung_mit_befehl_setzt_die_summe_zurueck_ungueltiges_wird_verworfen(
     for changed in (
             {'motion_m': 0.0}, {'motion_rad': float('nan')}, {'quiet_s': -1.0},
             {'standstill_linear_mps': 0}, {'standstill_angular_radps': True},
-            {'gate_output_timeout_s': 'kurz'}):
+            {'quiet_s': 'kurz'}):
         with pytest.raises(ValueError):
             UnbiddenMotion(**changed)
     with pytest.raises(ValueError):

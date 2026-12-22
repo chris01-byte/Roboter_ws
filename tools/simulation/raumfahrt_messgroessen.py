@@ -199,7 +199,6 @@ SCHALTER_NACHWEIS = {
                 # seit KONZEPT 10.42: Schalter der Stufe selbst, darunter false
                 'several_views': False,
                 'gate_output_topic': '/cmd_vel_nav',
-                'gate_output_timeout_s': 0.5,
                 'unbidden_motion_m': 0.02,
                 'unbidden_motion_rad': 0.05,
                 'standstill_linear_mps': 0.005,
