@@ -79,6 +79,16 @@ gilt weiter: Eine unterbrochene Odometrie braucht einen neuen Anfang.
 Stand der Heilung: `encoder_timing_recovery.heilung` in
 `/base_hardware/state_json`.
 
+`stillstand_topic` (Vorgabe leer, verlangt `encoder_selbstheilung`): Solange
+die Messung während der Heilung fehlt, meldet der Knoten dort „Tempo 0“, etwa
+alle 0,06 bis 0,2 s. Ohne diese Meldung rechnet der EKF mit dem letzten Tempo
+weiter: 6 s Pause bei 0,10 m/s ergaben 60 cm Weg in `/odom`, den Amadeus nie
+gefahren ist; mit ihr sind es gut 2 cm, gleich wie lang die Pause dauert
+(gemessen am echten `ekf_node`, 22.12.2026). Es ist eine Annahme, keine
+Messung: Antwortet kein Motor und drehen sie trotzdem weiter, stimmt sie
+nicht. Darum ein eigenes Topic, das nur der EKF liest; die Sensorprüfung des
+Fahrtors wartet weiter auf echte Messungen.
+
 Encoder-`/odom` wird nur zu einem neuen gültigen Positionspaar publiziert
 (Ziel etwa 20 Hz); `/base_hardware/state_json` bleibt beim 50-Hz-Node-Takt.
 

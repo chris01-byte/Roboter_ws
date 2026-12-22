@@ -44,6 +44,8 @@ def startschalter(sensorheilung=False, weiterfahren=False, antrieb=False,
                           + ((rp.SENSORHEILUNG_ANTRIEB,) if antrieb else ())),
                          (weiterfahren, rp.WEITERFAHREN_SCHALTER)):
         werte.update({(k, n): (soll if an else sonst) for k, n, soll in schalter})
+    if sensorheilung and antrieb:
+        werte.update({(k, n): soll for k, n, soll in rp.SENSORHEILUNG_WERTE})
     if weiterfahren:
         werte.update({(k, n): soll for k, n, soll in rp.WEITERFAHREN_WERTE})
     return werte
@@ -123,6 +125,14 @@ class KonstantenTest(unittest.TestCase):
         knoten, name, wert = rp.SENSORHEILUNG_ANTRIEB
         self.assertEqual((knoten, wert), ('base_hardware', True))
         self.assertIn(f"'{name}': ParameterValue(", basisdatei)
+        # Stillstand: derselbe Name beim Sender und beim EKF wie in der Startdatei
+        thema, = {w for _k, _n, w in rp.SENSORHEILUNG_WERTE}
+        self.assertIn(f"STILLSTAND_THEMA = '{thema}'", basisdatei)
+        self.assertEqual([(k, n) for k, n, _w in rp.SENSORHEILUNG_WERTE],
+                         [('base_hardware', 'stillstand_topic'), ('hwt601_mapping_ekf', 'odom1')])
+        for text in ("'stillstand_topic': ParameterValue(", "'odom1': STILLSTAND_THEMA",
+                     "name='hwt601_mapping_ekf'"):
+            self.assertIn(text, basisdatei)
 
     def test_namen_mit_vorgabe_aus_in_den_knoten(self):
         for knoten, name, wert in (rp.SENSORHEILUNG_SCHALTER + (rp.SENSORHEILUNG_ANTRIEB,)
@@ -153,13 +163,16 @@ class KonstantenTest(unittest.TestCase):
         weiter = [('mission_manager', 'weiterfahren')]
         werte = [('mission_manager', 'antriebsbefehl_topic'),
                  ('mission_manager', 'weiterfahren_sensorpruefung')]
-        self.assertEqual(rp.startschalter_paare(False, False), immer + weiter)
-        self.assertEqual(rp.startschalter_paare(False, True), immer + antrieb + weiter)
-        self.assertEqual(rp.startschalter_paare(True, False), immer + weiter + werte)
-        self.assertEqual(rp.startschalter_paare(True, True), immer + antrieb + weiter + werte)
+        still = [('base_hardware', 'stillstand_topic'), ('hwt601_mapping_ekf', 'odom1')]
+        for heilt in (False, True):
+            self.assertEqual(rp.startschalter_paare(False, False, heilt), immer + weiter)
+            self.assertEqual(rp.startschalter_paare(True, False, heilt), immer + weiter + werte)
+        self.assertEqual(rp.startschalter_paare(False, True, False), immer + antrieb + weiter)
+        self.assertEqual(rp.startschalter_paare(True, True, True),
+                         immer + antrieb + still + weiter + werte)
         quelle = (HIER / 'raumfahrt_pruefen.py').read_text(encoding='utf-8')
-        self.assertIn('start_paare = startschalter_paare(weiterfahren, '
-                      'ANTRIEB_KNOTEN in alle_knoten)', quelle)
+        self.assertIn('start_paare = startschalter_paare(weiterfahren, ANTRIEB_KNOTEN in '
+                      'alle_knoten, sensorheilung)', ' '.join(quelle.split()))
 
 
 class SelbstStufeTest(Zustand):
@@ -385,7 +398,10 @@ class SensorheilungTest(Zustand):
             zeilen = self.bereit(beobachtung(antrieb=antrieb, sensorheilung=True),
                                  antrieb=antrieb, sensorheilung=True)
             zeile = next(z for z in zeilen if z.startswith(self.ZEILE))
-            self.assertEqual('base_hardware encoder_selbstheilung true' in zeile, antrieb)
+            for teil in ('base_hardware encoder_selbstheilung true',
+                         'base_hardware stillstand_topic /fusion/hwt601/stillstand',
+                         'hwt601_mapping_ekf odom1 /fusion/hwt601/stillstand'):
+                self.assertEqual(teil in zeile, antrieb, teil)
             self.assertIn('geht die laufende Raumfahrt von selbst weiter', zeile)
             self.assertIn('Selbstheilung der Sensoren: seit dem Start 0-mal von selbst erholt; '
                           'in den letzten 60,0 s 0 Halt(e); letzter Halt –, längster –; Prüfzeit '
@@ -408,6 +424,15 @@ class SensorheilungTest(Zustand):
             del b['startschalter'][(knoten, name)]
             self.assertIn(f'{knoten} {name} nicht lesbar (keine Antwort)',
                           self.grund(b, antrieb=True, sensorheilung=True))
+        for knoten, name, soll in rp.SENSORHEILUNG_WERTE:
+            for wert, text in (('', f'leer statt {soll}'),
+                               (rp.NICHT_DEKLARIERT, f'nicht deklariert statt {soll} (Stand '
+                                                     'davor? neu bauen)')):
+                b = beobachtung(antrieb=True, sensorheilung=True)
+                b['startschalter'][(knoten, name)] = wert
+                self.assertIn('verlangt --sensorheilung, es läuft ohne: '
+                              f'{knoten} {name} {text}',
+                              self.grund(b, antrieb=True, sensorheilung=True))
         # ohne jede Antwort (kein Schlüssel in der Beobachtung)
         b = beobachtung(sensorheilung=True)
         del b['startschalter']
@@ -705,6 +730,7 @@ class AufrufTest(unittest.TestCase):
                 mock.patch('builtins.print') as ausgabe:
             rp.main(['--zustand', '--ohne-antrieb', *optionen])
             self.assertIs(sammeln.call_args.kwargs['weiterfahren'], True)
+            self.assertIs(sammeln.call_args.kwargs['sensorheilung'], True)
             text = '\n'.join(str(a[0][0]) for a in ausgabe.call_args_list if a[0])
         self.assertIn('Selbstheilung der Sensoren: an wie verlangt', text)
         self.assertIn('Von selbst weiterfahren: an wie verlangt', text)

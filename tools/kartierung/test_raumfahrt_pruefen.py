@@ -8534,25 +8534,33 @@ class MitRosTest(unittest.TestCase):
         bloecke = {k: v for k, v in waechter_status_suchen().items()
                    if k in ('phase', 'loss', 'pose_check', 'continuity', 'unbidden_motion',
                             'relocalization')}
+        scharf = dict(bloecke, unbidden_motion=dict(bloecke['unbidden_motion'],
+                                                    affects_release=True))
+        thema = '/fusion/hwt601/stillstand'
         an = {'cmd_vel_mission_gate': {'hwt_selbstheilung': True},
               'mission_manager': {'status_sparsam': True, 'weiterfahren': True,
                                   'antriebsbefehl_topic': '/cmd_vel',
                                   'weiterfahren_sensorpruefung': True},
-              'base_hardware': {'encoder_selbstheilung': True}}
+              'base_hardware': {'encoder_selbstheilung': True, 'stillstand_topic': thema},
+              'hwt601_mapping_ekf': {'odom1': thema}}
+        zusatz = {'localization_guard': {'unbidden_motion_loss': True}}
+        alle = ('suchen', '--bewegung-scharf', '--sensorheilung', '--weiterfahren')
         self.starte_gespielt(
-            antrieb=True, lagepruefung=probe(), pruefen=bloecke, suchen=True, startschalter=an,
+            antrieb=True, lagepruefung=probe(), pruefen=scharf, suchen=True,
+            startschalter=dict(an, **zusatz),
             hwt_mehr={'selbstheilung': {'aktiv': True, 'halte_im_fenster': 0, 'fenster_s': 60.0,
                                         'pruefzeit_s': 0.5, 'heilungen': 3,
                                         'letzter_halt_s': 0.4, 'laengster_halt_s': 0.9,
                                         'neuer_auftrag_noetig': False}},
             mission_mehr={'weiterfahrt': None})
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb', '--wiederfinden',
-                             'suchen', '--sensorheilung', '--weiterfahren')
+                             *alle)
         zeilen = lauf.stdout.splitlines()
         self.assertEqual(zeilen[-1], 'BEREIT (mit Antrieb)', lauf.stdout + lauf.stderr)
         for anfang in ('Selbstheilung der Sensoren: an wie verlangt (cmd_vel_mission_gate '
                        'hwt_selbstheilung true, mission_manager status_sparsam true, '
-                       'base_hardware encoder_selbstheilung true',
+                       'base_hardware encoder_selbstheilung true, base_hardware '
+                       f'stillstand_topic {thema}, hwt601_mapping_ekf odom1 {thema}; ',
                        'Von selbst weiterfahren: an wie verlangt (mission_manager weiterfahren '
                        'true, mission_manager antriebsbefehl_topic /cmd_vel, mission_manager '
                        'weiterfahren_sensorpruefung true',
@@ -8576,7 +8584,7 @@ class MitRosTest(unittest.TestCase):
         # ein Stand davor (nichts deklariert): verlangt ist es je ein Grund, sonst wie vorher
         self.starte_gespielt(antrieb=True, lagepruefung=probe(), pruefen=bloecke, suchen=True)
         lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb', '--wiederfinden',
-                             'suchen', '--sensorheilung', '--weiterfahren')
+                             *alle)
         letzte = lauf.stdout.splitlines()[-1]
         self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
         for knoten, parameter in an.items():

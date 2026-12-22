@@ -86,6 +86,16 @@ STOPP_NEUER_CLIENT_NACH = 3
 HEILUNG_PAUSE_S = 0.3           # naechster Versuch: Bus gesund oder Stopp offen
 HEILUNG_BUS_PAUSE_S = 2.0       # naechster Versuch mit neu geoeffnetem Port
 HEILUNG_GUTE_PAARE = 5          # so viele gueltige Messungen vor der Weiterfahrt
+# Fehlt die Messung, rechnet der EKF mit dem letzten Tempo weiter: 6 s Pause
+# waren 60 cm Weg, den Amadeus nie gefahren ist (gemessen am echten ekf_node,
+# 22.12.2026). Darum meldet der Knoten waehrend der Heilung „Stillstand“ auf
+# stillstand_topic (Vorgabe leer: nichts), solange keine Messung kommt: Tempo 0
+# mit der Varianz einer gewoehnlichen Messung. Der Stopp geht der Heilung
+# voraus und wirkt in etwa 0,1 s. Es ist eine Annahme, keine Messung. Darum
+# ein eigenes Topic: Der EKF liest es, die Sensorpruefung des Fahrtors haelt
+# es nie fuer eine Radmessung.
+STILLSTAND_AB_S = 0.1           # so alt ist die letzte Messung mindestens
+STILLSTAND_PAUSE_S = 0.05
 
 
 @dataclass
@@ -208,6 +218,8 @@ class BaseHardware(Node):
         self.declare_parameter('encoder_timing_recovery_enabled', False)
         self.declare_parameter('encoder_selbstheilung', False,
                                ParameterDescriptor(read_only=True))
+        self.declare_parameter('stillstand_topic', '',
+                               ParameterDescriptor(read_only=True))
         self.declare_parameter('encoder_max_delta_factor', 1.5)
         self.declare_parameter('encoder_failure_stop_count', 5)
 
@@ -282,6 +294,7 @@ class BaseHardware(Node):
             self.encoder_max_recovery_gap_s = min(self.encoder_max_recovery_gap_s, .18)
             self.encoder_stale_timeout_s = min(self.encoder_stale_timeout_s, .18)
         self.encoder_selbstheilung = bool(gp('encoder_selbstheilung').value)
+        self.stillstand_topic = str(gp('stillstand_topic').value).strip()
         self.encoder_max_delta_factor = float(gp('encoder_max_delta_factor').value)
         self.encoder_failure_stop_count = int(gp('encoder_failure_stop_count').value)
         self.odom_frame_id = str(gp('odom_frame_id').value)
@@ -354,6 +367,8 @@ class BaseHardware(Node):
         self.heilung_letzte_s = None
         self.heilung_laengste_s = None
         self.heilung_letzter_grund = None
+        self.stillstand_pub = None
+        self.stillstand_gemeldet = -math.inf
         self.encoder_measurement_stamp = None
         self.encoder_last_ros_measurement_ns = None
         self.encoder_last_poll = 0.0
@@ -388,17 +403,24 @@ class BaseHardware(Node):
         if self.isolate_feedback_output:
             output_odom_topic = self.resolve_topic_name(self.odom_topic)
             output_state_topic = self.resolve_topic_name(self.state_topic)
+            stillstand = ([(self.resolve_topic_name(self.stillstand_topic),
+                            'nav_msgs/msg/Odometry')] if self.stillstand_topic else [])
             self.feedback_output = EncoderPublication([
                 (output_odom_topic, 'nav_msgs/msg/Odometry'),
-                (output_state_topic, 'std_msgs/msg/String')], .18,
+                (output_state_topic, 'std_msgs/msg/String'), *stillstand], .18,
                 node_name='base_hardware_feedback_output',
                 cpu_affinity=(() if self.feedback_output_cpu_affinity == [-1]
                               else self.feedback_output_cpu_affinity))
             self.odom_pub = self.feedback_output.publisher(output_odom_topic)
             self.state_pub = self.feedback_output.publisher(output_state_topic)
+            if stillstand:
+                self.stillstand_pub = self.feedback_output.publisher(stillstand[0][0])
         else:
             self.odom_pub = self.create_publisher(Odometry, self.odom_topic, 10)
             self.state_pub = self.create_publisher(String, self.state_topic, 10)
+            if self.stillstand_topic:
+                self.stillstand_pub = self.create_publisher(
+                    Odometry, self.stillstand_topic, 10)
         self.tf_broadcaster = TransformBroadcaster(self) if self.publish_tf else None
 
         self._parameter_callback = self.add_on_set_parameters_callback(
@@ -483,6 +505,13 @@ class BaseHardware(Node):
             raise ValueError(
                 'encoder_selbstheilung:=true verlangt encoder_timing_recovery_enabled:=true '
                 'und odometry_source encoder_position')
+        if self.stillstand_topic and (
+                not self.encoder_selbstheilung
+                or self.resolve_topic_name(self.stillstand_topic)
+                == self.resolve_topic_name(self.odom_topic)):
+            raise ValueError(
+                'stillstand_topic verlangt encoder_selbstheilung:=true und ein eigenes '
+                'Topic neben odom_topic: Stillstand ist eine Annahme, keine Messung')
         if self.encoder_expected_segment < 0 or self.encoder_expected_resolution < 0:
             raise ValueError('Erwartete Encoderregister muessen >= 0 sein')
         if (not math.isfinite(self.encoder_counts_per_motor_revolution) or
@@ -635,6 +664,7 @@ class BaseHardware(Node):
                     core.last_update.linear_velocity_mps, core.last_update.angular_velocity_radps)
             else:
                 self._publish_odom(now, odom_v, odom_w)
+        self._stillstand_melden()
         self._publish_state(now, timed_out)
         self._throttled_log(timed_out)
 
@@ -678,6 +708,28 @@ class BaseHardware(Node):
             tf.transform.translation.y = self.y
             tf.transform.rotation = msg.pose.pose.orientation
             self.tf_broadcaster.sendTransform(tf)
+
+    def _stillstand_melden(self):
+        """Waehrend der Heilung ohne Messung: Amadeus steht (STILLSTAND_AB_S)."""
+        if getattr(self, 'stillstand_pub', None) is None or self.heilung is None:
+            return
+        now = time.monotonic()
+        alter = self._encoder_feedback_age()
+        if ((alter is not None and alter < STILLSTAND_AB_S)
+                or now - self.stillstand_gemeldet < STILLSTAND_PAUSE_S):
+            return
+        self.stillstand_gemeldet = now
+        msg = Odometry()
+        # frisch gestempelt: Ein Versuch der Heilung davor kann 0,2 s dauern
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = self.odom_frame_id
+        msg.child_frame_id = self.base_frame_id
+        msg.pose.pose.orientation.w = 1.0
+        for i in range(0, 36, 7):
+            msg.pose.covariance[i] = 1e6
+            msg.twist.covariance[i] = 1e6
+        msg.twist.covariance[0] = self.odom_twist_linear_variance
+        self.stillstand_pub.publish(msg)
 
     def _publish_state(self, stamp, timed_out: bool):
         payload = {
@@ -1103,6 +1155,7 @@ class BaseHardware(Node):
                  else HEILUNG_BUS_PAUSE_S)
         if now - self.heilung['letzter'] < pause:
             return
+        self._stillstand_melden()       # vor dem Versuch, der den Takt aufhaelt
         self.heilung['letzter'] = now
         self.heilung['versuche'] += 1
         if bus_antwortet:

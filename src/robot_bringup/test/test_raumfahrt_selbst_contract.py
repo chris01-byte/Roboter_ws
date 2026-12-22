@@ -5,7 +5,8 @@
   Umsehen-Knoten und Fahrtor genau die Schalter, mit denen Amadeus seinen
   Standort mit kurzen Bewegungen sucht. Kein Knoten mehr als mit umsehen.
 - ``sensorheilung:=true``: Fahrtor ``hwt_selbstheilung``, mission_manager
-  ``status_sparsam``, base_hardware ``encoder_selbstheilung``; sonst nichts.
+  ``status_sparsam``, base_hardware ``encoder_selbstheilung`` mit der Meldung
+  „Stillstand“, die der EKF als zweite Quelle liest; sonst nichts.
 - ``weiterfahren:=true`` (nur mit sensorheilung, einer Stufe ab pruefen und
   wiederfinden_bewegung_scharf):
   nur der mission_manager (``weiterfahren``, ``antriebsbefehl_topic``).
@@ -41,6 +42,8 @@ from test_raumfahrt_wiederfinden_contract import (  # noqa: E402
 __all__ = ['karte']        # Fixture aus dem Vertrag des Wiederfindens
 
 TOR = 'cmd_vel_mission_gate'
+EKF = 'hwt601_mapping_ekf'
+STILLSTAND = '/fusion/hwt601/stillstand'
 SH = 'sensorheilung'
 WF = 'weiterfahren'
 PAKETE = ('robot_navigation', 'mission_manager', 'robot_state_estimation', 'base_hardware')
@@ -303,13 +306,17 @@ def test_sensorheilung_genau_tor_missionsdienst_und_antrieb(karte, tmp_path, mon
                                                             antrieb):
     _stand(tmp_path, monkeypatch)
     mehr = {TOR: {'hwt_selbstheilung': True}, MISSION: {'status_sparsam': True}}
+    stillstand = _modul(BASIS).EKF_STILLSTAND
     for stufe in ('aus', 'suchen'):
         ohne = _raumfahrt(karte, antrieb=antrieb, wiederfinden=stufe)
         mit = _raumfahrt(karte, antrieb=antrieb, wiederfinden=stufe, **{SH: 'true'})
         if antrieb == 'true':
             assert ohne.eins(ANTRIEB[0]).werte['encoder_selbstheilung'] is False
+            assert ohne.eins(ANTRIEB[0]).werte['stillstand_topic'] == ''
+            assert not ohne.eins(EKF).werte                # nur das Profil
             _nur_diese_anders(ohne, mit, dict(mehr, **{
-                ANTRIEB[0]: {'encoder_selbstheilung': True}}))
+                ANTRIEB[0]: {'encoder_selbstheilung': True, 'stillstand_topic': STILLSTAND},
+                EKF: dict(stillstand, odom1_config=tuple(stillstand['odom1_config']))}))
         else:
             # Der Leser ohne Motoren kennt den Schalter nicht
             _nur_diese_anders(ohne, mit, mehr)
@@ -324,6 +331,24 @@ def test_sensorheilung_genau_tor_missionsdienst_und_antrieb(karte, tmp_path, mon
     basis = _auswerten(BASIS, antrieb=antrieb, stillstand_bestaetigt='true', **{SH: 'true'})
     if antrieb == 'true':
         assert basis.eins(ANTRIEB[0]).werte['encoder_selbstheilung'] is True
+
+
+def test_der_filter_nimmt_vom_stillstand_nur_das_tempo_wie_vom_rad():
+    """odom1 mit denselben Feldern wie odom0 (Radmessung); das Profil selbst kennt es nicht,
+    und die Sensorprüfung des Fahrtors liest das Thema nirgends."""
+    basis = _modul(BASIS)
+    profil = yaml.safe_load((SRC / 'robot_state_estimation' / 'config'
+                             / 'ekf_hwt601_mapping.yaml').read_text(encoding='utf-8'))
+    profil = profil[EKF]['ros__parameters']
+    zusatz = basis.EKF_STILLSTAND
+    assert zusatz['odom1'] == basis.STILLSTAND_THEMA == STILLSTAND != profil['odom0']
+    assert not [name for name in profil if name.startswith('odom1')]
+    for name in ('config', 'queue_size', 'nodelay', 'differential', 'relative'):
+        assert zusatz[f'odom1_{name}'] == profil[f'odom0_{name}'], name
+    assert len(zusatz) == 6
+    for datei in (SRC / 'robot_navigation' / 'robot_navigation' / 'cmd_vel_mission_gate.py',
+                  *(SRC / 'robot_state_estimation' / 'robot_state_estimation').glob('*.py')):
+        assert STILLSTAND not in datei.read_text(encoding='utf-8'), datei
 
 
 def test_vorbedingung_des_antriebs_ist_erfuellt():
@@ -453,14 +478,20 @@ def test_alter_stand_bricht_ab(karte, tmp_path, monkeypatch, argumente, paket, d
 
 @braucht_pakete
 def test_alter_antrieb_bricht_nur_mit_antrieb_und_heilung_ab(karte, tmp_path, monkeypatch):
-    text = (SRC / 'base_hardware' / 'base_hardware' / 'base_hardware_node.py').read_text(
-        encoding='utf-8').replace('encoder_selbstheilung', 'heilung_fehlt')
+    quelle = (SRC / 'base_hardware' / 'base_hardware' / 'base_hardware_node.py').read_text(
+        encoding='utf-8')
+    for wort in ('encoder_selbstheilung', 'stillstand_topic'):
+        text = quelle.replace(wort, 'heilung_fehlt')
+        with monkeypatch.context() as stand:
+            _stand(tmp_path / wort, stand, {('base_hardware', 'base_hardware_node.py'): text})
+            lauf = Lauf()
+            with pytest.raises(RuntimeError, match='base_hardware ist zu alt für '
+                                                   'sensorheilung:=true: zuerst neu bauen; '
+                                                   f'nichts gestartet.* kennt {wort} nicht'):
+                _auswerten(BASIS, lauf, antrieb='true', stillstand_bestaetigt='true',
+                           **{SH: 'true'})
+            assert lauf.knoten == []
     _stand(tmp_path, monkeypatch, {('base_hardware', 'base_hardware_node.py'): text})
-    lauf = Lauf()
-    with pytest.raises(RuntimeError, match='base_hardware ist zu alt für sensorheilung:=true: '
-                                           'zuerst neu bauen; nichts gestartet'):
-        _auswerten(BASIS, lauf, antrieb='true', stillstand_bestaetigt='true', **{SH: 'true'})
-    assert lauf.knoten == []
     for argumente in ({'antrieb': 'true'}, {'antrieb': 'false', SH: 'true'}):
         assert _auswerten(BASIS, stillstand_bestaetigt='true', **argumente).knoten
 
@@ -476,6 +507,8 @@ def test_alles_zusammen_mit_antrieb(karte, tmp_path, monkeypatch):
                  'require_localization'):
         assert tor[name] is True, name
     assert lauf.eins(ANTRIEB[0]).werte['encoder_selbstheilung'] is True
+    assert (lauf.eins(ANTRIEB[0]).werte['stillstand_topic']
+            == lauf.eins(EKF).werte['odom1'] == STILLSTAND)
     mission = lauf.eins(MISSION).werte
     assert mission['weiterfahren'] is True and mission['antriebsbefehl_topic'] == '/cmd_vel'
     assert mission['report_localization_state'] is True

@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from antrieb_werkzeug import antrieb_bauen, knotenmodul  # noqa: E402, F401
 
 HEILEND = 'encoder_selbstheilung:=true'
+STILLSTAND = 'stillstand_topic:=/fusion/hwt601/stillstand'
 
 
 def fahrend(antrieb_bauen, *parameter):  # noqa: F811
@@ -174,6 +175,121 @@ def test_zaehler_laufen_ueber_die_heilung_weiter(antrieb_bauen):  # noqa: F811
     a.bus.stoerung = einmal('r', 0x000A)
     a.takt(3.0, v=0.1)
     assert kern(a)['published_count'] > vorher
+
+
+def mit_stillstand(antrieb_bauen, *mehr):  # noqa: F811
+    """Antrieb in Fahrt; die Stillstand-Meldungen landen mit ihrer Zeit in einer Liste."""
+    a = fahrend(antrieb_bauen, HEILEND, STILLSTAND, *mehr)
+    meldungen = []
+    a.knoten.stillstand_pub.publish = lambda m: meldungen.append((a.uhr.t, m))
+    return a, meldungen
+
+
+def test_stillstand_nur_solange_die_messung_fehlt(antrieb_bauen):  # noqa: F811
+    """Der EKF rechnet sonst mit dem letzten Tempo weiter (gemessen: 60 cm in 6 s)."""
+    a, meldungen = mit_stillstand(antrieb_bauen)
+    a.takt(2.0, v=0.1)
+    assert meldungen == []                            # gesund: nichts
+    a.bus.stoerung = lambda *_: 'verloren'            # Not-Halt am Geraet
+    ab = a.uhr.t
+    a.takt(4.0, v=0.1)
+    zeiten = [t for t, _ in meldungen]
+    assert zeiten[0] - ab < 0.4                       # hoechstens 4 cm bei 0,10 m/s
+    # Mit neu geoeffnetem Port alle 2 s; dazwischen dicht genug fuer den Filter
+    assert max(b - a_ for a_, b in zip(zeiten, zeiten[1:])) < 0.35
+    assert min(b - a_ for a_, b in zip(zeiten, zeiten[1:])) >= knotenmodul.STILLSTAND_PAUSE_S
+    for motor in a.bus.motoren.values():
+        motor.laeuft, motor.position, motor.rampen = False, 0.0, {}
+    a.bus.stoerung = None
+    assert a.takt(5.0, bis=lambda: kern(a)['heilung']['laeuft'] is False)
+    letzte = a.knoten.encoder_last_success
+    assert zeiten[-1] <= letzte
+    anzahl = len(meldungen)
+    a.takt(3.0, v=0.1)
+    assert len(meldungen) == anzahl                   # Messung wieder da: nichts
+
+
+def test_stillstand_schweigt_sobald_die_messung_wieder_kommt(antrieb_bauen):  # noqa: F811
+    """Fuer HEILUNG_GUTE_PAARE Messungen haelt der Antrieb noch; gemessen wird aber schon."""
+    a, _ = mit_stillstand(antrieb_bauen)
+    alter = []
+    a.knoten.stillstand_pub.publish = lambda m: alter.append(a.knoten._encoder_feedback_age())
+    a.bus.stoerung = einmal('r', 0x000A)
+    assert a.takt(3.0, v=0.1, bis=lambda: kern(a)['heilung']['heilungen'] == 1)
+    assert alter and all(x is None or x >= knotenmodul.STILLSTAND_AB_S for x in alter)
+    assert len(alter) <= 6                            # nicht bis zum Ende der Heilung
+
+
+def test_stillstand_auch_zwischen_zwei_seltenen_versuchen(antrieb_bauen):  # noqa: F811
+    """Adapter weg, Stopp bestaetigt: Der naechste Versuch kommt erst nach 2 s. Eine
+    einzelne Meldung braechte den Filter nicht auf null."""
+    a, meldungen = mit_stillstand(antrieb_bauen)
+    a.bus.stoerung = einmal('r', 0x000A)
+    a.adapter_ok = False
+    a.takt(0.6, v=0.1)
+    anzahl = len(meldungen)
+    a.takt(1.0, v=0.1)
+    assert len(meldungen) - anzahl >= 10
+
+
+def test_langsame_aber_gueltige_messung_ist_kein_stillstand(antrieb_bauen):  # noqa: F811
+    """Ohne laufende Heilung faehrt Amadeus: nie Stillstand melden, auch wenn eine Messung
+    fast so lange dauert wie erlaubt."""
+    a, meldungen = mit_stillstand(antrieb_bauen)
+
+    def langsam(_motor, art, adresse, _wert):
+        if art == 'r' and adresse == 0x000A:
+            a.uhr.vor(0.05)
+        return None
+    a.bus.stoerung = langsam
+    for _ in range(40):
+        a.takt(0.02, v=0.1)
+        assert a.zustand['encoder_feedback_ok'] is True and a.bus.dreht()
+    assert a.zustand['encoder_timing_recovery']['maximum_pair_duration_s'] > 0.1
+    assert meldungen == []
+
+
+def test_ohne_heilung_kein_stillstand_auch_ohne_jede_messung(antrieb_bauen):  # noqa: F811
+    """Trockenlauf: Es gibt nie eine Messung, /odom folgt dem Fahrbefehl."""
+    a = antrieb_bauen(HEILEND, STILLSTAND, 'dry_run:=true')
+    meldungen = []
+    a.knoten.stillstand_pub.publish = meldungen.append
+    a.takt(1.0, v=0.1)
+    assert a.knoten.encoder_last_success is None and a.knoten.heilung is None
+    assert a.knoten.x > 0.05 and meldungen == []
+
+
+def test_inhalt_der_stillstand_meldung(antrieb_bauen):  # noqa: F811
+    a, meldungen = mit_stillstand(antrieb_bauen)
+    a.bus.stoerung = lambda *_: 'verloren'
+    a.takt(1.0, v=0.1)
+    m = meldungen[0][1]
+    assert (m.header.frame_id, m.child_frame_id) == ('odom', 'base_link')
+    assert m.twist.twist.linear.x == 0.0 and m.twist.twist.angular.z == 0.0
+    # Tempo so sicher wie eine gewoehnliche Messung, alles andere unbekannt
+    assert m.twist.covariance[0] == a.knoten.odom_twist_linear_variance > 0.0
+    for i in range(0, 36, 7):
+        assert m.pose.covariance[i] == 1e6
+        assert i == 0 or m.twist.covariance[i] == 1e6
+    assert m.header.stamp.sec > 0
+
+
+def test_ohne_thema_keine_meldung(antrieb_bauen):  # noqa: F811
+    a = fahrend(antrieb_bauen)
+    a.bus.stoerung = lambda *_: 'verloren'
+    a.takt(1.0, v=0.1)
+    assert a.knoten.stillstand_pub is None
+    assert not a.knoten.get_publishers_info_by_topic('/fusion/hwt601/stillstand')
+
+
+@pytest.mark.parametrize('parameter', [
+    (STILLSTAND,), ('encoder_selbstheilung:=false', STILLSTAND),
+    (HEILEND, 'stillstand_topic:=/fusion/hwt601/wheel_odom_raw'),
+])
+def test_stillstand_ist_keine_messung(antrieb_bauen, parameter):  # noqa: F811
+    """Nur mit der Selbstheilung und nie auf dem Thema der Radmessung."""
+    with pytest.raises(ValueError, match='stillstand_topic verlangt'):
+        antrieb_bauen('odom_topic:=/fusion/hwt601/wheel_odom_raw', *parameter)
 
 
 @pytest.mark.parametrize('parameter', [

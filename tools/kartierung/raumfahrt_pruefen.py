@@ -289,8 +289,9 @@ Betriebsarten:
     start_raumfahrt.sh reicht es weiter, KONZEPT 10.42). ``--zustand``: Fahrtor
     hwt_selbstheilung, mission_manager status_sparsam und mit Antrieb
     base_hardware encoder_selbstheilung müssen true sein
-    (SENSORHEILUNG_SCHALTER, SENSORHEILUNG_ANTRIEB), und die HWT-Prüfung muss
-    den Block selbstheilung melden; eine Zeile nennt Halte, Erholungen und
+    (SENSORHEILUNG_SCHALTER, SENSORHEILUNG_ANTRIEB), base_hardware muss dem EKF
+    Stillstand melden (SENSORHEILUNG_WERTE), und die HWT-Prüfung muss den Block
+    selbstheilung melden; eine Zeile nennt Halte, Erholungen und
     Dauern seit dem Start. Ohne die Option ist jeder dieser Schalter auf true
     ein Grund. ``--vor-start``: eine Zeile mehr; Sensorprüfung und
     Antriebsknoten gegen diesen Stand (Pflicht).
@@ -1350,6 +1351,13 @@ ANNAEHERUNG_VERGLEICHE = (
 SENSORHEILUNG_SCHALTER = (('cmd_vel_mission_gate', 'hwt_selbstheilung', True),
                           (AUFTRAGSDIENST, 'status_sparsam', True))
 SENSORHEILUNG_ANTRIEB = (ANTRIEB_KNOTEN, 'encoder_selbstheilung', True)
+# Dazu die Meldung „Stillstand“, solange die Radmessung fehlt: base_hardware sendet
+# sie, der EKF liest sie als zweite Quelle (raumfahrt_basis.launch.py
+# STILLSTAND_THEMA; ohne sie läuft /odom mit dem letzten Tempo weiter). Nur mit
+# --sensorheilung und Antrieb gefragt: Sonst ist das Thema leer.
+SENSORHEILUNG_WERTE = (
+    (ANTRIEB_KNOTEN, 'stillstand_topic', '/fusion/hwt601/stillstand'),
+    ('hwt601_mapping_ekf', 'odom1', '/fusion/hwt601/stillstand'))
 SENSORHEILUNG_HINWEIS = ('setzen Kreisel oder Radsensoren aus, hält Amadeus an; sind sie wieder '
                          'gesund, geht die laufende Raumfahrt von selbst weiter, statt bis zum '
                          'Neustart zu sperren; nach einem NOT-AUS am Gerät (Motoren stumm) fährt '
@@ -3783,15 +3791,16 @@ def _zusatz_heck(schalter: Optional[dict], stufe: str, verlangt: bool, zeilen: l
                       + f'; {HECK_WIRKUNG})')
 
 
-def startschalter_paare(weiterfahren: bool, antrieb: bool) -> list:
+def startschalter_paare(weiterfahren: bool, antrieb: bool, sensorheilung: bool) -> list:
     """Einzeln gefragte Schalter aus KONZEPT 10.42: (Knoten, Name).
 
     Die Schalter selbst immer (true ohne die Option ist ein Grund), den des
     Antriebs nur, wenn base_hardware im Netz ist (``antrieb``; ein Knoten, der
-    nicht läuft, ließe die Prüfung bis zur Frist warten), die übrigen Werte des
-    Missionsdiensts nur mit --weiterfahren.
+    nicht läuft, ließe die Prüfung bis zur Frist warten), die übrigen Werte nur
+    mit ihrer Option.
     """
     alle = list(SENSORHEILUNG_SCHALTER) + ([SENSORHEILUNG_ANTRIEB] if antrieb else [])
+    alle += list(SENSORHEILUNG_WERTE) if antrieb and sensorheilung else []
     alle += list(WEITERFAHREN_SCHALTER) + (list(WEITERFAHREN_WERTE) if weiterfahren else [])
     return [(knoten, name) for knoten, name, _soll in alle]
 
@@ -5122,7 +5131,9 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende, sensorheilung)
     _startschalter(b, 'Selbstheilung der Sensoren',
-                   SENSORHEILUNG_SCHALTER + ((SENSORHEILUNG_ANTRIEB,) if antrieb else ()),
+                   SENSORHEILUNG_SCHALTER
+                   + ((SENSORHEILUNG_ANTRIEB,) if antrieb else ())
+                   + (SENSORHEILUNG_WERTE if antrieb and sensorheilung else ()),
                    sensorheilung, SENSORHEILUNG_HINWEIS, '--sensorheilung', zeilen, gruende,
                    hinweise)
     _startschalter(b, 'Von selbst weiterfahren',
@@ -5472,7 +5483,7 @@ def schalter_paare(wiederfinden: str = 'aus') -> list:
 
 def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus',
               freikommen: bool = False, annaeherung: bool = False,
-              weiterfahren: bool = False) -> dict:
+              weiterfahren: bool = False, sensorheilung: bool = False) -> dict:
     """Ein ROS-Knoten sammelt alles für bewerte_zustand.
 
     Die Lage von Amadeus (/robot_map_manager/robot_pose) wird nur im Speicher
@@ -5497,8 +5508,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     Einstellung und die Schalter des Kollisionsmonitors mit Annäherung
     (ANNAEHERUNG_MONITOR_PARAMETER, ANNAEHERUNG_MONITOR_SCHALTER) statt der mit
     StopVorne. Die Startschalter aus KONZEPT 10.42 liest es immer
-    (startschalter_paare), mit ``weiterfahren`` dazu die übrigen Werte des
-    Missionsdiensts.
+    (startschalter_paare), mit ``weiterfahren`` und ``sensorheilung`` dazu ihre
+    übrigen Werte.
     """
     # Schalter, die einzeln gefragt werden: die der Stufen immer, der Zusatz
     # bewegung_scharf nur mit den Stufen, mit denen er gilt.
@@ -5692,7 +5703,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                 anfragen[('wf_namen', name_knoten, name)] = (
                     ListParameters, f'/{name_knoten}/list_parameters', wf_namen)
             # KONZEPT 10.42: Startschalter, ebenso einzeln und gegengeprüft
-            start_paare = startschalter_paare(weiterfahren, ANTRIEB_KNOTEN in alle_knoten)
+            start_paare = startschalter_paare(weiterfahren, ANTRIEB_KNOTEN in alle_knoten,
+                                              sensorheilung)
             for name_knoten, name in start_paare:
                 anfragen[('start_schalter', name_knoten, name)] = (
                     GetParameters, f'/{name_knoten}/get_parameters', parameter_anfrage([name]))
@@ -5972,7 +5984,8 @@ def main(argv=None) -> int:
     try:
         beobachtung = beobachte(a.timeout, wiederfinden=a.wiederfinden,
                                 freikommen=a.freikommen, annaeherung=a.annaeherung,
-                                weiterfahren=a.weiterfahren)
+                                weiterfahren=a.weiterfahren,
+                                sensorheilung=a.sensorheilung)
     except ImportError as fehler:
         print(f'NICHT BEREIT: ROS-Umgebung nicht geladen ({kurz(fehler, 100)})')
         return NICHT_BEREIT

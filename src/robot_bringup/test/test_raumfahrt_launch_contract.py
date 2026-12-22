@@ -421,17 +421,19 @@ BREMSEN_MS = 100
 
 
 def _ohne_eigenes(knoten, heilung=False):
-    """Antrieb der Raumfahrt ohne seine zwei gewollten Abweichungen von der Vorlage:
-    die Bremszeit (K-6j, 11.12.2026) und die Selbstheilung der Radsensoren
-    (KONZEPT 10.42; ohne sensorheilung ausdrücklich false). Der Antrieb der
-    Raumfahrt bremst mit 100 ms statt 400 ms aus base_hardware_params.yaml, weil
-    die Räder sonst beim Langsamerwerden nur träge folgen (K-6i: 1,6 s Verzug)."""
+    """Antrieb der Raumfahrt ohne seine gewollten Abweichungen von der Vorlage: die
+    Bremszeit (K-6j, 11.12.2026) und die Selbstheilung der Radsensoren mit ihrer
+    Stillstand-Meldung (KONZEPT 10.42; ohne sensorheilung ausdrücklich false und
+    leer). Der Antrieb der Raumfahrt bremst mit 100 ms statt 400 ms aus
+    base_hardware_params.yaml, weil die Räder sonst beim Langsamerwerden nur
+    träge folgen (K-6i: 1,6 s Verzug)."""
     if knoten.name != ANTRIEB[0]:
         return knoten
     parameter = copy.deepcopy(knoten.parameter)
     eigene = [p for p in parameter if isinstance(p, dict) and 'decel_ms' in p]
     assert len(eigene) == 1 and eigene[0].pop('decel_ms') == BREMSEN_MS, knoten.parameter
     assert eigene[0].pop('encoder_selbstheilung') is heilung, knoten.parameter
+    assert bool(eigene[0].pop('stillstand_topic')) is heilung, knoten.parameter
     return dataclasses.replace(knoten, parameter=parameter)
 
 
