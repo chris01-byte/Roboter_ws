@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "qualifikation": "nur_software_cloud_ros2_jazzy",
- "festgelegt": "2026-12-22 nach Probeläufen: Die Störungen und Erwartungen standen vorher fest; nach dem ersten Lauf wurden nur Zeitpunkte angepasst (NOT-AUS und Abbruch erst, wenn die Raumfahrt schon wartete; eine Gegenprobe ohne unerreichbare spätere Aussetzer) und dem Start ohne Standort mehr Zeit gegeben. Ziel ist je Störung eine Fahrt, keine Quote.",
+ "festgelegt": "2026-12-22 nach Probeläufen: Die Störungen und Erwartungen standen vorher fest; nach dem ersten Lauf wurden nur Zeitpunkte angepasst (NOT-AUS und Abbruch erst, wenn die Raumfahrt schon wartete; eine Gegenprobe ohne unerreichbare spätere Aussetzer) und dem Start ohne Standort mehr Zeit gegeben. nf_g1_notaus_dann_versetzt und nf_g1_umsehen_abbruch kamen nach der Gegenprüfung vom selben Tag dazu, vor ihrem ersten Lauf festgelegt. Ziel ist je Störung eine Fahrt, keine Quote.",
  "bewertung": 2,
  "zweck": "Selbst weiterfahren, Sensoren selbst heilen, Standort selbst suchen (KONZEPT 10.42): die Halte aus K-6v in der geschlossenen Simulation, mit nachgespielter Sensorkette statt der Abweichung am Fahrtor, auf dem erfundenen Grundriss G1 (Zimmerflucht, Türen 0,75, 0,70 und 0,66 m). Szenarien _vorher laufen mit den Schaltern von K-6v und zeigen, dass die Störung den Fehler von damals auslöst.",
  "welt_aus": "g1_zimmerflucht.json",
@@ -828,6 +828,145 @@
      },
      "pause_s": 3.0,
      "frist_s": 300.0
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_notaus_dann_versetzt",
+   "beschreibung": "NOT-AUS in der App im Stand, gelöst, dann von Hand an die mehrdeutige Stelle getragen: Amadeus merkt, dass sein Standort nicht mehr stimmt, bewegt sich aber nicht von selbst (S). Ohne die Sperre sähe er sich dort um (nf_g1_versetzt).",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "keine_fahrt_nach": "n1",
+    "ruhe_am_ende_s": 60.0,
+    "sensoren_nie_verriegelt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "ereignisse": [
+    {
+     "id": "n1",
+     "art": "notaus",
+     "nach": {
+      "bereit_s": 0.5
+     },
+     "loesen_nach_s": 3.0
+    },
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "n1",
+      "nach_s": 6.0,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       9.25,
+       1.8,
+       1.0472
+      ]
+     }
+    }
+   ],
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 12.0
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_umsehen_abbruch",
+   "beschreibung": "Von Hand an die mehrdeutige Stelle getragen; während Amadeus sich dort umsieht, kommt „Fahrt abbrechen“ aus der App: Er hält an und bewegt sich nicht wieder von selbst (S).",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "keine_fahrt_nach": "a1",
+    "ruhe_am_ende_s": 45.0,
+    "sensoren_nie_verriegelt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       9.25,
+       1.8,
+       1.0472
+      ]
+     }
+    },
+    {
+     "id": "a1",
+     "art": "abbrechen",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 20.0
+     }
+    }
+   ],
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
     }
    ]
   }

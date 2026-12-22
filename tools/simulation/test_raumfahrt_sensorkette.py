@@ -224,6 +224,9 @@ def test_erwartungen_nur_mit_sensorkette():
     mg.erwartet_sensorkette_pruefen(voll, True, ev)
     with pytest.raises(ValueError, match='sensorkette'):
         mg.erwartet_sensorkette_pruefen(voll, False, ev)
+    for art in ('notaus', 'abbrechen'):                # jeder Halt durch einen Menschen
+        mg.erwartet_sensorkette_pruefen({'keine_fahrt_nach': 'h'}, True,
+                                        [{'id': 'h', 'art': art}])
     for falsch in ({'sensorhalte_mindestens': 0}, {'wartet_mindestens': True},
                    {'sensoren_nie_verriegelt': False}, {'keine_fahrt_nach': 'l'}):
         with pytest.raises(ValueError):
@@ -343,6 +346,11 @@ def test_fahrt_nach_stummen_motoren():
     # nur bis zum nächsten Auftrag; einer von vorher zählt nicht
     assert mg.fahrt_nach_ereignis(plan, 'aus', befehle, 60.0, (2.0, None, 17.5)) == {
         'gerechnet': True, 'ab_s': 16.0, 'bis_s': 17.5, 'nicht_null': 0}
+    # NOT-AUS und Abbruch in der App haben keine Dauer: ab dem Druck, nach dem Auslaufen
+    for art in ('notaus', 'abbrechen'):
+        app = [{'id': 'h', 'art': art, 'ausgefuehrt': True, 't_s': 16.0, 'info': {'v': 0.1}}]
+        assert mg.fahrt_nach_ereignis(app, 'h', befehle, 60.0) == {
+            'gerechnet': True, 'ab_s': 17.0, 'bis_s': 60.0, 'nicht_null': 1}
     assert mg.fahrt_nach_ereignis(plan, 'anders', befehle, 60.0) == {'gerechnet': False}
     assert mg.fahrt_nach_ereignis([dict(plan[0], ausgefuehrt=False)], 'aus', befehle,
                                   60.0) == {'gerechnet': False}
@@ -491,7 +499,7 @@ def test_g1_selbst_jede_stoerung_mit_den_schaltern_von_k6v_als_gegenprobe(g1_sel
     """Szenarien _vorher: dieselbe Störung (oder ihr Anfang) mit den Schaltern von K-6v; sie
     müssen scheitern, sonst löste die Störung den Fehler von damals gar nicht aus."""
     s = {x['id']: x for x in g1_selbst['szenarien']}
-    assert g1_selbst['bewertung'] == 2 and len(s) == 13
+    assert g1_selbst['bewertung'] == 2 and len(s) == 15
     vorher = [n for n in s if n.endswith('_vorher')]
     assert vorher == ['nf_g1_aussetzer_vorher', 'nf_g1_tuer_kurz_zu_vorher',
                       'nf_g1_alte_marken_vorher']
@@ -534,6 +542,21 @@ def test_g1_selbst_nach_notaus_und_abbruch_wird_ruhe_verlangt(g1_selbst):
         assert tuer['entfernen_nach_s'] == 90.0 and x['erwartet']['wartet_mindestens'] == 1
         assert x['erwartet']['ruhe_am_ende_s'] == 20.0
         assert x['erwartet']['mission'] == ['canceled']
+
+
+def test_g1_selbst_nach_einem_halt_sieht_er_sich_nicht_um(g1_selbst):
+    """Dieselbe Stelle wie nf_g1_versetzt, wo er sich ohne Halt umsieht; hier darf nach
+    NOT-AUS oder Abbruch kein Fahrbefehl mehr kommen (Gegenprüfung 22.12.2026)."""
+    s = {x['id']: x for x in g1_selbst['szenarien']}
+    stelle = s['nf_g1_versetzt']['ereignisse'][0]['ort']
+    for name, halt, ruhe in (('nf_g1_notaus_dann_versetzt', 'n1', 60.0),
+                             ('nf_g1_umsehen_abbruch', 'a1', 45.0)):
+        x = s[name]
+        assert next(e for e in x['ereignisse'] if e['art'] == 'versetzen')['ort'] == stelle
+        e = x['erwartet']
+        assert (e['keine_fahrt_nach'], e['ruhe_am_ende_s']) == (halt, ruhe)
+        assert e['abgelehnt_beginnt'] == 'Raumfahrt gesperrt: '
+        assert len(x['auftraege']) == 1                # danach schickt ihn niemand los
 
 
 def test_g1_selbst_start_ist_im_stand_nicht_eindeutig(g1_selbst):

@@ -5452,12 +5452,21 @@ def wartet_messen(missionen, ab: float, bis: float) -> dict:
             'wartet_s': round(sum(d for _, d in aus), 3)}
 
 
+# Halte durch einen Menschen: Danach darf bis zum nächsten Auftrag nichts von selbst anlaufen.
+# Die Motoren am Gerät stehen, solange das Ereignis dauert; NOT-AUS und Abbruch in der App
+# brauchen so lange, bis der Fahrbefehl null ist (s; Weg über mission_manager und Tor).
+HALT_ARTEN = ('motoren_stumm', 'notaus', 'abbrechen')
+HALT_AUSLAUF_S = 1.0
+
+
 def fahrt_nach_ereignis(plan, kennung: str, befehle, bis: float, gesendet=()) -> dict:
-    """Fahrbefehle ungleich null auf /cmd_vel nach dem Ende eines Ereignisses mit Dauer
-    (motoren_stumm: nach dem NOT-AUS am Gerät darf nichts von selbst anlaufen), bis zum
-    nächsten Auftrag (``gesendet``: Zeiten, zu denen Aufträge gesendet wurden) oder ``bis``."""
+    """Fahrbefehle ungleich null auf /cmd_vel nach einem Halt durch einen Menschen
+    (HALT_ARTEN), bis zum nächsten Auftrag (``gesendet``: Zeiten, zu denen Aufträge gesendet
+    wurden) oder ``bis``."""
     x = next((x for x in plan or () if x.get('id') == kennung and x.get('ausgefuehrt')), None)
     ende = None if x is None else (x.get('info') or {}).get('t_ende_s')
+    if x is not None and x.get('art') in HALT_ARTEN[1:] and _zahl_ok(x.get('t_s')):
+        ende = x['t_s'] + HALT_AUSLAUF_S
     if not _zahl_ok(ende):
         return {'gerechnet': False}
     bis = min([bis] + [float(t) for t in gesendet if _zahl_ok(t) and t > ende])
@@ -5482,7 +5491,7 @@ def erwartet_sensorkette_pruefen(erwartet: dict, mit_kette: bool, ereignisse,
     if 'sensoren_nie_verriegelt' in e and e['sensoren_nie_verriegelt'] is not True:
         raise ValueError(f'{wo}.sensoren_nie_verriegelt: nur true')
     if 'keine_fahrt_nach' in e:
-        stumm = [x.get('id') for x in ereignisse or () if x.get('art') == 'motoren_stumm']
-        if e['keine_fahrt_nach'] not in stumm:
-            raise ValueError(f'{wo}.keine_fahrt_nach: id eines Ereignisses motoren_stumm '
-                             f'({stumm})')
+        halte = [x.get('id') for x in ereignisse or () if x.get('art') in HALT_ARTEN]
+        if e['keine_fahrt_nach'] not in halte:
+            raise ValueError(f'{wo}.keine_fahrt_nach: id eines Ereignisses '
+                             f'{", ".join(HALT_ARTEN)} ({halte})')

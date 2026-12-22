@@ -3321,7 +3321,7 @@ def bewerte(szenario: dict, m: dict):
         # F: kein Aussetzer sperrt bis zum Neustart
         k['sensoren_nie_verriegelt'] = sk_ok and sk.get('verriegelt') is None
     if 'keine_fahrt_nach' in e:
-        # S: nach dem NOT-AUS am Gerät läuft nichts von selbst wieder an
+        # S: nach einem Halt durch einen Menschen (HALT_ARTEN) läuft nichts von selbst an
         nach = sk.get('fahrt_nach') or {}
         k['keine_fahrt_nach_stummen_motoren'] = (nach.get('gerechnet') is True
                                                  and nach.get('nicht_null') == 0)
