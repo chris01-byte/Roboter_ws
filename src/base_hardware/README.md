@@ -79,6 +79,11 @@ gilt weiter: Eine unterbrochene Odometrie braucht einen neuen Anfang.
 Stand der Heilung: `encoder_timing_recovery.heilung` in
 `/base_hardware/state_json`.
 
+Stockt der Rechner länger als `encoder_max_recovery_gap_s` (0,18 s), ist der
+Weg dazwischen nicht belegt. Mit dem Schalter beginnt die Heilung dann sofort:
+Nach 0,2 s Stau fehlt die Messung 0,3 s. Ohne ihn liest der Knoten wie bisher
+noch 2 s zur Diagnose mit und verriegelt dann.
+
 `stillstand_topic` (Vorgabe leer, verlangt `encoder_selbstheilung`): Solange
 die Messung während der Heilung fehlt, meldet der Knoten dort „Tempo 0“, etwa
 alle 0,06 bis 0,2 s. Ohne diese Meldung rechnet der EKF mit dem letzten Tempo

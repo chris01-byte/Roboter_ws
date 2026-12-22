@@ -259,6 +259,54 @@ def test_ohne_heilung_kein_stillstand_auch_ohne_jede_messung(antrieb_bauen):  # 
     assert a.knoten.x > 0.0 and meldungen == []       # /odom rechnet in echter Zeit
 
 
+@pytest.mark.parametrize('stau', [0.2, 0.4, 0.9])
+def test_kurzer_stau_im_rechner_haelt_nur_kurz(antrieb_bauen, stau):  # noqa: F811
+    """Gegenpruefung 22.12.2026: Der Kern las nach jedem Stau noch 2 s zur Diagnose mit,
+    bevor die Heilung begann. 0,2 s Stau hielten Amadeus gut 2,3 s an, /odom lief derweil
+    mit dem letzten Tempo weiter."""
+    a, meldungen = mit_stillstand(antrieb_bauen)
+    messungen = []
+    a.knoten.odom_pub.publish = lambda m: messungen.append(a.uhr.t)
+    a.takt(0.3, v=0.1)
+    letzte = messungen[-1]
+    a.uhr.vor(stau)
+    assert a.takt(3.0, v=0.1, bis=lambda: messungen[-1] > letzte)
+    assert messungen[-1] - letzte < stau + 0.2
+    assert meldungen and letzte < meldungen[0][0] < messungen[-1]
+    assert a.takt(2.0, v=0.1, bis=a.bus.dreht) and a.uhr.t - letzte < stau + 0.8
+    heilung = kern(a)['heilung']
+    assert (heilung['heilungen'], heilung['letzter_grund']) == (
+        1, 'encoder_timing_continuity_unproven')
+
+
+def test_eine_langsame_messung_haelt_nur_kurz(antrieb_bauen):  # noqa: F811
+    """Dauert das Lesen ueber 0,12 s, kommt auch die naechste Messung zu spaet (0,18 s)."""
+    a, meldungen = mit_stillstand(antrieb_bauen)
+    a.takt(0.5, v=0.1)
+
+    def einmal_langsam(_motor, art, adresse, _wert):
+        if art == 'r' and adresse == 0x000A:
+            a.bus.stoerung = None
+            a.uhr.vor(0.13)
+        return None
+    a.bus.stoerung = einmal_langsam
+    beginn = a.uhr.t
+    assert a.takt(1.0, v=0.1, bis=lambda: not a.bus.dreht())
+    assert a.takt(1.0, v=0.1, bis=lambda: kern(a)['heilung']['heilungen'] == 1 and a.bus.dreht())
+    assert a.uhr.t - beginn < 0.8
+    assert kern(a)['heilung']['letzter_grund'] == 'encoder_timing_continuity_unproven'
+
+
+def test_stau_ohne_schalter_wie_bisher(antrieb_bauen):  # noqa: F811
+    a = fahrend(antrieb_bauen, 'encoder_selbstheilung:=false')
+    a.uhr.vor(0.4)
+    a.takt(1.8, v=0.1)                                # 2 s Diagnose, dann verriegelt
+    assert kern(a)['timing_recovery_pending'] is True and not kern(a)['fault_latched']
+    assert not a.bus.dreht()
+    a.takt(1.0, v=0.1)
+    assert kern(a)['fault_latched'] is True and not a.bus.dreht()
+
+
 def test_inhalt_der_stillstand_meldung(antrieb_bauen):  # noqa: F811
     a, meldungen = mit_stillstand(antrieb_bauen)
     a.bus.stoerung = lambda *_: 'verloren'

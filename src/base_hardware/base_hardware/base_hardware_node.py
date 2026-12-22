@@ -624,6 +624,7 @@ class BaseHardware(Node):
             if self.odometry_source == "encoder_position":
                 if encoder_ready:
                     self._poll_encoder_feedback()
+                self._luecke_sofort_heilen()
                 self._heilung_abschliessen()
                 motion_allowed = self._encoder_motion_allowed()
             else:
@@ -1131,6 +1132,21 @@ class BaseHardware(Node):
         return (getattr(self, 'encoder_selbstheilung', False)
                 and not self.encoder_config_fault_latched
                 and not getattr(self, 'feedback_output_fault_latched', False))
+
+    def _luecke_sofort_heilen(self):
+        """Eine Luecke, die kein Warten heilt, gleich als Fehler behandeln.
+
+        Stockt der Rechner laenger als encoder_max_recovery_gap_s, ist der Weg
+        dazwischen nicht belegt. Der Kern liest dann noch
+        timing_recovery_budget_s (2 s) zur Diagnose mit und verriegelt erst
+        danach (encoder_timing_continuity_unproven). Mit der Selbstheilung hiesse
+        das: Jeder Stau von 0,2 s haelt Amadeus gut 2 s an.
+        """
+        core = self.encoder_timing_core
+        if (self._heilbar() and core is not None and core.fault_reason is None
+                and core.timing_recovery_pending
+                and core.odometry_continuity_valid is not True):
+            core.latch_fault('encoder_timing_continuity_unproven')
 
     def _heilen(self, core):
         """Ein Versuch, die Radsensoren nach einem Fehler wieder aufzunehmen.
