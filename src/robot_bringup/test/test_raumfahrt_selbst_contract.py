@@ -31,8 +31,8 @@ from launch.actions import DeclareLaunchArgument  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_raumfahrt_launch_contract import (  # noqa: E402
-    ANTRIEB, BASIS, KERN, KERN_NAMEN, Lauf, NUR_LESEN, RAUMFAHRT, SRC, _auswerten, _modul,
-    _raumfahrt, braucht_pakete)
+    ANTRIEB, BASIS, KERN, KERN_NAMEN, Lauf, NAV2_KNOTEN, NUR_LESEN, RAUMFAHRT, SRC, _auswerten,
+    _modul, _raumfahrt, braucht_pakete)
 from test_raumfahrt_wiederfinden_contract import (  # noqa: E402
     HECK, LOKALISIERER, MISSION, SCHARF, UMSEHEN, WAECHTER, WAECHTER_UMSEHEN, ZAEHLZEILEN,
     _umsehen_knoten_pruefen, karte)
@@ -50,6 +50,12 @@ SELBST_MEHR = {
     UMSEHEN: {'forward_step': True, 'drive_status_topic': '/fusion/hwt601/status_json'},
     TOR: {'allow_look_around_step': True},
 }
+# Dazu schaltet der Verwalter von Nav2 den Glätter zuerst ein (siehe
+# test_der_glaetter_laeuft_schon_ohne_standort)
+VERWALTER = 'lifecycle_manager_navigation'
+REIHENFOLGE_SELBST = {VERWALTER: {'node_names': (
+    'velocity_smoother', 'controller_server', 'planner_server', 'behavior_server',
+    'bt_navigator')}}
 MELDUNG_SELBST = (
     'Wiederfinden: Stufe selbst – kennt Amadeus seinen Standort nicht, sucht er ihn mit kurzen '
     'Bewegungen: Er dreht auf der Stelle oder fährt bis zu 30 cm vor, auch gleich nach dem Start '
@@ -224,7 +230,8 @@ def test_selbst_genau_diese_parameter_mehr(karte, tmp_path, monkeypatch, scharf)
                            **{HECK: 'true', SCHARF: scharf})
             selbst = lauf(karte, antrieb=antrieb, wiederfinden='selbst',
                           **{HECK: 'true', SCHARF: scharf})
-            _nur_diese_anders(umsehen, selbst, SELBST_MEHR, (lauf.__name__, antrieb))
+            _nur_diese_anders(umsehen, selbst, dict(SELBST_MEHR, **REIHENFOLGE_SELBST),
+                              (lauf.__name__, antrieb))
             _umsehen_knoten_pruefen(selbst.eins(UMSEHEN), [dict(
                 {'rear_unseen_confirmed': True}, **SELBST_MEHR[UMSEHEN])])
             alt = _modul(KERN).WIEDERFINDEN_MELDUNGEN['umsehen']
@@ -241,6 +248,27 @@ def test_selbst_genau_diese_parameter_mehr(karte, tmp_path, monkeypatch, scharf)
 
 
 @braucht_pakete
+def test_der_glaetter_laeuft_schon_ohne_standort(karte, tmp_path, monkeypatch):
+    """Ohne ersten Standort wartet planner_server beim Einschalten ohne Frist (Nav2 1.1.20,
+    costmap_2d_ros.cpp), und der Verwalter schaltet nichts ein, was danach steht. Alles, was
+    ein Fahrbefehl der Standortsuche hinter dem Fahrtor braucht, muss davor stehen: der
+    Glätter, die lokale Kostenkarte (controller_server: ihre Kontur nimmt der
+    Kollisionsmonitor mit Annäherung) und der Kollisionsmonitor (eigener Verwalter).
+    Gefunden in der Simulation: Amadeus sollte sich gleich nach dem Start umsehen und
+    stand (22.12.2026)."""
+    _stand(tmp_path, monkeypatch)
+    for stufe in ('umsehen', 'selbst'):
+        lauf = _raumfahrt(karte, antrieb='true', wiederfinden=stufe, **{HECK: 'true'})
+        reihenfolge = lauf.eins(VERWALTER).werte['node_names']
+        vorher = reihenfolge[:reihenfolge.index('planner_server')]
+        assert sorted(reihenfolge) == sorted(NAV2_KNOTEN)       # keiner fehlt, keiner doppelt
+        assert 'controller_server' in vorher
+        assert ('velocity_smoother' in vorher) is (stufe == 'selbst')
+        assert lauf.eins('lifecycle_manager_collision').werte['node_names'] == (
+            'collision_monitor',)
+
+
+@braucht_pakete
 def test_die_werte_von_selbst_kommen_in_keiner_anderen_stufe_vor(karte, tmp_path, monkeypatch):
     _stand(tmp_path, monkeypatch)
     for stufe in ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'):
@@ -248,6 +276,7 @@ def test_die_werte_von_selbst_kommen_in_keiner_anderen_stufe_vor(karte, tmp_path
         for knoten, werte in SELBST_MEHR.items():
             if knoten in lauf.namen():
                 assert set(werte).isdisjoint(lauf.eins(knoten).werte), (stufe, knoten)
+        assert lauf.eins(VERWALTER).werte['node_names'] == NAV2_KNOTEN, stufe
 
 
 @braucht_pakete

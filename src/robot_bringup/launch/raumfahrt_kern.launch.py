@@ -210,7 +210,10 @@
 #      liest den Zustand der Sensoren mit (drive_status_topic);
 #    - Fahrtor mit allow_look_around_step: laesst genau diese Stuecke durch
 #      (eigene Grenzen 0,35 m, 10 Grad, 10 s) und Umsehen auch vor der ersten
-#      Freigabe und waehrend eine Raumfahrt wartet.
+#      Freigabe und waehrend eine Raumfahrt wartet;
+#    - lifecycle_manager_navigation schaltet velocity_smoother zuerst ein
+#      (NAV2_KNOTEN_SELBST): Der Planer wartet auf den ersten Standort, und
+#      die Bewegungen, die ihn suchen, laufen durch den Glaetter.
 #  AMADEUS BEWEGT SICH DANN VON SELBST, auch gleich nach dem Start und ohne
 #  Raumauftrag. Der Laser sieht nur eine Ebene etwa 75 cm ueber dem Boden:
 #  Beim Start darf nichts Niedriges und niemand dicht um ihn sein, und kein
@@ -336,6 +339,14 @@ SCHUTZ_S = 12.0
 # Reihenfolge des Lifecycle-Managers wie nav_real.launch.py
 NAV2_KNOTEN = ('controller_server', 'planner_server', 'behavior_server',
                'bt_navigator', 'velocity_smoother')
+# Mit der Stufe selbst zuerst der Glaetter: planner_server wartet beim
+# Einschalten ohne Frist auf map -> base_link (Nav2 1.1.20, costmap_2d_ros.cpp
+# on_activate), also auf den ersten Standort, und alles danach bleibt so lange
+# aus. Der Glaetter liegt aber in der Fahrkette (Fahrtor -> Glaetter ->
+# Kollisionsmonitor): Ohne ihn kaeme keine der kurzen Bewegungen an, mit denen
+# Amadeus den ersten Standort sucht. Durch laesst weiter nur das Fahrtor.
+NAV2_KNOTEN_SELBST = ('velocity_smoother', 'controller_server', 'planner_server',
+                      'behavior_server', 'bt_navigator')
 ZUSATZ_MELDUNG = 'ZUSATZPARAMETER aktiv – nur für die Simulation'
 WIEDERFINDEN_MELDUNG = 'Wiederfinden'
 # Stand K-6b der Knoten mit neuen Parametern: (Paket, Modul, Namen, die der
@@ -1297,7 +1308,8 @@ def _knoten(context):
             Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                  name='lifecycle_manager_navigation', output='screen',
                  parameters=parameter({'autostart': True,
-                                       'node_names': list(NAV2_KNOTEN)})),
+                                       'node_names': list(NAV2_KNOTEN_SELBST if stufe == 'selbst'
+                                                          else NAV2_KNOTEN)})),
         ]),
         TimerAction(period=SCHUTZ_S, actions=[
             # Letzte Instanz vor /cmd_vel; einzige Quelle der Laser.

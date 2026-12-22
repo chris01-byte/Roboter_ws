@@ -802,7 +802,8 @@ VOLLSCAN_ERSTER = 'Erster Vollscan-Treffer noch nicht freigegeben'
 # become available, tf error: …“. lifecycle_manager_navigation schaltet
 # controller_server, planner_server, behavior_server, bt_navigator,
 # velocity_smoother nacheinander ein (raumfahrt_kern.launch.py): Ohne
-# Wiederfinden bleibt planner_server hängen, die übrigen inaktiv.
+# Wiederfinden bleibt planner_server hängen, die übrigen inaktiv. Mit der
+# Stufe selbst kommt velocity_smoother zuerst und läuft dann schon.
 COSTMAP_WARTET = 'Timed out waiting for transform from base_link to map'
 NAV2_NACH_KARTE = ('planner_server', 'behavior_server', 'bt_navigator', 'velocity_smoother')
 WIEDERFINDEN_RAT = ('Start mit einem SIGINT beenden, Amadeus an eine Stelle schieben, an der er '

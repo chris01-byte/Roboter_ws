@@ -985,6 +985,13 @@ class VorgabenTest(unittest.TestCase):
         self.assertEqual(rp.NAV2_NACH_KARTE,
                          tuple(reihenfolge[reihenfolge.index('planner_server'):]))
         self.assertEqual(set(reihenfolge) | {'amcl'}, set(rp.NAV2_KNOTEN))
+        # Stufe selbst: dieselben Knoten; was ohne Standort wartet, ist auch dort bekannt
+        selbst = next(ast.literal_eval(k.value) for k in baum.body
+                      if isinstance(k, ast.Assign)
+                      and getattr(k.targets[0], 'id', None) == 'NAV2_KNOTEN_SELBST')
+        self.assertEqual(sorted(selbst), sorted(reihenfolge))
+        self.assertLessEqual(set(selbst[selbst.index('planner_server'):]),
+                             set(rp.NAV2_NACH_KARTE))
         bibliotheken = sorted(Path('/opt/ros').glob('*/lib/libnav2_costmap_2d_core.so'))
         if not bibliotheken:
             self.skipTest('Nav2 hier nicht installiert (Text nur gegen das Profil geprüft)')
