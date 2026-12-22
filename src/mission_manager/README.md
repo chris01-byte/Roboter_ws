@@ -120,7 +120,8 @@ Dienst eine echte Raumfahrt, wenn Nav2 aufgibt:
   Seite), wartet 1 s und schickt dasselbe Ziel neu. Pausen 2, 4, 6, 8, dann
   10 s; nach einem Halt der Sensoren oder des Standorts 0,5 s.
 - **Endgültig zu Ende** ist die Fahrt bei Ankunft, NOT-AUS, „Fahrt
-  abbrechen“, geänderter Karte, Bewegung ohne Fahrbefehl, „braucht Hilfe“,
+  abbrechen“, geänderter Karte, Bewegung ohne Fahrbefehl (auch während er
+  seinen Standort sucht), „braucht Hilfe“,
   bleibend gesperrten Sensoren, Motoren, die länger als 3 s schwiegen,
   Rädern, die trotz Befehl stehen, nach 180 s ohne Fortschritt (0,30 m), 15
   Minuten, 40 Versuchen oder dem vierten Standortverlust.

@@ -7,7 +7,7 @@ und python3):
   Antrieb; mit Antrieb eine eigene Warnung (Amadeus bewegt sich gleich nach dem
   Start von selbst);
 - --sensorheilung: sensorheilung:=true, allein erlaubt;
-- --weiterfahren nur mit --sensorheilung und einer Stufe ab pruefen;
+- --weiterfahren nur mit --sensorheilung, --bewegung-scharf und einer Stufe ab pruefen;
 - dieselben Optionen gehen an die Vorprüfung und in die Zeile zum Zustand;
 - ohne die Optionen kein Argument und kein Hinweis, zweimal ein Aufruffehler.
 """
@@ -102,13 +102,17 @@ class SelbstStartskriptTest(unittest.TestCase):
             self.abbruch(*stufe, '--sensorheilung', '--weiterfahren',
                          text='--weiterfahren nur mit --wiederfinden pruefen, suchen, umsehen '
                               'oder selbst')
+        self.abbruch('--wiederfinden', 'suchen', '--sensorheilung', '--weiterfahren',
+                     text='--weiterfahren nur zusammen mit --bewegung-scharf')
         for stufe in ('pruefen', 'suchen', 'umsehen'):
             with self.subTest(stufe=stufe):
                 self.leeren()
-                lauf = self.starte('--wiederfinden', stufe, '--sensorheilung', '--weiterfahren')
+                lauf = self.starte('--wiederfinden', stufe, '--bewegung-scharf',
+                                   '--sensorheilung', '--weiterfahren')
                 self.assertEqual(lauf.returncode, 0, lauf.stdout + lauf.stderr)
                 self.assertTrue(self.gestartet()[0].endswith(
-                    f'wiederfinden:={stufe} sensorheilung:=true weiterfahren:=true'))
+                    f'wiederfinden:={stufe} wiederfinden_bewegung_scharf:=true '
+                    'sensorheilung:=true weiterfahren:=true'), self.gestartet()[0])
 
     def test_ohne_optionen_kein_argument(self):
         lauf = self.starte('--wiederfinden', 'suchen', '--bewegung-scharf', '--einparken',

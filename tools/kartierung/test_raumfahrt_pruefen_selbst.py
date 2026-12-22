@@ -70,12 +70,18 @@ def beobachtung(stufe='suchen', antrieb=False, sensorheilung=False, weiterfahren
         sender, empfaenger = b['endpunkte']['/cmd_vel']
         b['endpunkte']['/cmd_vel'] = (sender, sorted([*empfaenger, 'mission_manager']))
         b['mission'] = dict(b['mission'], weiterfahrt=None)
+        # nur mit dem Zusatz bewegung_scharf startbar (weiterfahren_gruende)
+        if stufe in rp.BEWEGUNG_SCHARF_STUFEN:
+            b['wiederfinden_schalter'][basis.SCHALTER_SCHARF] = True
+            b['lok_status']['unbidden_motion']['affects_release'] = True
     return b
 
 
-def bewerte(b, stufe='suchen', antrieb=None, sensorheilung=False, weiterfahren=False, heck=None):
+def bewerte(b, stufe='suchen', antrieb=None, sensorheilung=False, weiterfahren=False, heck=None,
+            scharf=None):
     heck = stufe == 'selbst' if heck is None else heck
-    return rp.bewerte_zustand(b, antrieb, stufe, False, heck, False, False, False,
+    scharf = weiterfahren if scharf is None else scharf
+    return rp.bewerte_zustand(b, antrieb, stufe, scharf, heck, False, False, False,
                               sensorheilung, weiterfahren)
 
 
@@ -497,9 +503,16 @@ class WeiterfahrenTest(Zustand):
         b = beobachtung('beobachten', False, True, True)
         self.assertIn('--weiterfahren nur mit --wiederfinden pruefen, suchen, umsehen oder selbst',
                       self.grund(b, 'beobachten', sensorheilung=True, weiterfahren=True))
-        self.assertEqual(rp.weiterfahren_gruende('aus', False),
-                         [rp.WEITERFAHREN_GRUND_SENSORHEILUNG, rp.WEITERFAHREN_GRUND_STUFE])
-        self.assertEqual(rp.weiterfahren_gruende('suchen', True), [])
+        b = beobachtung('suchen', False, True, True)
+        b['wiederfinden_schalter'][basis.SCHALTER_SCHARF] = False
+        b['lok_status']['unbidden_motion']['affects_release'] = False
+        self.assertIn('--weiterfahren nur zusammen mit --bewegung-scharf',
+                      self.grund(b, 'suchen', sensorheilung=True, weiterfahren=True,
+                                 scharf=False))
+        self.assertEqual(rp.weiterfahren_gruende('aus', False, False),
+                         [rp.WEITERFAHREN_GRUND_SENSORHEILUNG, rp.WEITERFAHREN_GRUND_STUFE,
+                          rp.WEITERFAHREN_GRUND_SCHARF])
+        self.assertEqual(rp.weiterfahren_gruende('suchen', True, True), [])
 
     def test_werte_abweichend(self):
         for name, wert, text in (
@@ -571,7 +584,7 @@ class VorStartTest(unittest.TestCase):
         for wort in ('Selbstheilung', 'eiterfahren', 'Stufe selbst', 'Ladekabel'):
             self.assertNotIn(wort, '\n'.join(zeilen))
         frei, zeilen = rp.bewerte_vor_start(
-            self.befund(sensorheilung=True, weiterfahren=True), False)
+            self.befund(sensorheilung=True, weiterfahren=True, bewegung_scharf=True), False)
         self.assertTrue(frei, zeilen[-1])
         self.assertTrue(any(z.startswith('Selbstheilung der Sensoren: verlangt (') for z in zeilen))
         self.assertTrue(any(z.startswith('Von selbst weiterfahren: verlangt (') for z in zeilen))
@@ -584,6 +597,10 @@ class VorStartTest(unittest.TestCase):
             self.befund(weiterfahren=True, sensorheilung=True, wiederfinden='aus'), False)
         self.assertFalse(frei)
         self.assertIn('--weiterfahren nur mit --wiederfinden pruefen', zeilen[-1])
+        frei, zeilen = rp.bewerte_vor_start(
+            self.befund(weiterfahren=True, sensorheilung=True), False)
+        self.assertFalse(frei)
+        self.assertIn('--weiterfahren nur zusammen mit --bewegung-scharf', zeilen[-1])
 
     def test_selbst_nur_mit_heck_und_mit_antrieb_hinweis(self):
         frei, zeilen = rp.bewerte_vor_start(self.befund(wiederfinden='selbst'), False)
@@ -671,8 +688,8 @@ class AufrufTest(unittest.TestCase):
                               self.fehler(art, '--sensorheilung', '--weiterfahren'))
 
     def test_optionen_kommen_an(self):
-        optionen = ['--wiederfinden', 'selbst', '--heck-bestaetigt', '--sensorheilung',
-                    '--weiterfahren']
+        optionen = ['--wiederfinden', 'selbst', '--heck-bestaetigt', '--bewegung-scharf',
+                    '--sensorheilung', '--weiterfahren']
         with mock.patch.object(rp, 'vor_start', return_value=(rp.FREI, ['frei'])) as vor, \
                 mock.patch('builtins.print'):
             self.assertEqual(rp.main(['--vor-start', *optionen]), rp.FREI)

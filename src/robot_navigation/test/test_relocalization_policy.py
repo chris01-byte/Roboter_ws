@@ -577,8 +577,11 @@ def test_bewegung_ohne_befehl_verwirft_den_auftrag_und_beginnt_neuen_fall():
     out = ablauf.takt(order='running', unbidden=True, standing=False)
     assert (out.phase, out.failed_orders, out.episode) == ('lost', 0, episode + 1)
     assert out.displacement_suspected
-    assert out.reason.startswith(
-        'Standort nicht mehr streng bestaetigt (Neues im Blick); Amadeus wurde bewegt')
+    # Ab jetzt ist das Schieben die Ursache: Eine wartende Raumfahrt geht danach
+    # nicht von selbst weiter (Gegenpruefung 22.12.2026, mission_manager
+    # loss_may_resume).
+    assert out.cause == 'unbidden'
+    assert out.reason.startswith('Standort verloren: Amadeus wurde ohne Fahrbefehl bewegt')
     # Der verworfene Auftrag zaehlt auch spaeter nicht.
     ablauf.bis_auftrag()
     assert ablauf.takt(order='running').failed_orders == 0
@@ -706,8 +709,8 @@ def test_bewegung_ohne_befehl_gilt_bis_zum_spaeteren_verlust(vorher):
     for _ in range(int(1.0 / TAKT_S)):
         ablauf.takt(standing=False, check_verdict='skipped', **eingaenge)
     out = ablauf.verlieren('refuted', search_possible_here=False)
-    assert out.displacement_suspected
-    assert 'Amadeus wurde bewegt' in out.reason
+    assert out.displacement_suspected and out.cause == 'unbidden'
+    assert 'Amadeus wurde ohne Fahrbefehl bewegt' in out.reason
     out = ablauf.bis_auftrag(search_possible_here=False)
     assert (out.phase, out.failed_orders) == ('searching', 0)
     # Gemerkt nur bis zu diesem Verlust: der naechste Verlust nach dem
@@ -733,7 +736,7 @@ def test_bestaetigte_probe_nach_der_bewegung_hebt_sie_auf():
     while ablauf.now < ende:
         ablauf.takt(ready=True, loss='none', check_verdict='confirmed')
     out = ablauf.verlieren('refuted', search_possible_here=False)
-    assert 'Amadeus wurde bewegt' not in out.reason
+    assert out.cause == 'refuted' and 'bewegt' not in out.reason
     out = ablauf.bis(lambda out: out.phase == 'needs_help',
                      search_possible_here=False)
     assert out.help_reason == 'cannot_search_here'
@@ -760,7 +763,7 @@ def test_kartenwechsel_vergisst_die_bewegung():
     ablauf.erster_start_frei()
     ablauf.takt(dt=3.0, ready=True, loss='none')
     out = ablauf.verlieren('refuted', search_possible_here=False)
-    assert 'Amadeus wurde bewegt' not in out.reason
+    assert out.cause == 'refuted' and 'bewegt' not in out.reason
     out = ablauf.bis(lambda out: out.phase == 'needs_help',
                      search_possible_here=False)
     assert out.help_reason == 'cannot_search_here'

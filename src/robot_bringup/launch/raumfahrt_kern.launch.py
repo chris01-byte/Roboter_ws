@@ -299,8 +299,10 @@
 #  Geraet), faehrt weiter nur ein neuer Auftrag. Mit false: wie vorher.
 #
 #  weiterfahren: Schalter Von selbst weiterfahren (KONZEPT 10.42,
-#  true/false, Vorgabe false; nur mit sensorheilung:=true und wiederfinden
-#  pruefen, suchen, umsehen oder selbst). Projektinhaber nach K-6v: „eine
+#  true/false, Vorgabe false; nur mit sensorheilung:=true, wiederfinden
+#  pruefen, suchen, umsehen oder selbst und
+#  wiederfinden_bewegung_scharf:=true, damit eine wartende Raumfahrt endet,
+#  sobald jemand Amadeus bewegt). Projektinhaber nach K-6v: „eine
 #  person ist vor amadeus gelaufen, der roboter ist angehalten, soweit so
 #  gut, jedoch ist er danach nicht wieder losgefahren als die person weg
 #  war“. Mit true behaelt der mission_manager den Auftrag, wenn Nav2 aufgibt:
@@ -869,6 +871,10 @@ WEITERFAHREN_GRUND_STUFE = (
     'weiterfahren:=true nur mit wiederfinden:=pruefen, suchen, umsehen oder selbst (es fährt '
     'nur mit streng bestätigtem Standort weiter; es läuft wiederfinden:={stufe}); nichts '
     'gestartet.')
+WEITERFAHREN_GRUND_SCHARF = (
+    'weiterfahren:=true nur zusammen mit wiederfinden_bewegung_scharf:=true (sonst merkt '
+    'Amadeus nicht, dass ihn jemand bewegt hat, und führe danach von selbst weiter); nichts '
+    'gestartet.')
 STAND_WEITERFAHREN = (
     ('mission_manager', 'mission_manager.mission_manager_node',
      ('weiterfahren', 'antriebsbefehl_topic')),
@@ -900,12 +906,15 @@ def _stand_des_schalters_pruefen(name, tabelle):
                 f'still; bauen: colcon build --packages-select {paket}).')
 
 
-def _weiterfahren_pruefen(sensorheilung, stufe):
-    """Mit weiterfahren:=true: nur mit Selbstheilung und laufender Lagepruefung."""
+def _weiterfahren_pruefen(sensorheilung, stufe, zusaetze):
+    """Mit weiterfahren:=true: nur mit Selbstheilung, laufender Lagepruefung und dem
+    Zusatz, der eine Bewegung ohne Befehl bemerkt."""
     if not sensorheilung:
         raise RuntimeError(WEITERFAHREN_GRUND_SENSORHEILUNG)
     if stufe not in WEITERFAHREN_STUFEN:
         raise RuntimeError(WEITERFAHREN_GRUND_STUFE.format(stufe=stufe))
+    if zusaetze.get('wiederfinden_bewegung_scharf') is not True:
+        raise RuntimeError(WEITERFAHREN_GRUND_SCHARF)
 
 
 def _annaeherung_wert(context):
@@ -1049,7 +1058,7 @@ def _pruefen(context):
     sensorheilung = _wahr_oder_falsch(context, SENSORHEILUNG, SENSORHEILUNG_VORGABE)
     weiterfahren = _wahr_oder_falsch(context, WEITERFAHREN, WEITERFAHREN_VORGABE)
     if weiterfahren:
-        _weiterfahren_pruefen(sensorheilung, stufe)
+        _weiterfahren_pruefen(sensorheilung, stufe, zusaetze)
     # Mit Vorgabe: raumfahrt.launch.py ruft diese Pruefung auf, ohne
     # zusatz_parameter zu deklarieren (dort lehnt es jeden Wert ab).
     zusatz = LaunchConfiguration('zusatz_parameter', default='').perform(context)
@@ -1121,7 +1130,7 @@ def _knoten(context):
     sensorheilung = _wahr_oder_falsch(context, SENSORHEILUNG, SENSORHEILUNG_VORGABE)
     weiterfahren = _wahr_oder_falsch(context, WEITERFAHREN, WEITERFAHREN_VORGABE)
     if weiterfahren:
-        _weiterfahren_pruefen(sensorheilung, stufe)
+        _weiterfahren_pruefen(sensorheilung, stufe, zusaetze)
 
     def schalter(knoten):
         """Schalter und Werte der Stufe und Schalter der Zusaetze mit true fuer

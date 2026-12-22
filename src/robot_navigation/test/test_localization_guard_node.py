@@ -1727,7 +1727,8 @@ def test_eng_von_hand_bewegt_verlust_takte_spaeter_sucht_trotzdem():
         rel = status['relocalization']
         assert status['phase'] == 'searching'
         assert rel['help_reason'] is None and rel['failed_orders'] == 0
-        assert 'Amadeus wurde bewegt' in rel['reason']
+        assert rel['cause'] == 'unbidden'
+        assert 'Amadeus wurde ohne Fahrbefehl bewegt' in rel['reason']
         assert guard._global_generation > generation
 
 
@@ -2412,7 +2413,8 @@ def test_scharf_vor_der_ersten_freigabe_und_waehrend_der_suche_wertet_der_ablauf
         assert guard._unbidden_losses == 0
         status = lauf.takt()
         assert status['phase'] == 'lost'
-        assert status['relocalization']['cause'] == 'refuted'
+        # geschoben waehrend der Suche: ab jetzt die Ursache
+        assert status['relocalization']['cause'] == 'unbidden'
         lauf.odometrie(w=0.0)
         _bis_auftrag(lauf, vollscan=False)
         assert guard._global_generation > generation

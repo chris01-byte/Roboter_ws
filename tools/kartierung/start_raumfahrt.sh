@@ -153,8 +153,9 @@
 #                 (raumfahrt_pruefen.py --vor-start --sensorheilung) und in die
 #                 Zeile zum Zustand.
 #  --weiterfahren: Von selbst weiterfahren (KONZEPT 10.42), nur zusammen mit
-#                 --sensorheilung und --wiederfinden pruefen, suchen, umsehen
-#                 oder selbst (sonst Abbruch, Rückgabe 3), als
+#                 --sensorheilung, --bewegung-scharf und --wiederfinden
+#                 pruefen, suchen, umsehen oder selbst (sonst Abbruch,
+#                 Rückgabe 3), als
 #                 weiterfahren:=true an raumfahrt.launch.py; ohne die Option
 #                 wird das Argument nicht übergeben (Vorgabe false). Hält eine
 #                 Person, ein Hindernis oder ein Sensor Amadeus an, wartet er
@@ -307,8 +308,9 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       Radsensoren aus, hält Amadeus an und fährt von selbst
                       weiter, sobald sie wieder gesund sind, statt bis zum
                       Neustart zu sperren (KONZEPT 10.42).
-  --weiterfahren      Von selbst weiterfahren, nur mit --sensorheilung und
-                      --wiederfinden pruefen, suchen, umsehen oder selbst:
+  --weiterfahren      Von selbst weiterfahren, nur mit --sensorheilung,
+                      --bewegung-scharf und --wiederfinden pruefen, suchen,
+                      umsehen oder selbst:
                       Hält eine Person oder ein Hindernis Amadeus an, wartet
                       er und fährt dieselbe Raumfahrt weiter, sobald es geht;
                       NOT-AUS und „Fahrt abbrechen“ beenden sie (KONZEPT 10.42).
@@ -548,6 +550,11 @@ if [ "$WEITERFAHREN" = "true" ]; then
             echo "(es fährt nur mit streng bestätigtem Standort weiter); nichts gestartet." >&2
             exit 3 ;;
     esac
+    if [ "$BEWEGUNG_SCHARF" != "true" ]; then
+        echo "ABBRUCH: --weiterfahren nur zusammen mit --bewegung-scharf (sonst merkt Amadeus" >&2
+        echo "nicht, dass ihn jemand bewegt hat, und führe danach weiter); nichts gestartet." >&2
+        exit 3
+    fi
     WIEDERFINDEN_ARG+=("weiterfahren:=true")
 fi
 if ! command -v ros2 >/dev/null 2>&1; then

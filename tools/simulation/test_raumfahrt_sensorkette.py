@@ -24,8 +24,9 @@ GRUNDRISSE = HIER / 'raumfahrt_grundrisse'
 TOR = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'cmd_vel_mission_gate.py'
 WACHE = REPO / 'src' / 'robot_state_estimation' / 'robot_state_estimation' / \
     'hwt601_fusion_guard.py'
-NEU = {'wiederfinden': 'selbst', 'wiederfinden_heck_bestaetigt': 'true', 'einparken': 'true',
-       'annaeherung': 'true', 'sensorheilung': 'true', 'weiterfahren': 'true'}
+NEU = {'wiederfinden': 'selbst', 'wiederfinden_heck_bestaetigt': 'true',
+       'wiederfinden_bewegung_scharf': 'true', 'einparken': 'true', 'annaeherung': 'true',
+       'sensorheilung': 'true', 'weiterfahren': 'true'}
 
 
 # ---------------------------------------------------------------------------
@@ -197,6 +198,8 @@ def test_ereignisse_und_selbstheilung_nur_mit_sensorkette(tmp_path):
 def test_schalter_nur_in_gueltigen_verbindungen(tmp_path):
     for falsch, text in ((dict(NEU, wiederfinden_heck_bestaetigt='false'), 'heck_bestaetigt'),
                          (dict(NEU, sensorheilung='false'), 'weiterfahren=true nur'),
+                         (dict(NEU, wiederfinden_bewegung_scharf='false'),
+                          'weiterfahren=true nur mit wiederfinden_bewegung_scharf'),
                          ({'sensorheilung': 'true', 'weiterfahren': 'true'},
                           'weiterfahren=true nur')):
         with pytest.raises(ValueError, match=text):

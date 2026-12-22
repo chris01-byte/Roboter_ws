@@ -3879,7 +3879,8 @@ def test_sensorheilung_und_weiterfahren_nachweis_wie_kern_und_knoten():
             f'/cmd_vel_mission_gate.{name}'] is False
     # Voraussetzungen wie der Kern
     assert mg.SCHALTER_VORAUSSETZUNG[('weiterfahren', 'true')] == {
-        'sensorheilung': ('true',), 'wiederfinden': _konstante(KERN, 'WEITERFAHREN_STUFEN')}
+        'sensorheilung': ('true',), 'wiederfinden': _konstante(KERN, 'WEITERFAHREN_STUFEN'),
+        'wiederfinden_bewegung_scharf': ('true',)}
     assert _konstante(KERN, 'WEITERFAHREN_STUFEN') == rp.WEITERFAHREN_STUFEN
     # Kette: /cmd_vel empfängt die Anlage, mit weiterfahren liest der mission_manager mit
     ohne = mg.schalter_voll({'wiederfinden': 'suchen', 'sensorheilung': 'true'})

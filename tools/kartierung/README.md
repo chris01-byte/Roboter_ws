@@ -955,8 +955,9 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
     Beim dritten Halt der Radsensoren hilft nur ein Neustart.
     `--zustand` zeigt „Selbstheilung der Sensoren: seit dem Start N-mal von
     selbst erholt; …“ und „letzter Halt …“.
-  - `--weiterfahren` (nur mit `--sensorheilung` und Wiederfinden ab
-    `pruefen`): Gibt Nav2 auf, bleibt der Raumauftrag bestehen. Amadeus
+  - `--weiterfahren` (nur mit `--sensorheilung`, `--bewegung-scharf` und
+    Wiederfinden ab `pruefen`): Gibt Nav2 auf, bleibt der Raumauftrag
+    bestehen, außer jemand bewegt Amadeus von Hand. Er
     wartet im Stand (Phase `wartet`, das Tor lässt dann nichts durch), löscht
     alte Marken im Umkreis von 0,6 m aus der lokalen Kostenkarte und schickt
     dasselbe Ziel wieder los, höchstens 3 min ohne Fortschritt. **Bleibt er

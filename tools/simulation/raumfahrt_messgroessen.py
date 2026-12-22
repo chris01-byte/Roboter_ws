@@ -107,10 +107,11 @@ SCHALTER_VORAUSSETZUNG = {
     ('freikommen', 'true'): {'wiederfinden': ('pruefen', 'suchen', 'umsehen', 'selbst')},
     # Paket Annäherung nur mit Einparken (raumfahrt_kern.launch.py ANNAEHERUNG_GRUND_EINPARKEN)
     ('annaeherung', 'true'): {'einparken': ('true',)},
-    # Von selbst weiterfahren nur mit Selbstheilung und Wiederfinden ab pruefen
-    # (raumfahrt_kern.launch.py WEITERFAHREN_STUFEN)
+    # Von selbst weiterfahren nur mit Selbstheilung, Wiederfinden ab pruefen und dem Zusatz,
+    # der eine Bewegung ohne Befehl bemerkt (raumfahrt_kern.launch.py _weiterfahren_pruefen)
     ('weiterfahren', 'true'): {'sensorheilung': ('true',),
-                               'wiederfinden': ('pruefen', 'suchen', 'umsehen', 'selbst')},
+                               'wiederfinden': ('pruefen', 'suchen', 'umsehen', 'selbst'),
+                               'wiederfinden_bewegung_scharf': ('true',)},
 }
 # Statusthema der laufenden Lageprüfung des Pakets Wiederfinden (ab Stufe beobachten):
 # wie raumfahrt_pruefen.LAGEPRUEFUNG und die Vorgabe von pose_check_status_topic im

@@ -296,8 +296,8 @@ Betriebsarten:
     Antriebsknoten gegen diesen Stand (Pflicht).
 
 ``--weiterfahren`` (mit ``--vor-start`` und ``--zustand``, nur mit
-``--sensorheilung`` und ``--wiederfinden pruefen``, ``suchen``, ``umsehen`` oder
-``selbst``)
+``--sensorheilung``, ``--bewegung-scharf`` und ``--wiederfinden pruefen``,
+``suchen``, ``umsehen`` oder ``selbst``)
     Das verlangte Weiterfahren von selbst (Startargument weiterfahren, KONZEPT
     10.42). ``--zustand``: mission_manager weiterfahren true mit /cmd_vel als
     mitgelesenem Fahrbefehl und Sensorprüfung (WEITERFAHREN_SCHALTER,
@@ -1380,6 +1380,9 @@ WEITERFAHREN_GRUND_SENSORHEILUNG = (
 WEITERFAHREN_GRUND_STUFE = (
     'Schalter --weiterfahren nur mit --wiederfinden pruefen, suchen, umsehen oder selbst (es '
     'fährt nur mit streng bestätigtem Standort weiter)')
+WEITERFAHREN_GRUND_SCHARF = (
+    'Schalter --weiterfahren nur zusammen mit --bewegung-scharf (sonst merkt Amadeus nicht, '
+    'dass ihn jemand bewegt hat, und führe danach von selbst weiter)')
 WEITERFAHREN_HINWEIS = ('hält ihn eine Person, ein Hindernis oder ein Sensor an, wartet Amadeus '
                         'im Stand und fährt dieselbe Raumfahrt von selbst weiter, sobald es geht; '
                         'NOT-AUS und „Fahrt abbrechen“ beenden sie')
@@ -1908,10 +1911,11 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
     return zeilen, gruende
 
 
-def weiterfahren_gruende(stufe: str, sensorheilung: bool) -> list[str]:
+def weiterfahren_gruende(stufe: str, sensorheilung: bool, bewegung_scharf: bool) -> list[str]:
     """Was --weiterfahren verlangt (wie Startskript und Startdatei): fehlende Bedingungen."""
     return (([] if sensorheilung else [WEITERFAHREN_GRUND_SENSORHEILUNG])
-            + ([] if stufe in WEITERFAHREN_STUFEN else [WEITERFAHREN_GRUND_STUFE]))
+            + ([] if stufe in WEITERFAHREN_STUFEN else [WEITERFAHREN_GRUND_STUFE])
+            + ([] if bewegung_scharf else [WEITERFAHREN_GRUND_SCHARF]))
 
 
 def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
@@ -1982,7 +1986,8 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
     if befund.get('weiterfahren') is True:
         zeilen.append(f'Von selbst weiterfahren: verlangt ({WEITERFAHREN_HINWEIS}; den Stand der '
                       'Knoten prüft der Start)')
-        gruende.extend(weiterfahren_gruende(stufe, befund.get('sensorheilung') is True))
+        gruende.extend(weiterfahren_gruende(stufe, befund.get('sensorheilung') is True,
+                                            befund.get('bewegung_scharf') is True))
 
     fehlen = list(befund.get('pakete_fehlen') or [])
     if befund.get('pakete_fehler'):
@@ -5125,7 +5130,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
                    weiterfahren, WEITERFAHREN_HINWEIS, '--weiterfahren', zeilen, gruende,
                    hinweise)
     if weiterfahren:
-        gruende.extend(weiterfahren_gruende(wiederfinden, sensorheilung))
+        gruende.extend(weiterfahren_gruende(wiederfinden, sensorheilung, bewegung_scharf))
     _wiederfinden(b, zeilen, gruende, wiederfinden)
     _wiederfinden_stufe(b, wiederfinden, zeilen, gruende, hinweise,
                         mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []),
@@ -5926,8 +5931,8 @@ def main(argv=None) -> int:
     p.add_argument('--weiterfahren', action='store_true',
                    help='von selbst weiterfahren verlangt (Startargument weiterfahren:=true, '
                         'start_raumfahrt.sh --weiterfahren; KONZEPT 10.42), nur mit '
-                        '--sensorheilung und --wiederfinden pruefen, suchen, umsehen oder '
-                        'selbst: ' + WEITERFAHREN_HINWEIS)
+                        '--sensorheilung, --bewegung-scharf und --wiederfinden pruefen, '
+                        'suchen, umsehen oder selbst: ' + WEITERFAHREN_HINWEIS)
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
@@ -5942,7 +5947,7 @@ def main(argv=None) -> int:
     if a.wiederfinden == 'selbst' and not a.heck_bestaetigt:
         p.error(SELBST_GRUND)
     if a.weiterfahren:
-        fehlt = weiterfahren_gruende(a.wiederfinden, a.sensorheilung)
+        fehlt = weiterfahren_gruende(a.wiederfinden, a.sensorheilung, a.bewegung_scharf)
         if fehlt:
             p.error('; '.join(fehlt))
 

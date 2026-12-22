@@ -542,6 +542,11 @@ class RelocalizationPolicy:
             self._order_started_at = None
             self._window_id = 0
             self._moved = True
+            if self._cause != 'start':
+                # Ab jetzt steht ein Mensch an ihm: Eine wartende Raumfahrt
+                # darf danach nicht von selbst weiter (loss_may_resume liest
+                # die Ursache), egal, warum die Lage vorher fehlte.
+                self._cause = 'unbidden'
             self._refusals = 0
             self._episode_turns = self._turns_possible(i)
             self._help_code = ''
@@ -623,9 +628,11 @@ class RelocalizationPolicy:
                     < self.episode_reset_distance_m)
         self._released_from_order = False
         self._recovered = False
-        self._cause = i.loss
         self._moved = (
             i.loss == 'unbidden' or i.unbidden or self._moved_at is not None)
+        # Kurz vor dem Verlust geschoben: Das ist die Ursache, nicht die Probe,
+        # die danach widerspricht.
+        self._cause = 'unbidden' if self._moved else i.loss
         self._moved_at = None
         self._contradicted = i.loss == 'refuted'
         self._orders_in_loss = 0

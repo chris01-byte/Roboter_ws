@@ -6,7 +6,8 @@
   Standort mit kurzen Bewegungen sucht. Kein Knoten mehr als mit umsehen.
 - ``sensorheilung:=true``: Fahrtor ``hwt_selbstheilung``, mission_manager
   ``status_sparsam``, base_hardware ``encoder_selbstheilung``; sonst nichts.
-- ``weiterfahren:=true`` (nur mit sensorheilung und einer Stufe ab pruefen):
+- ``weiterfahren:=true`` (nur mit sensorheilung, einer Stufe ab pruefen und
+  wiederfinden_bewegung_scharf):
   nur der mission_manager (``weiterfahren``, ``antriebsbefehl_topic``).
 - Ohne die Argumente und mit false: derselbe Lauf wie vorher.
 
@@ -342,7 +343,7 @@ def test_vorbedingung_des_antriebs_ist_erfuellt():
 @pytest.mark.parametrize('stufe', ['pruefen', 'suchen', 'umsehen', 'selbst'])
 def test_weiterfahren_nur_der_missionsdienst(karte, tmp_path, monkeypatch, antrieb, stufe):
     _stand(tmp_path, monkeypatch)
-    argumente = {'antrieb': antrieb, 'wiederfinden': stufe, SH: 'true'}
+    argumente = {'antrieb': antrieb, 'wiederfinden': stufe, SH: 'true', SCHARF: 'true'}
     if stufe == 'selbst':
         argumente[HECK] = 'true'
     for lauf in ((_kern,) if stufe == 'pruefen' and antrieb == 'true' else (_raumfahrt, _kern)):
@@ -362,6 +363,12 @@ def test_weiterfahren_nur_der_missionsdienst(karte, tmp_path, monkeypatch, antri
                    'selbst (es fährt nur mit streng bestätigtem Standort weiter; es läuft '
                    'wiederfinden:=aus)'),
     ({SH: 'true', 'wiederfinden': 'beobachten'}, 'es läuft wiederfinden:=beobachten'),
+    # Gegenprüfung 22.12.2026: Ohne den Zusatz bemerkt der Wächter kein Schieben, und die
+    # wartende Fahrt ginge danach von selbst weiter.
+    ({SH: 'true', 'wiederfinden': 'suchen'},
+     'weiterfahren:=true nur zusammen mit wiederfinden_bewegung_scharf:=true'),
+    ({SH: 'true', 'wiederfinden': 'selbst', HECK: 'true', SCHARF: 'false'},
+     'weiterfahren:=true nur zusammen mit wiederfinden_bewegung_scharf:=true'),
 ])
 def test_weiterfahren_verlangt_heilung_und_lagepruefung(karte, tmp_path, monkeypatch, argumente,
                                                         meldung):
@@ -406,13 +413,13 @@ ALT = [
      'robot_navigation ist zu alt für sensorheilung:=true'),
     ({SH: 'true'}, 'mission_manager', 'mission_manager_node.py', 'status_sparsam',
      'mission_manager ist zu alt für sensorheilung:=true'),
-    ({SH: 'true', WF: 'true', 'wiederfinden': 'suchen'}, 'mission_manager',
+    ({SH: 'true', WF: 'true', SCHARF: 'true', 'wiederfinden': 'suchen'}, 'mission_manager',
      'mission_manager_node.py', 'antriebsbefehl_topic',
      'mission_manager ist zu alt für weiterfahren:=true'),
-    ({SH: 'true', WF: 'true', 'wiederfinden': 'suchen'}, 'mission_manager', 'weiterfahrt.py',
-     'PHASE_WARTET', 'mission_manager ist zu alt für weiterfahren:=true'),
-    ({SH: 'true', WF: 'true', 'wiederfinden': 'suchen'}, 'robot_navigation', TOR + '.py',
-     'room_trip_waiting', 'robot_navigation ist zu alt für weiterfahren:=true'),
+    ({SH: 'true', WF: 'true', SCHARF: 'true', 'wiederfinden': 'suchen'}, 'mission_manager',
+     'weiterfahrt.py', 'PHASE_WARTET', 'mission_manager ist zu alt für weiterfahren:=true'),
+    ({SH: 'true', WF: 'true', SCHARF: 'true', 'wiederfinden': 'suchen'}, 'robot_navigation',
+     TOR + '.py', 'room_trip_waiting', 'robot_navigation ist zu alt für weiterfahren:=true'),
 ] + [({'wiederfinden': 'selbst', HECK: 'true'}, 'robot_navigation', datei, wort,
       'robot_navigation ist zu alt für wiederfinden:=selbst') for datei, wort in (
           ('global_scan_localizer.py', 'settle_pose'), ('global_scan_localizer.py',
