@@ -31,9 +31,9 @@ sys.path.insert(0, str(PACKAGE_ROOT))
 
 from robot_navigation import turn_area  # noqa: E402
 from robot_navigation.turn_area import (  # noqa: E402
-    BODY, LANE_MARGIN_M, LANE_REACH_M, LANE_STOP_M, MAST_SECTOR_DEG, RING_M,
-    RING_MAX_POINTS, body_polygon, free_ahead, in_mast_sector, near_points,
-    ring_points, turn_area_clear)
+    BODY, LANE_MARGIN_M, LANE_MIN_ECHO, LANE_REACH_M, LANE_STOP_M,
+    LANE_WINDOW_DEG, MAST_SECTOR_DEG, RING_M, RING_MAX_POINTS, body_polygon,
+    free_ahead, in_mast_sector, near_points, ring_points, turn_area_clear)
 
 # Montagepose des Lasers (stl27l.launch.py): 0,245 m vor base_link, um +90
 # Grad gedreht; in der Ebene (x, y, Gier).
@@ -557,11 +557,16 @@ def _vorn(scan, laser_pose=LASER_POSE, **kwargs):
         scan['range_min'], scan['range_max'], laser_pose, **kwargs)
 
 
-def _punkte(*orte, je_ort=4):
-    """Scan mit je_ort Strahlen auf jeden Ort (x, y in base_link).
+def _im_raum(scan, wand=3.0):
+    """Wände rundum statt Strahlen ohne Echo."""
+    return dict(scan, ranges=[wand if math.isnan(r) else r for r in scan['ranges']])
+
+
+def _punkte(*orte, je_ort=4, sonst=3.0):
+    """Scan mit je_ort Strahlen auf jeden Ort (x, y in base_link), sonst Wände.
 
     Nachbarstrahlen treffen je 1/6 Grad daneben: hoechstens 3 mm Versatz."""
-    ranges = [math.nan] * STRAHLEN
+    ranges = [sonst] * STRAHLEN
     for x, y in orte:
         dx, dy = x - LASER_POSE[0], y - LASER_POSE[1]
         mitte = round((math.atan2(dy, dx) - LASER_POSE[2])
@@ -572,7 +577,7 @@ def _punkte(*orte, je_ort=4):
 
 
 def test_freier_weg_ab_der_vorderkante():
-    leer = _scan([math.nan] * STRAHLEN)
+    leer = _scan([3.0] * STRAHLEN)
     assert _vorn(leer) == LANE_REACH_M == 1.0
     for x in (0.40, 0.55, 0.90, 1.30):
         assert _vorn(_punkte((x, 0.0))) == pytest.approx(x - BODY[1], abs=0.003)
@@ -593,8 +598,7 @@ def test_freier_weg_zaehlt_wie_der_ring():
     # drei nahe Punkte plus einer weiter hinten: erst der vierte gilt
     gemischt = _punkte((0.45, 0.0), je_ort=3)
     hinten = _punkte((0.80, 0.2), je_ort=1)
-    ranges = [a if math.isfinite(a) else b
-              for a, b in zip(gemischt['ranges'], hinten['ranges'])]
+    ranges = [min(a, b) for a, b in zip(gemischt['ranges'], hinten['ranges'])]
     assert _vorn(_scan(ranges)) == pytest.approx(0.47, abs=0.01)
 
 
@@ -618,16 +622,61 @@ def test_freier_weg_streifen_und_was_danebensteht():
 def test_freier_weg_ohne_mast_und_ungueltige_strahlen():
     # Der Mast steht 0,1 m hinter dem Laser: seine Strahlen zaehlen nie
     for richtung in (146.5, 180.0, 213.5):
-        assert _vorn(_strahl(richtung, 0.10), max_points=0) == LANE_REACH_M
-        assert _vorn(_strahl(richtung, 0.10), max_points=0,
-                     mast_sector_deg=(0.0, 0.0)) == 0.0
+        scan = _im_raum(_strahl(richtung, 0.10))
+        assert _vorn(scan, max_points=0) == LANE_REACH_M
+        assert _vorn(scan, max_points=0, mast_sector_deg=(0.0, 0.0)) == 0.0
+    # ein einzelner Strahl ohne Echo ist kein Punkt und noch keine Luecke
     for wert in (math.nan, math.inf, -math.inf, 0.01, 30.0, -0.2):
-        assert _vorn(_strahl(0.0, wert), max_points=0) == LANE_REACH_M, wert
-    assert _vorn(_strahl(0.0, 0.25), max_points=0) == pytest.approx(0.165)
+        scan = _im_raum(_strahl(0.0, 0.25))
+        scan['ranges'][scan['ranges'].index(0.25)] = wert
+        assert _vorn(scan, max_points=0) == LANE_REACH_M, wert
+    assert _vorn(_im_raum(_strahl(0.0, 0.25)), max_points=0) == pytest.approx(0.165)
     with pytest.raises(ValueError):
         _vorn(_strahl(0.0, 0.25), body=(0.33, -0.13, 0.25))
     with pytest.raises(ValueError):
         _vorn(_strahl(0.0, 0.25), laser_pose=(0.0, 0.0))
+
+
+def _ohne_echo(von, bis, wert=math.nan, jeder=1):
+    """Raum mit Wänden; Strahlen zwischen den Richtungen (Grad, vom Laser aus) ohne Echo."""
+    ranges = [3.0] * STRAHLEN
+    for k in range(round(von * 6), round(bis * 6)):
+        if k % jeder == 0:
+            ranges[round(k - math.degrees(LASER_POSE[2]) * 6) % STRAHLEN] = wert
+    return _scan(ranges)
+
+
+@pytest.mark.parametrize('wert', [math.nan, math.inf, 0.0, 26.0])
+def test_kein_echo_heisst_nicht_frei(wert):
+    """Gegenprüfung 22.12.2026: Eine schwarze oder spiegelnde Fläche gibt kein Echo. Vorher
+    galt der Weg zu ihr als frei."""
+    assert (LANE_WINDOW_DEG, LANE_MIN_ECHO) == (10.0, 0.5)
+    assert _vorn(_scan([wert] * STRAHLEN)) == 0.0
+    # Ein Loch von mehr als 5 Grad irgendwo vor Amadeus (0,5 m voraus: 4 cm)
+    for mitte in (-60.0, -20.0, 0.0, 33.0, 68.0):
+        assert _vorn(_ohne_echo(mitte - 2.4, mitte + 2.4, wert)) == LANE_REACH_M, mitte
+        assert _vorn(_ohne_echo(mitte - 2.7, mitte + 2.7, wert)) == 0.0, mitte
+    # bis an den Rand des Streifens (73 Grad): auch das letzte Stueck zaehlt
+    assert _vorn(_ohne_echo(68.2, 80.0, wert)) == LANE_REACH_M
+    assert _vorn(_ohne_echo(68.0, 80.0, wert)) == 0.0
+    # verstreut: jeder dritte darf fehlen, zwei von dreien nicht
+    assert _vorn(_ohne_echo(-90.0, 90.0, wert, jeder=3)) == LANE_REACH_M
+    duenn = _ohne_echo(-90.0, 90.0, wert)
+    duenn['ranges'][::3] = [3.0] * len(duenn['ranges'][::3])
+    assert _vorn(duenn) == 0.0
+    # neben und hinter dem Streifen ist es gleich (Mast, Rand)
+    assert _vorn(_ohne_echo(80.0, 280.0, wert)) == LANE_REACH_M
+
+
+def test_ein_scan_der_den_streifen_nicht_zeigt_ist_nicht_frei():
+    schritt = math.radians(0.5)
+
+    def vorn(von, bis):
+        n = round((bis - von) / 0.5)
+        return free_ahead([3.0] * n, math.radians(von), schritt, 0.02, 25.0,
+                          (0.245, 0.0, 0.0))
+    assert vorn(-90.0, 90.0) == LANE_REACH_M
+    assert vorn(100.0, 200.0) == 0.0
 
 
 def test_freier_weg_gleich_einer_rechnung_ohne_vorfilter(monkeypatch):
@@ -646,7 +695,8 @@ def test_freier_weg_gleich_einer_rechnung_ohne_vorfilter(monkeypatch):
         else:
             # hinter der Kontur und seitlich versetzt
             pose = (rnd.uniform(-0.8, -0.2), rnd.uniform(-0.4, 0.4), 0.0)
-        ranges = [rnd.uniform(0.0, 3.0) if rnd.random() < 0.3 else math.nan
+        ranges = [rnd.uniform(0.0, 3.0) if rnd.random() < 0.3
+                  else rnd.choice((3.0, 7.0, 7.0, 7.0, 20.0, math.nan))
                   for _ in range(720)]
         scan = _scan(ranges)
         mit = _vorn(scan, laser_pose=pose)
@@ -673,7 +723,7 @@ def test_freier_weg_gleich_einer_rechnung_ohne_vorfilter(monkeypatch):
     # Laser um 1 rad nach unten geneigt: Der Strahl ist fast doppelt so lang
     # wie der Weg am Boden und zaehlt trotzdem.
     geneigt = ((0.245, 0.0, 0.66), (0.0, math.sin(0.5), 0.0, math.cos(0.5)))
-    ranges = [math.nan] * STRAHLEN
+    ranges = [6.0] * STRAHLEN
     for index in (-2, -1, 0, 1):
         ranges[index] = (1.25 - 0.245) / math.cos(1.0)
     assert _vorn(_scan(ranges), laser_pose=geneigt) == pytest.approx(

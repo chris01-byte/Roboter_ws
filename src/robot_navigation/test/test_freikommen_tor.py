@@ -93,7 +93,7 @@ ALT_RUECK = -0.049
 LASER_TF = ((0.245, 0.0, 0.66), (0.0, 0.0, math.sin(math.pi / 4),
                                  math.cos(math.pi / 4)))
 STRAHLEN = 2160
-MAST = range(876, 1284)
+MAST = range(336, 745)         # stl27l.yaml 236..304 nativ: 56..124 Grad im Scan, hinten
 RAUMFAHRT = (
     'require_localization:=true', 'allow_localization_search:=false',
     'require_near_field:=false', 'room_motion_without_near_field:=true',

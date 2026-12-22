@@ -32,12 +32,15 @@ eine eigene, bestaetigte Bedingung am Fahrtor
 (``allow_look_around_unseen_rear``), nicht Teil dieser Rechnung.
 
 Fuer den kurzen Schritt vorwaerts (KONZEPT 10.42) misst ``free_ahead`` den
-freien Weg vor der gepolsterten Kontur mit denselben Punkten.
+freien Weg vor der gepolsterten Kontur mit denselben Punkten. Anders als beim
+Drehen heisst dort „kein Echo“ nicht „frei“: Wo der Laser nichts sieht,
+faehrt kein Schritt hin.
 
 Reine Python-Schleife ohne numpy (im Fahrtor tragbar); nur Strahlen, die
 den Ring oder die Kontur erreichen koennen, werden umgerechnet.
 """
 
+from functools import lru_cache
 import math
 from typing import Optional, Sequence, Tuple
 
@@ -68,6 +71,13 @@ LANE_REACH_M = 1.0
 # Naeher als so an etwas heran faehrt kein Schritt (Knoten und Fahrtor). Mit
 # 0,05 m/s kommt Amadeus in der Frist des Scans (0,8 s) 4 cm weit.
 LANE_STOP_M = 0.15
+# Strahlen ohne Echo zeigen nichts, auch nichts Freies (schwarze oder
+# spiegelnde Flaechen, Glas): In jedem Stueck dieser Breite des Streifens
+# muss mindestens dieser Anteil der Strahlen ein Echo haben, sonst gilt er
+# als belegt (Gegenpruefung 22.12.2026). 10 Grad sind 0,5 m vor dem Laser
+# 9 cm.
+LANE_WINDOW_DEG = 10.0
+LANE_MIN_ECHO = 0.5
 
 
 def body_polygon(body: Tuple[float, float, float] = BODY):
@@ -213,6 +223,49 @@ def near_points(ranges: Sequence[float], angle_min: float,
     return own, ring
 
 
+def _crosses_lane(lx, ly, ux, uy, front, end, half_width) -> bool:
+    """Laeuft der Strahl ab (lx, ly) durch den Streifen vor der Kontur?"""
+    enter, leave = 0.0, math.inf
+    for origin, direction, low, high in (
+            (lx, ux, front, end), (ly, uy, -half_width, half_width)):
+        if abs(direction) < 1e-12:
+            if not low <= origin <= high:
+                return False
+            continue
+        a, b = (low - origin) / direction, (high - origin) / direction
+        enter, leave = max(enter, min(a, b)), min(leave, max(a, b))
+    return enter <= leave
+
+
+@lru_cache(maxsize=4)
+def _lane_rays(count, start, step, laser, q, front, end, half_width):
+    """Nummern der Strahlen durch den Streifen, nach Richtung geordnet.
+
+    Haengt nur von Laser und Streifen ab, nicht vom Scan: einmal rechnen.
+    """
+    rays = []
+    for index in range(count):
+        angle = start + index * step
+        ux, uy, _ = rotate(q, (math.cos(angle), math.sin(angle), 0.0))
+        if _crosses_lane(laser[0], laser[1], ux, uy, front, end, half_width):
+            rays.append((math.atan2(uy, ux), index))
+    return tuple(index for _, index in sorted(rays))
+
+
+def _lane_visible(ranges, rays, window, r_min, r_max) -> bool:
+    """Hat jedes Stueck des Streifens genug Echos (LANE_MIN_ECHO)?"""
+    if len(rays) < window:
+        return False
+    echo = [r_min <= float(ranges[index]) <= r_max for index in rays]
+    hits = sum(echo[:window])
+    for k in range(window, len(echo) + 1):
+        if hits < LANE_MIN_ECHO * window:
+            return False
+        if k < len(echo):
+            hits += echo[k] - echo[k - window]
+    return True
+
+
 def free_ahead(ranges: Sequence[float], angle_min: float,
                angle_increment: float, range_min: float, range_max: float,
                laser_pose, *,
@@ -226,8 +279,9 @@ def free_ahead(ranges: Sequence[float], angle_min: float,
     Abstand des (max_points + 1)-ten Laserpunkts im Streifen vor Amadeus von
     seiner Vorderkante. Punkte in der Kontur oder dicht daneben zaehlen als
     Abstand 0: Dort steht schon etwas. Gueltige Punkte und Mastsektor wie in
-    ``near_points``. Was der Laser nicht zeigt (Dinge niedriger als seine
-    Ebene), zeigt auch diese Zahl nicht.
+    ``near_points``. 0, wenn der Laser den Streifen nicht ueberblickt
+    (LANE_WINDOW_DEG). Was er nie zeigt (Dinge niedriger als seine Ebene),
+    zeigt auch diese Zahl nicht.
     """
     body_polygon(body)
     rear, front, half_width = (float(value) for value in body)
@@ -239,6 +293,11 @@ def free_ahead(ranges: Sequence[float], angle_min: float,
              / scale + 1e-6 if scale > 1e-6 else math.inf)
     r_min, r_max = float(range_min), float(range_max)
     start, step = float(angle_min), float(angle_increment)
+    window = max(1, round(math.radians(LANE_WINDOW_DEG) / abs(step))) if step else 1
+    if not _lane_visible(
+            ranges, _lane_rays(len(ranges), start, step, (lx, ly), tuple(q),
+                               front, end, half_width), window, r_min, r_max):
+        return 0.0
     distances = []
     for index, value in enumerate(ranges):
         r = float(value)

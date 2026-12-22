@@ -31,7 +31,7 @@ from robot_navigation import freikommen_spur as fs  # noqa: E402
 from robot_navigation import turn_area  # noqa: E402
 
 STRAHLEN = 2160
-MAST = range(876, 1284)
+MAST = range(336, 745)         # stl27l.yaml 236..304 nativ: 56..124 Grad im Scan, hinten
 LASER_TF = ((0.245, 0.0, 0.66), (0.0, 0.0, math.sin(math.pi / 4),
                                  math.cos(math.pi / 4)))
 WINKEL0 = 0.0

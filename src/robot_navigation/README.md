@@ -338,7 +338,9 @@ Alle Schalter Vorgabe `false`; gesetzt nur vom Start mit
   jeder Art sucht er im Stand alle 30 s weiter. Er öffnet nur Fenster.
 - `localization_look_around`: `forward_step` erlaubt neben der Vierteldrehung
   0,15 bis 0,30 m gerade vor mit 0,05 m/s, nur wo der Laser die Spur frei
-  sieht (`turn_area.py`).
+  sieht (`turn_area.py`, `free_ahead`). Strahlen ohne Echo zählen dabei nicht
+  als frei (schwarze oder spiegelnde Flächen, Glas): In jedem Stück von 10°
+  der Spur braucht mindestens die Hälfte der Strahlen ein Echo.
 - `cmd_vel_mission_gate`: `allow_look_around_step` lässt genau das durch
   (eigene Grenzen 0,35 m, 10°, 10 s, drei je Verlust), auch vor der ersten
   Freigabe und während eine Raumfahrt wartet. Rückwärts nie.

@@ -65,7 +65,7 @@ DREHEN = 0.15
 LASER_TF = ((0.245, 0.0, 0.66), (0.0, 0.0, math.sin(math.pi / 4),
                                  math.cos(math.pi / 4)))
 STRAHLEN = 2160
-MAST = range(876, 1284)
+MAST = range(336, 745)         # stl27l.yaml 236..304 nativ: 56..124 Grad im Scan, hinten
 READ_ONLY = (
     'allow_look_around_unseen_rear', 'look_around_window_topic',
     'look_around_max_angular', 'look_around_max_angle_deg',

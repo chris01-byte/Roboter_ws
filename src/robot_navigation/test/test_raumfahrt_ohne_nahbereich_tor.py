@@ -58,7 +58,7 @@ READ_ONLY = ('room_motion_without_near_field', 'room_scan_frame',
 # /scan_normiert wie vom STL-27L nach scan_vereinheitlichen: 2160 Strahlen,
 # 0,02..25 m, der Mast verdeckt 68 Grad (NaN).
 STRAHLEN = 2160
-MAST = range(876, 1284)
+MAST = range(336, 745)         # stl27l.yaml 236..304 nativ: 56..124 Grad im Scan, hinten
 
 
 def laser_scan(ranges=None, frame=LASER_FRAME, range_min=0.02,

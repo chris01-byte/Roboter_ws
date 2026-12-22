@@ -48,7 +48,7 @@ from robot_navigation import relocalization_policy  # noqa: E402
 JETZT = 1000.0
 TAKT = 1.0 / modul.COMMAND_RATE_HZ
 STRAHLEN = 2160
-MAST = range(876, 1284)
+MAST = range(336, 745)         # stl27l.yaml 236..304 nativ: 56..124 Grad im Scan, hinten
 LASER_TF = ((0.245, 0.0, 0.66), (0.0, 0.0, math.sin(math.pi / 4),
                                  math.cos(math.pi / 4)))
 
