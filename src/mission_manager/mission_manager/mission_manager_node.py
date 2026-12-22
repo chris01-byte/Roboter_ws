@@ -1286,7 +1286,7 @@ class MissionManager(Node):
         if self._weiterfahrt is not None and self._weiterfahrt.wartet:
             self._weiterfahrt_takt(time.monotonic())
             return
-        if self._weiterfahrt is not None and self._weiterfahrt_sensorende():
+        if self._weiterfahrt is not None and self._weiterfahrt_laufend_beenden():
             return
         if (
                 self.require_localization_for_real_go_to_room
@@ -1864,19 +1864,21 @@ class MissionManager(Node):
             self._localization_report_if_fresh(),
             fresh=self._localization_report_is_fresh())
 
-    def _weiterfahrt_sensorende(self) -> bool:
-        """Beendet die laufende Fahrt, wenn die Sensoren das verlangen.
+    def _weiterfahrt_laufend_beenden(self) -> bool:
+        """Beendet die laufende Fahrt, wenn sie nicht mehr ankommen kann.
 
-        Bleibend gesperrt oder Motoren zu lange stumm: Das Fahrtor gibt diese
-        Fahrt nicht mehr frei. Einmal je Fahrt ueber den vorhandenen Abbruch;
-        True, wenn er in diesem Takt angefordert wurde.
+        Sensoren bleibend gesperrt oder Motoren zu lange stumm (das Fahrtor
+        gibt diese Fahrt nicht mehr frei), oder Nav2 faehrt lange nur auf der
+        Stelle. Einmal je Fahrt ueber den vorhandenen Abbruch; True, wenn er
+        in diesem Takt angefordert wurde.
         """
         fahrt = self._weiterfahrt
         if (fahrt.ende_text is not None or fahrt.abgebrochen
                 or self._cancel_requested
                 or not self._active_room_navigation()):
             return False
-        text = weiterfahrt.fahrt_beenden(self._sensorstand_frisch())
+        text = (weiterfahrt.fahrt_beenden(self._sensorstand_frisch())
+                or fahrt.kommt_nicht_voran(time.monotonic()))
         if text is None:
             return False
         fahrt.ende_text = text

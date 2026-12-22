@@ -410,6 +410,24 @@ class WeiterfahrenTests(unittest.TestCase):
         self.finish_goal(griff, self.GoalStatus.STATUS_CANCELED)
         self.assert_ende(manager, 'failed', 'fehler', W.ENDE_MOTOREN_STUMM)
 
+    def test_nur_auf_der_stelle_beendet_die_laufende_fahrt(self):
+        manager = self.manager()
+        griff = self.fahrt(manager)
+        for i in range(int(W.OHNE_FORTSCHRITT_HOECHSTENS_S / 0.2) - 30):
+            self.rueckmeldung(manager, self.ort, rest=0.16, gier=0.1 * (-1) ** (i // 10))
+            self.takt(manager)
+        self.assertEqual(griff.cancel_calls, 0)
+        for i in range(40):
+            self.rueckmeldung(manager, self.ort, rest=0.16, gier=0.1 * (-1) ** (i // 10))
+            self.takt(manager)
+        self.assertEqual(griff.cancel_calls, 1)
+        self.assertFalse(attrappen.gate_allows_room_motion(self.letzter(manager)))
+        self.answer_cancel(griff)
+        self.finish_goal(griff, self.GoalStatus.STATUS_CANCELED)
+        self.assert_ende(manager, 'failed', 'fehler', W.ENDE_AUF_DER_STELLE)
+        self.takt(manager, takte=100)
+        self.assertEqual(len(manager.navigation_client.sent), 1)
+
     def test_motoren_stumm_abbruch_scheitert_ende_mit_dem_ergebnis(self):
         manager = self.manager()
         griff = self.fahrt(manager)

@@ -114,6 +114,9 @@ ENDE_STANDORT_ZU_OFT = (
     'Raumfahrt beendet: Amadeus hat seinen Standort mehrmals verloren. Bitte '
     'nachsehen, ob er an etwas hängt.')
 ENDE_ZIEL_FEHLT = 'Raumfahrt beendet: Das Raumziel gilt nicht mehr.'
+ENDE_AUF_DER_STELLE = (
+    'Raumfahrt beendet: Amadeus hat sich 3 Minuten lang nur auf der Stelle '
+    'bewegt. Bitte den Raum noch einmal antippen.')
 
 SPERRE_RADSENSOREN_START = (
     'Die Radsensoren sind seit dem Start noch nicht bereit. Ist der Not-Halt '
@@ -306,6 +309,7 @@ class Weiterfahrt:
         self.versuche = 1               # der erste Versuch laeuft
         self.standort_verluste = 0
         self.fortschritt_seit = now
+        self.versuch_seit = now
         self.grund = GRUND_WEG
         self.versperrt = False
         self.wartet_seit: Optional[float] = None
@@ -383,6 +387,19 @@ class Weiterfahrt:
             return abs(gedreht) < BEFEHL_ANTEIL_MIN * abs(winkel)
         return False
 
+    def kommt_nicht_voran(self, now: float) -> Optional[str]:
+        """Endtext, wenn Nav2 faehrt, Amadeus aber auf der Stelle bleibt.
+
+        Nav2 gibt dann nicht auf: Schon eine Drehung um 0,05 rad gilt ihm als
+        Fortschritt (required_movement_angle). Pendelt der Regler auf der
+        Stelle, liefe die Fahrt ohne Ende. Die Zeit zaehlt ab dem juengsten
+        Losschicken, nicht ab dem Halt davor.
+        """
+        seit = max(self.fortschritt_seit, self.versuch_seit)
+        if self.wartet or now - seit <= OHNE_FORTSCHRITT_HOECHSTENS_S:
+            return None
+        return ENDE_AUF_DER_STELLE
+
     # --- Aufgeben von Nav2 und Warten ---------------------------------------
     @property
     def wartet(self) -> bool:
@@ -459,6 +476,7 @@ class Weiterfahrt:
     def gesendet(self, now: float) -> None:
         """Dasselbe Ziel ging wieder an Nav2."""
         self.versuche += 1
+        self.versuch_seit = now
         self.wartet_seit = None
         self._takt = now
         self._raeumen_seit = None

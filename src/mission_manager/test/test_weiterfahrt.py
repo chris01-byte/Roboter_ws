@@ -1,6 +1,7 @@
 """Regeln fuer „von selbst weiterfahren“ (KONZEPT 10.42), ohne ROS."""
 
 import json
+import math
 
 import pytest
 
@@ -362,3 +363,36 @@ def test_phase_steht_nicht_in_den_fahrphasen_des_fahrtors():
     else:
         pytest.fail('AUTHORIZED_PHASES nicht gefunden')
     assert W.PHASE_WARTET not in phasen
+
+
+# --- Nav2 faehrt, Amadeus bleibt auf der Stelle ------------------------------
+def test_pendeln_auf_der_stelle_endet_nach_drei_minuten():
+    """Simulation 22.12.2026: 16 cm vor dem Ziel pendelte er 5 min um die Zielrichtung.
+    Nav2 zaehlt jede Drehung um 0,05 rad als Fortschritt und gibt nicht auf."""
+    f = W.Weiterfahrt(100.0)
+    t = 100.0
+    while t < 100.0 + W.OHNE_FORTSCHRITT_HOECHSTENS_S:
+        f.lage(t, 1.0, 2.0, 0.1 * math.sin(t))
+        assert f.kommt_nicht_voran(t) is None
+        t += 0.2
+    assert f.kommt_nicht_voran(t + 0.2) == W.ENDE_AUF_DER_STELLE
+
+
+def test_wer_vorankommt_faehrt_beliebig_lange():
+    f = W.Weiterfahrt(0.0)
+    for i in range(6000):                        # 20 min, je 2 min ein Stueck
+        t = i * 0.2
+        f.lage(t, 0.35 * int(t / 120.0), 0.0, 0.0)
+        assert f.kommt_nicht_voran(t) is None
+
+
+def test_nach_dem_warten_zaehlt_die_zeit_ab_dem_losschicken():
+    """Fast 3 min vor einer Tuer gewartet: Beim Anfahren darf die Fahrt nicht enden."""
+    f = W.Weiterfahrt(0.0)
+    f.lage(1.0, 0.0, 0.0, 0.0)
+    f.warten(5.0, W.GRUND_WEG)
+    assert f.kommt_nicht_voran(400.0) is None    # wartend entscheidet entscheiden()
+    f.gesendet(175.0)
+    assert f.kommt_nicht_voran(190.0) is None
+    assert f.kommt_nicht_voran(175.0 + W.OHNE_FORTSCHRITT_HOECHSTENS_S + 0.1) == (
+        W.ENDE_AUF_DER_STELLE)
