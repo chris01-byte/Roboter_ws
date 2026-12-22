@@ -1625,8 +1625,9 @@ def test_stand_erfassen_haelt_sha256_und_git_fest(tmp_path, monkeypatch):
         rs.KNOTEN_MODULE + rs.KNOTEN_MODULE_SCHALTER['wiederfinden']
         + tuple(m for m in rs.KNOTEN_MODULE_SCHALTER['freikommen']
                 if m not in rs.KNOTEN_MODULE_SCHALTER['wiederfinden'])
-        # seit dem Einparken dessen Module
-        + rs.KNOTEN_MODULE_SCHALTER['einparken'])
+        # seit dem Einparken dessen Module, seit KONZEPT 10.42 Sensorprüfung und Weiterfahren
+        + rs.KNOTEN_MODULE_SCHALTER['einparken'] + rs.KNOTEN_MODULE_SCHALTER['sensorheilung']
+        + rs.KNOTEN_MODULE_SCHALTER['weiterfahren'])
     assert 'robot_navigation.cmd_vel_mission_gate' in rs.KNOTEN_MODULE
     assert 'mission_manager.mission_manager_node' in rs.KNOTEN_MODULE
 
@@ -1803,7 +1804,9 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
                     # seit der Nachbesserung zu Wiederfinden beobachten
                     'grundlinie_wie',
                     # seit Simulation Commit 34: gespielter fehlerhafter Wächter
-                    'fehlwaechter'}
+                    'fehlwaechter',
+                    # seit KONZEPT 10.42: nachgespielte Sensorkette, Start im Stand mehrdeutig
+                    'sensorkette', 'start_mehrdeutig'}
     neu_manifest, neu_art = {'stoerungen', 'welt_aus', 'bewertung'}, {'odom_pause'}
     neu_erwartet = set(mg.ERWARTET_S6)
     # Seit Wiederfinden beobachten die Schlüssel der Lageprüfung (nur mit dem Schalter)
@@ -1819,6 +1822,8 @@ def test_manifest_strenge_schluessel_vorsatz_art_und_freie_ebenen(manifest, tmp_
     neu_erwartet |= set(mg.ERWARTET_UMSEHEN)
     # Seit Simulation F14: die Schlüssel des Pakets Freikommen (nur mit dem Schalter)
     neu_erwartet |= set(mg.ERWARTET_FREIKOMMEN)
+    # Seit KONZEPT 10.42: Sensorprüfung und Weiterfahren (nur mit sensorkette)
+    neu_erwartet |= set(mg.ERWARTET_SENSORKETTE)
     assert {k for s in manifest['szenarien'] for k in s} == rs.SZENARIO_SCHLUESSEL - neu_szenario
     assert len(rs.SZENARIO_SCHLUESSEL - neu_szenario) == 16
     assert ({k for s in manifest['szenarien'] for k in s['erwartet']}
@@ -2011,7 +2016,8 @@ def test_raddrehung_wie_das_fahrtor_sie_liest_nur_mit_freikommen():
     quelle = Path(rs.__file__).read_text(encoding='utf-8')
     assert "self.create_timer(.01, self.takt" in quelle            # Takt der Anlage 100 Hz
     assert 1.0 / (0.01 * rs.RAD_TAKT_TEILER) == pytest.approx(20.0)
-    assert 'if raeder_senden(schalter) else None' in quelle
+    # mit der nachgespielten Sensorkette (KONZEPT 10.42) sendet sie deren Prozess
+    assert 'if raeder_senden(schalter) and not kette_an else None' in quelle
     # Frisch genug für das Fahrtor (FREIKOMMEN_RAD_ALTER_S 0,25 s): fünf Perioden
     assert 'FREIKOMMEN_RAD_ALTER_S = 0.25' in tor and 0.01 * rs.RAD_TAKT_TEILER * 5 <= 0.25
 
@@ -2049,7 +2055,8 @@ def test_kern_deklariert_nur_echte_argumente(tmp_path):
     # (als Konstante FREIKOMMEN der Datei, seit Simulation F14 erkannt)
     gebaut = ('wiederfinden', 'wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt',
               'freikommen', 'einparken',                      # tuerweg seit KONZEPT 10.32
-              'annaeherung')                                  # seit KONZEPT 10.40
+              'annaeherung',                                  # seit KONZEPT 10.40
+              'sensorheilung', 'weiterfahren')                # seit KONZEPT 10.42
     for name in gebaut:
         assert rs.kern_deklariert(name), name
     for name in rs.PRODUKT_SCHALTER:
@@ -2224,7 +2231,9 @@ def test_stand_vergleicht_module_aller_schalter(monkeypatch):
     # tuerweg (KONZEPT 10.32)
     assert gesucht == [rs.KNOTEN_MODULE + rs.KNOTEN_MODULE_SCHALTER['wiederfinden']
                        + ('robot_navigation.freikommen',)
-                       + rs.KNOTEN_MODULE_SCHALTER['einparken'] + rs.INSTALL_PAKETE]
+                       + rs.KNOTEN_MODULE_SCHALTER['einparken']
+                       + rs.KNOTEN_MODULE_SCHALTER['sensorheilung']
+                       + rs.KNOTEN_MODULE_SCHALTER['weiterfahren'] + rs.INSTALL_PAKETE]
     assert 'robot_navigation.freikommen: nicht gefunden' in stand['module']['abweichungen']
 
 

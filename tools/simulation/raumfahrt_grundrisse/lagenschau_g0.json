@@ -7,7 +7,7 @@
   "hindernisse_sha256": "897224ce502e5a5dd46dbd1b367e0768d993979ff9bdbef5ee95120e9781dc4d",
   "karte_sha256": "18b106aa2a2d5b43747e0c8dc951ca850f49150a0c60702446a3726068768c27",
   "laser_sha256": "566da8a71a19e6f65b00e45ae03b97ce64949bb412aa6ddd544e48e024d5d2bb",
-  "sha256_global_scan_matcher": "c33c9e758bcf13bdb9b37fce963931b225e0cf15d5ed6bb55ca399efdb91eab0",
+  "sha256_global_scan_matcher": "84aafa13e76fdc4887d0c9abcbac4f117114bdd5e8e9e88b891826f14523ab11",
   "raster_m": 0.5,
   "blickrichtungen": 12,
   "strahlen": 2160,
@@ -51,16 +51,11 @@
   }
  },
  "herkunft": {
-  "art": "uebernommen",
-  "suche": "Suche je Lage aus der Rechnung des Entwurfs „Simulation der Raumfahrt anpassen“ (Abschnitt 2.3, 11.12.2026, vier Prozesse, Lagenschau der Gegenprüfung) übernommen, weil Hindernisse, Karte, Lagenmenge, Punkte je Scan und Freiraum der Karte je Lage mit diesem Werkzeug gleich sind (gleiche Geometrie, gleicher Matcher)",
-  "ring": "Ring (Drehbereich laut Laser) mit diesem Werkzeug gerechnet",
-  "stichprobe": {
-   "lagen": 8,
-   "auswahl": "die ersten in der festen Reihenfolge (reihenfolge)",
-   "ergebnis": "mit lage_rechnen neu gerechnet, in allen Spalten gleich"
-  },
-  "neu_rechnen": "python3.12 tools/simulation/raumfahrt_lagenschau.py rechnen --manifest tools/simulation/raumfahrt_grundrisse/g0_pakete.json --ueberschreiben",
-  "zeit": "2026-12-11T21:26:12+00:00"
+  "art": "gerechnet",
+  "werkzeug": "tools/simulation/raumfahrt_lagenschau.py",
+  "prozesse": 3,
+  "dauer_s": 86,
+  "zeit": "2026-12-22T10:26:08+00:00"
  },
  "bericht": {
   "lagen": 1050,
@@ -331,7 +326,7 @@
   [1.75, 2.25, -3.1416, false, 0.9943, 1.0, 1.1428, 0.029, 0.0, 0.9, 1751, 0, 0, null],
   [1.75, 2.25, -2.618, true, 0.9933, 1.0, 1.1675, 0.029, 0.0, 0.9, 1751, 0, 0, null],
   [1.75, 2.25, -2.0944, true, 0.9939, 1.0, 1.2318, 0.016, 0.0, 0.9, 1751, 0, 0, null],
-  [1.75, 2.25, -1.5708, true, 0.9947, 1.0, 1.2657, 0.016, 0.0, 0.9, 1751, 0, 0, null],
+  [1.75, 2.25, -1.5708, true, 0.9947, 1.0, 1.2656, 0.016, 0.0, 0.9, 1751, 0, 0, null],
   [1.75, 2.25, -1.0472, true, 0.9934, 1.0, 1.2354, 0.016, 0.0, 0.9, 1751, 0, 0, null],
   [1.75, 2.25, -0.5236, true, 0.9929, 1.0, 1.1823, 0.016, 0.0, 0.9, 1751, 0, 0, null],
   [1.75, 2.25, 0.0, true, 0.9948, 1.0, 1.166, 0.016, 0.0, 0.9, 1751, 0, 0, null],
@@ -370,7 +365,7 @@
   [2.25, 1.25, -3.1416, true, 0.9955, 1.0, 1.2261, 0.016, 0.0, 0.949, 1751, 0, 0, null],
   [2.25, 1.25, -2.618, true, 0.9955, 1.0, 1.1985, 0.016, 0.0, 0.949, 1751, 0, 0, null],
   [2.25, 1.25, -2.0944, true, 0.9956, 1.0, 1.1882, 0.016, 0.0, 0.949, 1751, 0, 0, null],
-  [2.25, 1.25, -1.5708, true, 0.9968, 1.0, 1.2049, 0.016, 0.0, 0.949, 1751, 0, 0, null],
+  [2.25, 1.25, -1.5708, true, 0.9968, 1.0, 1.205, 0.016, 0.0, 0.949, 1751, 0, 0, null],
   [2.25, 1.25, -1.0472, true, 0.996, 1.0, 1.2032, 0.016, 0.0, 0.949, 1751, 0, 0, null],
   [2.25, 1.25, -0.5236, true, 0.996, 1.0, 1.1532, 0.016, 0.0, 0.949, 1751, 0, 0, null],
   [2.25, 1.25, 0.0, false, 0.9964, 1.0, 1.1283, 0.016, 0.0, 0.949, 1751, 0, 0, null],
@@ -719,7 +714,7 @@
   [3.75, 4.25, -3.1416, true, 0.9979, 1.0, 1.2663, 0.029, 0.0, 0.426, 1751, 151, 9, null],
   [3.75, 4.25, -2.618, true, 0.998, 1.0, 1.2573, 0.029, 0.0, 0.426, 1751, 113, 0, null],
   [3.75, 4.25, -2.0944, true, 0.9978, 1.0, 1.1714, 0.016, 0.0, 0.426, 1751, 89, 0, null],
-  [3.75, 4.25, -1.5708, true, 0.9988, 1.0, 1.1693, 0.016, 0.0, 0.426, 1751, 43, 0, null],
+  [3.75, 4.25, -1.5708, true, 0.9987, 1.0, 1.1693, 0.016, 0.0, 0.426, 1751, 43, 0, null],
   [3.75, 4.25, -1.0472, true, 0.998, 1.0, 1.2267, 0.016, 0.0, 0.426, 1751, 0, 0, null],
   [3.75, 4.25, -0.5236, true, 0.9977, 1.0, 1.2978, 0.029, 0.0, 0.426, 1751, 0, 0, null],
   [3.75, 4.25, 0.0, true, 0.9963, 1.0, 1.326, 0.029, 0.0, 0.426, 1751, 0, 0, null],

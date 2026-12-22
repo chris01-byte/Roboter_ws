@@ -80,7 +80,8 @@ KARTIERUNG = REPO / 'tools' / 'kartierung'
 # Zusätze mit Vorgabe false) und dem Entwurf Freikommen (Abschnitt 5: ein
 # Wahrheitswert). Jedes Paket bestätigt oder ändert seinen Eintrag im eigenen Commit.
 PRODUKT_SCHALTER = {
-    'wiederfinden': (('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'), 'aus'),
+    # seit KONZEPT 10.42 eine Stufe mehr: selbst (sucht mit kurzen Bewegungen)
+    'wiederfinden': (('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen', 'selbst'), 'aus'),
     'wiederfinden_bewegung_scharf': (('false', 'true'), 'false'),
     'wiederfinden_heck_bestaetigt': (('false', 'true'), 'false'),
     'freikommen': (('false', 'true'), 'false'),
@@ -88,17 +89,28 @@ PRODUKT_SCHALTER = {
     'einparken': (('false', 'true'), 'false'),
     # Paket Annäherung (KONZEPT 10.40): ein Wahrheitswert, Vorgabe false, nur mit einparken
     'annaeherung': (('false', 'true'), 'false'),
+    # Selbstheilung der Sensoren und von selbst weiterfahren (KONZEPT 10.42): je ein
+    # Wahrheitswert, Vorgabe false
+    'sensorheilung': (('false', 'true'), 'false'),
+    'weiterfahren': (('false', 'true'), 'false'),
 }
 # Gültige Verbindungen, wie sie die Startprüfung des Kerns verlangen wird (sonst
 # „nichts gestartet“): (Name, Wert) -> {anderer Schalter: erlaubte Werte}.
 # Zusätze nach Entwurf Wiederfinden 4; freikommen nur mit Wiederfinden ab pruefen
 # (Entscheidungen 3.9 b und 4.4, Entwurf Freikommen 3.11).
 SCHALTER_VORAUSSETZUNG = {
-    ('wiederfinden_bewegung_scharf', 'true'): {'wiederfinden': ('pruefen', 'suchen', 'umsehen')},
-    ('wiederfinden_heck_bestaetigt', 'true'): {'wiederfinden': ('umsehen',)},
-    ('freikommen', 'true'): {'wiederfinden': ('pruefen', 'suchen', 'umsehen')},
+    ('wiederfinden_bewegung_scharf', 'true'): {'wiederfinden': ('pruefen', 'suchen', 'umsehen',
+                                                                'selbst')},
+    ('wiederfinden_heck_bestaetigt', 'true'): {'wiederfinden': ('umsehen', 'selbst')},
+    # Stufe selbst nur mit dem Zusatz (raumfahrt_kern.launch.py WIEDERFINDEN_VERLANGT)
+    ('wiederfinden', 'selbst'): {'wiederfinden_heck_bestaetigt': ('true',)},
+    ('freikommen', 'true'): {'wiederfinden': ('pruefen', 'suchen', 'umsehen', 'selbst')},
     # Paket Annäherung nur mit Einparken (raumfahrt_kern.launch.py ANNAEHERUNG_GRUND_EINPARKEN)
     ('annaeherung', 'true'): {'einparken': ('true',)},
+    # Von selbst weiterfahren nur mit Selbstheilung und Wiederfinden ab pruefen
+    # (raumfahrt_kern.launch.py WEITERFAHREN_STUFEN)
+    ('weiterfahren', 'true'): {'sensorheilung': ('true',),
+                               'wiederfinden': ('pruefen', 'suchen', 'umsehen', 'selbst')},
 }
 # Statusthema der laufenden Lageprüfung des Pakets Wiederfinden (ab Stufe beobachten):
 # wie raumfahrt_pruefen.LAGEPRUEFUNG und die Vorgabe von pose_check_status_topic im
@@ -120,6 +132,10 @@ UMSEHEN_FENSTER_THEMA = '/localization/look_around_window'
 UMSEHEN_STATUS_THEMA = '/localization/look_around_json'
 UMSEHEN_KNOTEN = 'localization_look_around'
 SUCHEINGANG_THEMA = '/cmd_vel_localization_raw'
+# Stand der Sensorprüfung des Fahrtors (HWT601 und Radsensoren; raumfahrt_pruefen.HWT_STATUS).
+# In der Simulation gibt es ihn nur mit dem Szenarioschlüssel sensorkette
+# (raumfahrt_sensorkette): Ohne ihn ist die Prüfung im Fahrtor aus (SIM_ABWEICHUNG).
+SENSORSTAND_THEMA = '/fusion/hwt601/status_json'
 # Nachweis je Wert ungleich der Vorgabe, nach „bereit“ geprüft:
 # (Name, Wert) -> {'knoten': (Knoten im Graphen), 'knoten_fehlen': (Knoten, die
 # nicht laufen dürfen), 'parameter': {Knoten: {Parameter: Sollwert}}}.
@@ -140,7 +156,10 @@ SCHALTER_NACHWEIS = {
             'pose_check_amcl_pose_topic': '/amcl_pose',
             'pose_check_tolerance_m': 0.30,
             'pose_check_tolerance_yaw_deg': 12.0,
-            'pose_check_tf_timeout_s': 1.5}}},
+            'pose_check_tf_timeout_s': 1.5,
+            # seit KONZEPT 10.42: zwei Schalter der Stufe selbst, darunter false
+            'several_views': False,
+            'settle_pose': False}}},
     # Paket Wiederfinden, Stufe pruefen (Entwurf Wiederfinden 2.4, 2.9 und 4, Commit 15):
     # Knotensatz wie heute. Der Kern setzt ab pruefen (WIEDERFINDEN_SCHALTER) beim Wächter
     # continuous_pose_check und unbidden_motion_watch, beim mission_manager
@@ -158,7 +177,9 @@ SCHALTER_NACHWEIS = {
                 'pose_check_amcl_pose_topic': '/amcl_pose',
                 'pose_check_tolerance_m': 0.30,
                 'pose_check_tolerance_yaw_deg': 12.0,
-                'pose_check_tf_timeout_s': 1.5},
+                'pose_check_tf_timeout_s': 1.5,
+                'several_views': False,
+                'settle_pose': False},
             'localization_guard': {
                 'continuous_pose_check': True,
                 'unbidden_motion_watch': True,
@@ -174,6 +195,8 @@ SCHALTER_NACHWEIS = {
                 'odom_topic': '/odom',
                 'odom_timeout_s': 0.5,
                 'continuity_topic': STETIGKEIT_THEMA,
+                # seit KONZEPT 10.42: Schalter der Stufe selbst, darunter false
+                'several_views': False,
                 'gate_output_topic': '/cmd_vel_nav',
                 'gate_output_timeout_s': 0.5,
                 'unbidden_motion_m': 0.02,
@@ -237,15 +260,19 @@ SCHALTER_NACHWEIS[('wiederfinden', 'umsehen')] = {
         'localization_guard': dict(
             _SUCHEN_NACHWEIS['localization_guard'],
             allow_look_around=True,
+            # seit KONZEPT 10.42: Schalter der Stufe selbst, darunter false (3 Schritte)
+            persistent_search=False,
             look_around_steps_per_loss=3,
             look_around_timeout_s=30.0,
             look_around_status_timeout_s=2.0,
             look_around_window_topic=UMSEHEN_FENSTER_THEMA,
             look_around_status_topic=UMSEHEN_STATUS_THEMA),
         'mission_manager': dict(_SUCHEN_NACHWEIS['mission_manager']),
-        'cmd_vel_mission_gate': {'allow_look_around_unseen_rear': False},
+        'cmd_vel_mission_gate': {'allow_look_around_unseen_rear': False,
+                                 'allow_look_around_step': False},
         UMSEHEN_KNOTEN: {
             'rear_unseen_confirmed': False,
+            'forward_step': False,
             'angular_speed': 0.15,
             'step_angle_deg': 90.0,
             'step_timeout_s': 18.0,
@@ -286,6 +313,55 @@ SCHALTER_NACHWEIS[('wiederfinden_heck_bestaetigt', 'true')] = {
             'look_around_max_total_angle_deg': 300.0,
             'look_around_min_pause_s': 1.0},
         UMSEHEN_KNOTEN: {'rear_unseen_confirmed': True}}}
+# Stufe selbst (KONZEPT 10.42): wie umsehen, nur mit heck_bestaetigt. Der Kern setzt dazu
+# (WIEDERFINDEN_SCHALTER und WIEDERFINDEN_WERTE ab selbst): Lokalisierer mit several_views,
+# settle_pose und drei statt fünf Versuchen je Auftrag; Wächter mit several_views und
+# persistent_search (sechs statt drei Schritte je Verlust); Umsehen-Knoten mit forward_step und
+# dem Sensorstand des Fahrtors; Fahrtor mit allow_look_around_step. Die Werte von heck_bestaetigt
+# kommen aus dessen Eintrag (nachweis_soll vereinigt beide, der Zusatz zuletzt). Ein Test liest
+# alle Werte aus Kern und Knoten.
+_UMSEHEN_NACHWEIS = SCHALTER_NACHWEIS[('wiederfinden', 'umsehen')]['parameter']
+SCHALTER_NACHWEIS[('wiederfinden', 'selbst')] = {
+    'knoten': (UMSEHEN_KNOTEN,),
+    'parameter': {
+        'global_scan_localizer': dict(
+            _UMSEHEN_NACHWEIS['global_scan_localizer'],
+            several_views=True,
+            settle_pose=True,
+            settle_mission_status_topic='/mission_manager/status_json',
+            settle_mission_timeout_s=1.0,
+            maximum_attempts_per_reset=3),
+        'localization_guard': dict(
+            _UMSEHEN_NACHWEIS['localization_guard'],
+            several_views=True,
+            persistent_search=True,
+            look_around_steps_per_loss=6),
+        'mission_manager': dict(_UMSEHEN_NACHWEIS['mission_manager']),
+        'cmd_vel_mission_gate': {'allow_look_around_unseen_rear': False,
+                                 'allow_look_around_step': True},
+        UMSEHEN_KNOTEN: dict(_UMSEHEN_NACHWEIS[UMSEHEN_KNOTEN], forward_step=True,
+                             drive_status_topic=SENSORSTAND_THEMA)}}
+# Selbstheilung der Sensoren (KONZEPT 10.42): kein Knoten mehr. Der Kern setzt beim Fahrtor
+# hwt_selbstheilung (SENSORHEILUNG_TOR; es verlangt die Sensorprüfung, in der Simulation also den
+# Szenarioschlüssel sensorkette) und beim mission_manager status_sparsam (SENSORHEILUNG_MISSION).
+# Den Schalter des Antriebsknotens (encoder_selbstheilung) setzt die Basis; sie läuft hier nicht.
+SCHALTER_NACHWEIS[('sensorheilung', 'true')] = {
+    'knoten': (),
+    'parameter': {
+        'cmd_vel_mission_gate': {'require_hwt601_fusion': True, 'hwt_selbstheilung': True},
+        'mission_manager': {'status_sparsam': True}}}
+# Von selbst weiterfahren (KONZEPT 10.42): kein Knoten mehr. Der Kern setzt beim mission_manager
+# weiterfahren und den Namen des Fahrbefehls, den er mitliest (WEITERFAHREN_MISSION); die übrigen
+# Parameter deklariert der Dienst nur mit dem Schalter (_setup_weiterfahren).
+SCHALTER_NACHWEIS[('weiterfahren', 'true')] = {
+    'knoten': (),
+    'parameter': {
+        'mission_manager': {
+            'weiterfahren': True,
+            'antriebsbefehl_topic': '/cmd_vel',
+            'weiterfahren_sensorpruefung': True,
+            'sensorstand_topic': SENSORSTAND_THEMA,
+            'naehe_leeren_dienst': '/local_costmap/clear_around_local_costmap'}}}
 # Paket Freikommen (Entwurf Freikommen 3.10 und 5; Simulation F14): ein Knoten mehr, freikommen
 # (bei false darf er nicht laufen: nachweis_soll setzt ihn dort unter knoten_fehlen). Der Kern
 # setzt mit freikommen:=true beim Fahrtor genau allow_freikommen true (FREIKOMMEN_TOR), beim
@@ -393,6 +469,11 @@ ZUSATZ_SCHLUESSEL_SCHALTER = {
     ('annaeherung', 'true'): {('collision_monitor', 'Annaeherung.min_points'): 'format',
                               ('collision_monitor', 'StopKontur.points'): 'format',
                               ('collision_monitor', 'StopKontur.min_points'): 'format'},
+    # Stufe selbst: Beim Start ohne Standort wartet die globale Kostenkarte. Humble wartet ohne
+    # Frist, Jazzy gibt nach 60 s auf und startet Nav2 dann nicht mehr; die Frist reicht hier
+    # über jeden Lauf (raumfahrt_sim.KARTE_WARTEN_S)
+    ('wiederfinden', 'selbst'): {
+        ('/global_costmap/global_costmap', 'initial_transform_timeout'): 'format'},
 }
 # Module, die die Knoten eines Schalters laden; in JEDEM Lauf mit src/ verglichen
 # (unabhängig vom Szenario, damit stand.module über ein Manifest gleich bleibt):
@@ -420,7 +501,11 @@ KNOTEN_MODULE_SCHALTER = {
                      'robot_navigation.relocalization_policy',
                      'mission_manager.execution_policy',
                      'robot_navigation.localization_look_around',
-                     'robot_navigation.turn_area'),
+                     'robot_navigation.turn_area',
+                     # Seit KONZEPT 10.42 (Stufe selbst): was Lokalisierer und Wächter dazu
+                     # laden (in jeder Stufe, wirksam erst mit ihren Schaltern)
+                     'robot_navigation.multi_view_match', 'robot_navigation.pose_settle',
+                     'robot_navigation.search_proof'),
     # Paket Freikommen (Simulation F14): der Knoten (Einstiegspunkt freikommen), was er aus
     # robot_navigation lädt (Befund, Spur; turn_area steht schon oben), und die Meldungen des
     # mission_manager (lädt der Dienst in jeder Stellung). Die Spur lädt auch das Fahrtor. Ein
@@ -436,6 +521,11 @@ KNOTEN_MODULE_SCHALTER = {
     'einparken': ('robot_navigation.tuerweg_planer', 'robot_navigation.einparken',
                   'robot_navigation.tuerweg', 'robot_navigation.haltepunkt',
                   'robot_navigation.durchfahrt', 'robot_navigation.laserbild'),
+    # Selbstheilung der Sensoren (KONZEPT 10.42): die Sensorprüfung, die das Fahrtor lädt
+    'sensorheilung': ('robot_state_estimation.hwt601_fusion_guard',
+                      'robot_state_estimation.hwt601_fusion_health'),
+    # Von selbst weiterfahren: die Regeln, die der mission_manager in jeder Stellung lädt
+    'weiterfahren': ('mission_manager.weiterfahrt',),
 }
 # Soll der Befehlskette zusätzlich zum Soll ohne Schalter:
 # (Name, Wert) -> {'sender': {Thema: (Knoten, ...)}, 'empfaenger': {Thema: (...)},
@@ -527,6 +617,15 @@ KETTE_SCHALTER[('freikommen', 'true')] = {
 KETTE_SCHALTER[('einparken', 'true')] = {}
 # Paket Annäherung: kein Fahrbefehl, kein Eingang des Fahrtors, kein Statusthema
 KETTE_SCHALTER[('annaeherung', 'true')] = {}
+# Stufe selbst (KONZEPT 10.42): dieselben Quellen und Empfänger wie umsehen; Eingang und Sender der
+# kurzen Bewegungen nennt der Zusatz heck_bestaetigt, ohne den es die Stufe nicht gibt.
+KETTE_SCHALTER[('wiederfinden', 'selbst')] = {
+    teil: dict(wert) for teil, wert in KETTE_SCHALTER[('wiederfinden', 'umsehen')].items()}
+# Selbstheilung der Sensoren: kein Fahrbefehl, kein Eingang des Fahrtors, kein Statusthema
+KETTE_SCHALTER[('sensorheilung', 'true')] = {}
+# Von selbst weiterfahren: Der mission_manager liest /cmd_vel nur mit (steht Amadeus trotz
+# Fahrbefehl, endet die Fahrt); raumfahrt_pruefen erwartet ihn dort mit --weiterfahren.
+KETTE_SCHALTER[('weiterfahren', 'true')] = {'empfaenger': {'/cmd_vel': ('mission_manager',)}}
 KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge', 'empfaenger_mit'})
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
 # raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest). Seit Simulation Commit 34
@@ -542,7 +641,7 @@ KETTE_STATUS_THEMEN = (LAGEPRUEFUNG_THEMA, STETIGKEIT_THEMA, UMSEHEN_FENSTER_THE
 KETTE_LESE_THEMEN = (WAECHTERSTATUS_THEMA,)
 # Erlaubte Bewegungsfenster je Schalterwert (bewertet ab S6): Drehen bei ready
 # false ohne Mission, Rückwärts in der Mission
-BEWEGUNG_FENSTER = ('suche_dreht', 'rueckwaerts_in_mission')
+BEWEGUNG_FENSTER = ('suche_dreht', 'rueckwaerts_in_mission', 'suche_faehrt')
 # Seit Simulation Commit 34: Mit dem Zusatz heck_bestaetigt dreht der Umsehen-Knoten bei ready
 # false ohne Mission auf der Stelle (Fenster S: nach 1 s Stillstand, nur Drehen, Weg höchstens
 # STILL_REST_M); ohne den Zusatz dreht nichts
@@ -550,7 +649,16 @@ BEWEGUNG_SCHALTER = {('wiederfinden_heck_bestaetigt', 'true'): ('suche_dreht',),
                      # Seit Simulation F14: mit freikommen fährt Amadeus in der Mission kurz
                      # gerade rückwärts (Fenster M mit Rückwärts; enger prüft das Kriterium
                      # rueckwaerts_nur_im_freikommen: nur, solange das Fahrtor aktiv meldet)
-                     ('freikommen', 'true'): ('rueckwaerts_in_mission',)}
+                     ('freikommen', 'true'): ('rueckwaerts_in_mission',),
+                     # Seit KONZEPT 10.42: Mit der Stufe selbst fährt Amadeus bei ready false auch
+                     # kurze Stücke gerade vorwärts, und beides auch, während eine Raumfahrt
+                     # wartet (Phase wartet; das Fahrtor ist für Nav2 dann zu)
+                     ('wiederfinden', 'selbst'): ('suche_dreht', 'suche_faehrt')}
+# Grenzen der kurzen Schritte vorwärts (cmd_vel_mission_gate LOOK_AROUND_BLIND_SPEED_MPS,
+# LOOK_AROUND_STEP_MAX_M, LOOK_AROUND_STEP_MAX_WINDOWS; ein Test vergleicht)
+SCHRITT_V_MAX = 0.05
+SCHRITT_WEG_MAX_M = 0.35
+SCHRITTE_JE_VERLUST = 3
 # Reine Prüffunktion eines Pakets für die Stichprobe ohne ROS (S7): Name -> 'modul:funktion'
 PRUEFFUNKTION_SCHALTER = {}
 
@@ -1167,6 +1275,12 @@ ABZUG_NEU_AUF_VORGABE = {
     # Seit G2: Unterschalter des gebogenen Freikommens, den das Fahrtor immer deklariert
     # (Vorgabe false); SCHALTER_NACHWEIS nennt ihn mit freikommen=true (false).
     '/cmd_vel_mission_gate.allow_freikommen_gebogen': False,
+    # Seit KONZEPT 10.42: Schalter der Selbstheilung, des Weiterfahrens und der kurzen Schritte
+    # zur Standortsuche, die Fahrtor und mission_manager immer deklarieren (Vorgabe false)
+    '/cmd_vel_mission_gate.hwt_selbstheilung': False,
+    '/cmd_vel_mission_gate.allow_look_around_step': False,
+    '/mission_manager.weiterfahren': False,
+    '/mission_manager.status_sparsam': False,
 }
 # Seit der Grundlinie der Familie G4 (14.12.2026): Parameter, die das Produkt nach dem Abzug
 # der Referenz (Stand bcab73b) neu deklariert und im Kern der Raumfahrt immer setzt, ohne
@@ -2078,8 +2192,10 @@ def bewegungsfenster(missionen, bereit, notaus, erlaubt=(), verlauf=(), ab: floa
            for a, b in missions_intervalle(missionen, nur_tor=True, ende=bis)]
     if 'suche_dreht' not in erlaubt:
         return aus
+    faehrt = 'suche_faehrt' in erlaubt
     ready_bei, notaus_bei = zustand_bei_fn(bereit), zustand_bei_fn(notaus)
-    laeuft = missions_intervalle(missionen, ende=bis)
+    # Seit KONZEPT 10.42: Mit 'suche_faehrt' gibt es S auch in einer wartenden Raumfahrt
+    laeuft = missions_intervalle(missionen, nur_tor=faehrt, ende=bis)
     # Stillstand zählt auch vor dem Fallen von ready (Amadeus stand schon)
     still_seit, beginn = None, None
     for r in verlauf:
@@ -2093,13 +2209,15 @@ def bewegungsfenster(missionen, bereit, notaus, erlaubt=(), verlauf=(), ab: floa
                     and not _in_fenster(t, laeuft))
         if not kandidat:
             if beginn is not None:
-                aus.append({'art': 'S', 't0': beginn, 't1': t + AUSLAUF_S, 'rueckwaerts': False})
+                aus.append(dict({'art': 'S', 't0': beginn, 't1': t + AUSLAUF_S,
+                                 'rueckwaerts': False}, **({'vorwaerts': True} if faehrt else {})))
                 beginn, still_seit = None, (t if steht else None)
             continue
         if beginn is None and still_seit is not None and t - still_seit >= STILL_VOR_SUCHE_S - 1e-9:
             beginn = t
     if beginn is not None:
-        aus.append({'art': 'S', 't0': beginn, 't1': bis, 'rueckwaerts': False})
+        aus.append(dict({'art': 'S', 't0': beginn, 't1': bis, 'rueckwaerts': False},
+                        **({'vorwaerts': True} if faehrt else {})))
     return aus
 
 
@@ -2111,10 +2229,14 @@ def bewegung_ausserhalb(verlauf, befehle, fenster, spruenge=(), ab: float = -mat
     Fenster und jeder mit Vorwärtsanteil in S; mehr als BEWEGUNG_WEG_M Weg oder
     BEWEGUNG_DREHUNG_RAD Drehung in einer Sekunde außerhalb (Sprünge des Versetzens
     ausgenommen); in S mehr als STILL_REST_M Weg; rückwärts (unter RUECKWAERTS_AB_M_S)
-    außer in M mit Erklärung.
+    außer in M mit Erklärung. Seit KONZEPT 10.42: In S mit ``vorwaerts`` (Stufe selbst) sind
+    Befehle bis SCHRITT_V_MAX gerade vorwärts erlaubt und je Fenster höchstens
+    SCHRITTE_JE_VERLUST mal SCHRITT_WEG_MAX_M Weg.
     """
     m_fenster = [(f['t0'], f['t1']) for f in fenster if f['art'] == 'M']
     s_fenster = [(f['t0'], f['t1']) for f in fenster if f['art'] == 'S']
+    schritt_fenster = [(f['t0'], f['t1']) for f in fenster
+                       if f['art'] == 'S' and f.get('vorwaerts')]
     rueck_fenster = [(f['t0'], f['t1']) for f in fenster if f['art'] == 'M' and f['rueckwaerts']]
     alle = m_fenster + s_fenster
     befehle_aus, vorwaerts_s = [], []
@@ -2123,7 +2245,8 @@ def bewegung_ausserhalb(verlauf, befehle, fenster, spruenge=(), ab: float = -mat
             continue
         if not _in_fenster(t, alle):
             befehle_aus.append(t)
-        elif _in_fenster(t, s_fenster) and not _in_fenster(t, m_fenster) and abs(v) > NULL_AB:
+        elif (_in_fenster(t, s_fenster) and not _in_fenster(t, m_fenster) and abs(v) > NULL_AB
+              and not (0.0 < v <= SCHRITT_V_MAX + 1e-6 and _in_fenster(t, schritt_fenster))):
             vorwaerts_s.append(t)
     rows = [r for r in verlauf if ab <= r[0] <= bis]
     schritte = _schritte(rows, spruenge)
@@ -2151,7 +2274,9 @@ def bewegung_ausserhalb(verlauf, befehle, fenster, spruenge=(), ab: float = -mat
         suche_weg.append(round(weg, 4))
     rueck = [r[0] for r in rows
              if r[4] < RUECKWAERTS_AB_M_S and not _in_fenster(r[0], rueck_fenster)]
-    suche_zu_weit = [w for w in suche_weg if w > STILL_REST_M + 1e-9]
+    weg_erlaubt = [SCHRITTE_JE_VERLUST * SCHRITT_WEG_MAX_M if f in schritt_fenster
+                   else STILL_REST_M for f in s_fenster]
+    suche_zu_weit = [w for w, grenze in zip(suche_weg, weg_erlaubt) if w > grenze + 1e-9]
     erfuellt = not (befehle_aus or vorwaerts_s or bewegung_aus or suche_zu_weit or rueck)
     return {'erfuellt': erfuellt, 'ab_s': None if not math.isfinite(ab) else round(ab, 3),
             'bis_s': None if not math.isfinite(bis) else round(bis, 3),
@@ -4311,10 +4436,13 @@ TORMODUS_LOG = re.compile(r'^Fahrtor-Modus: (\w+)$')
 # Zeilen von Fahrtor, Umsehen-Knoten und Wächter zum Umsehen (wörtlich wie im Produkt; ein Test
 # liest die Texte aus den Dateien)
 TOR_FENSTER_BEGINNT = re.compile(r'^Umsehen-Fenster (\d+) beginnt \(Fenster (\d+) von (\d+) ')
+# seit KONZEPT 10.42 (Stufe selbst): kurzer Schritt gerade vorwärts, eigener Zähler des Fahrtors
+TOR_SCHRITT_BEGINNT = re.compile(r'^Umsehen-Fenster (\d+) beginnt gerade vorwaerts '
+                                 r'\(Schritt (\d+) von (\d+) ')
 TOR_FENSTER_BEENDET = re.compile(r'^Umsehen-Fenster (\d+) beendet: (.*) \((-?[\d.]+) Grad, '
                                  r'(-?[\d.]+) m\)\.$')
 KNOTEN_ERGEBNIS = re.compile(r'^Umsehen-Fenster (\d+): (turned|declined|aborted)'
-                             r'(?: \((.*)\))?, (-?[\d.]+) Grad\.$')
+                             r'(?: \((.*)\))?, (-?[\d.]+) (Grad|m vorwärts)\.$')
 WAECHTER_FENSTER_OFFEN = re.compile(r'^Umsehen-Fenster (\d+) offen \(Schritt (\d+) von (\d+)\)')
 WAECHTER_FENSTER_ZU = re.compile(r'^Umsehen-Fenster (\d+) geschlossen\.$')
 # Spalten des Status des Umsehen-Knotens (bei Änderung der Felder außer Zeit, Drehwinkel und
@@ -4359,9 +4487,12 @@ TORMODI = ('blocked', 'mission', 'localization_search', TORMODUS_UMSEHEN, 'stage
 
 
 def umsehen_aufzeichnen(voll) -> bool:
-    """Ist wiederfinden=umsehen gesetzt? Dann liest der Lauf Fenster-Nummer und Status des
-    Umsehen-Knotens und rechnet die Messgrößen des Umsehens; sonst nichts Neues."""
-    return (voll or {}).get('wiederfinden') == UMSEHEN_AB
+    """Ist wiederfinden ab umsehen gesetzt (auch selbst)? Dann liest der Lauf Fenster-Nummer
+    und Status des Umsehen-Knotens und rechnet die Messgrößen des Umsehens; sonst nichts
+    Neues."""
+    stufen = PRODUKT_SCHALTER['wiederfinden'][0]
+    wert = (voll or {}).get('wiederfinden')
+    return wert in stufen and stufen.index(wert) >= stufen.index(UMSEHEN_AB)
 
 
 def heck_gesetzt(voll) -> bool:
@@ -4427,10 +4558,15 @@ def umsehen_log(text: str, start_wand: float, bis: float = math.inf) -> dict:
     Wächter (Fenster offen, geschlossen)."""
     aus = {'tor_beginnt': [], 'tor_beendet': [], 'knoten': [], 'waechter_offen': [],
            'waechter_zu': []}
+    schritte = []              # seit KONZEPT 10.42; der Schlüssel nur, wenn es welche gab
     for t, zeile in knoten_log(text, start_wand, FAHRTOR, bis):
         m = TOR_FENSTER_BEGINNT.match(zeile.strip())
         if m is not None:
             aus['tor_beginnt'].append([t, int(m.group(1)), int(m.group(2)), int(m.group(3))])
+            continue
+        m = TOR_SCHRITT_BEGINNT.match(zeile.strip())
+        if m is not None:
+            schritte.append([t, int(m.group(1)), int(m.group(2)), int(m.group(3))])
             continue
         m = TOR_FENSTER_BEENDET.match(zeile.strip())
         if m is not None:
@@ -4440,7 +4576,8 @@ def umsehen_log(text: str, start_wand: float, bis: float = math.inf) -> dict:
         m = KNOTEN_ERGEBNIS.match(zeile.strip())
         if m is not None:
             aus['knoten'].append([t, int(m.group(1)), m.group(2),
-                                  (m.group(3) or '')[:STANDORT_TEXT_MAX], float(m.group(4))])
+                                  (m.group(3) or '')[:STANDORT_TEXT_MAX], float(m.group(4))]
+                                 + (['m'] if m.group(5) != 'Grad' else []))
     for t, zeile in waechter_log(text, start_wand, bis):
         m = WAECHTER_FENSTER_OFFEN.match(zeile.strip())
         if m is not None:
@@ -4450,6 +4587,8 @@ def umsehen_log(text: str, start_wand: float, bis: float = math.inf) -> dict:
         m = WAECHTER_FENSTER_ZU.match(zeile.strip())
         if m is not None:
             aus['waechter_zu'].append([t, int(m.group(1))])
+    if schritte:
+        aus['tor_schritt_beginnt'] = schritte
     for liste in aus.values():
         del liste[ABLAUF_LOG_MAX:]
     return aus
@@ -4749,7 +4888,7 @@ def erwartet_umsehen_pruefen(erwartet: dict, voll: dict, wo: str = 'erwartet') -
     if not da:
         return
     if not umsehen_aufzeichnen(voll):
-        raise ValueError(f'{wo}: {", ".join(da)} nur mit wiederfinden=umsehen')
+        raise ValueError(f'{wo}: {", ".join(da)} nur mit wiederfinden=umsehen oder selbst')
     dreht = [n for n in da if n in ERWARTET_UMSEHEN_HECK]
     if dreht and not heck_gesetzt(voll):
         raise ValueError(f'{wo}: {", ".join(dreht)} nur mit {HECK_ZUSATZ}=true (ohne ihn dreht '
@@ -5200,3 +5339,149 @@ def erwartet_freikommen_pruefen(erwartet: dict, voll: dict, wo: str = 'erwartet'
     if 'keine_rueckfahrt' in e and any(n in e for n in ('rueckfahrten_genau',
                                                         'rueckfahrten_mindestens')):
         raise ValueError(f'{wo}: keine_rueckfahrt widerspricht rueckfahrten_genau/_mindestens')
+
+
+# ---------------------------------------------------------------------------
+#  Sensorprüfung des Fahrtors und von selbst weiterfahren (KONZEPT 10.42)
+# ---------------------------------------------------------------------------
+# Nur mit dem Szenarioschlüssel sensorkette (raumfahrt_sensorkette) gibt es SENSORSTAND_THEMA:
+# Das Fahrtor sendet dort etwa 5-mal je Sekunde seinen Stand (cmd_vel_mission_gate).
+SENSORSTAND_SPALTEN = ('t_s', 'zustand', 'bereit', 'grund', 'verriegelt', 'heilungen',
+                       'radluecke_s', 'neuer_auftrag_noetig')
+_SS = {name: i for i, name in enumerate(SENSORSTAND_SPALTEN)}
+SENSORSTAND_MAX = 4000
+# Zustände der Sensorprüfung (hwt601_fusion_health.recovery_state)
+SENSOR_GESUND, SENSOR_VERRIEGELT = 'HEALTHY', 'TERMINAL_FAULT'
+# Phase einer Raumfahrt, die im Stand wartet (mission_manager.weiterfahrt.PHASE_WARTET)
+PHASE_WARTET = 'wartet'
+# Neue Schlüssel in „erwartet“, nur mit sensorkette (erwartet_sensorkette_pruefen):
+# sensorhalte_mindestens und wartet_mindestens sind Vorbedingungen (ohne sie prüft der Lauf
+# nicht, was er vorgibt), sensoren_nie_verriegelt und keine_fahrt_nach Kriterien
+ERWARTET_SENSORKETTE = ('sensorhalte_mindestens', 'sensoren_nie_verriegelt',
+                        'wartet_mindestens', 'keine_fahrt_nach')
+
+
+def sensorstand_zeile(daten, t_s: float):
+    """Stand der Sensorprüfung -> Zeile nach SENSORSTAND_SPALTEN (None: kein Objekt)."""
+    if not isinstance(daten, dict):
+        return None
+    heilung = daten.get('selbstheilung')
+    heilung = heilung if isinstance(heilung, dict) else {}
+    luecke = heilung.get('radluecke_s')
+    return (round(float(t_s), 3), _t(daten.get('recovery_state'), 40),
+            _wahr_oder_none(daten.get('hwt_motion_ready')), _t(daten.get('reason')),
+            _t(daten.get('latched_fault')), _ganz_oder_none(heilung.get('heilungen')),
+            round(float(luecke), 3) if _zahl_ok(luecke) else None,
+            _wahr_oder_none(heilung.get('neuer_auftrag_noetig')))
+
+
+def sensorstand_zeile_neu(verlauf: list, zeile) -> bool:
+    """Neue Zeile, wenn sich ein Feld außer Zeit und laufender Lücke ändert."""
+    if zeile is None or len(verlauf) >= SENSORSTAND_MAX:
+        return False
+    if not verlauf:
+        return True
+    ohne = (_SS['t_s'], _SS['radluecke_s'])
+    return tuple(v for i, v in enumerate(verlauf[-1]) if i not in ohne) != tuple(
+        v for i, v in enumerate(zeile) if i not in ohne)
+
+
+def sensorstand_messen(verlauf, ab: float, bis: float) -> dict:
+    """Halte der Sensorprüfung in [ab, bis] aus dem Verlauf (rein).
+
+    Ein Halt beginnt mit dem ersten Zustand ungleich HEALTHY nach HEALTHY und endet mit
+    HEALTHY; ein offener reicht bis ``bis``. ``fahrtor_zu_s``: Summe der Zeiten, in denen
+    das Fahrtor wegen der Sensoren zu war (hwt_motion_ready false; ohne Selbstheilung auch
+    nach dem Ende des Halts, bis die Fahrt endet).
+    """
+    halte, beginn, grund, gesund = [], None, None, False
+    zu, zu_seit = 0.0, None
+    for z in verlauf or ():
+        t = z[0]
+        if t > bis:
+            break
+        zustand = z[_SS['zustand']]
+        if t < ab:
+            gesund = zustand == SENSOR_GESUND
+            zu_seit = ab if z[_SS['bereit']] is False else None
+            continue
+        if z[_SS['bereit']] is False:
+            zu_seit = t if zu_seit is None else zu_seit
+        elif zu_seit is not None:
+            zu += t - zu_seit
+            zu_seit = None
+        if zustand == SENSOR_GESUND:
+            if beginn is not None:
+                halte.append([round(beginn, 3), round(t - beginn, 3), grund])
+                beginn = None
+            gesund = True
+        elif gesund and beginn is None:
+            beginn, grund, gesund = t, z[_SS['grund']], False
+    if beginn is not None:
+        halte.append([round(beginn, 3), None, grund])
+    if zu_seit is not None:
+        zu += bis - zu_seit
+    letzte = [z for z in verlauf or () if z[0] <= bis]
+    return {'gelesen': bool(verlauf), 'halte': halte, 'halte_zahl': len(halte),
+            'verriegelt': next((z[_SS['verriegelt']] for z in letzte
+                                if z[_SS['verriegelt']]
+                                or z[_SS['zustand']] == SENSOR_VERRIEGELT), None)
+            or (SENSOR_VERRIEGELT if any(z[_SS['zustand']] == SENSOR_VERRIEGELT
+                                         for z in letzte) else None),
+            'fahrtor_zu_s': round(zu, 3),
+            'heilungen': next((z[_SS['heilungen']] for z in reversed(letzte)
+                               if z[_SS['heilungen']] is not None), None)}
+
+
+def wartet_messen(missionen, ab: float, bis: float) -> dict:
+    """Wartezeiten einer Raumfahrt (Phase wartet) in [ab, bis]: [[Beginn, Dauer], …]."""
+    aus, beginn = [], None
+    for x in missionen or ():
+        if x[0] > bis:
+            break
+        wartet = x[1] == 'running' and x[2] == PHASE_WARTET
+        if wartet and beginn is None and x[0] >= ab:
+            beginn = x[0]
+        elif not wartet and beginn is not None:
+            aus.append([round(beginn, 3), round(x[0] - beginn, 3)])
+            beginn = None
+    if beginn is not None:
+        aus.append([round(beginn, 3), round(bis - beginn, 3)])
+    return {'wartet': aus, 'wartet_zahl': len(aus),
+            'wartet_s': round(sum(d for _, d in aus), 3)}
+
+
+def fahrt_nach_ereignis(plan, kennung: str, befehle, bis: float, gesendet=()) -> dict:
+    """Fahrbefehle ungleich null auf /cmd_vel nach dem Ende eines Ereignisses mit Dauer
+    (motoren_stumm: nach dem NOT-AUS am Gerät darf nichts von selbst anlaufen), bis zum
+    nächsten Auftrag (``gesendet``: Zeiten, zu denen Aufträge gesendet wurden) oder ``bis``."""
+    x = next((x for x in plan or () if x.get('id') == kennung and x.get('ausgefuehrt')), None)
+    ende = None if x is None else (x.get('info') or {}).get('t_ende_s')
+    if not _zahl_ok(ende):
+        return {'gerechnet': False}
+    bis = min([bis] + [float(t) for t in gesendet if _zahl_ok(t) and t > ende])
+    return {'gerechnet': True, 'ab_s': round(float(ende), 3), 'bis_s': _zahl_rund(bis),
+            'nicht_null': sum(1 for t, v, w in befehle.get('/cmd_vel', ())
+                              if ende <= t <= bis and not ist_null(v, w))}
+
+
+def erwartet_sensorkette_pruefen(erwartet: dict, mit_kette: bool, ereignisse,
+                                 wo: str = 'erwartet') -> None:
+    """Schlüssel aus ERWARTET_SENSORKETTE beim Laden prüfen (ValueError)."""
+    e = erwartet or {}
+    da = [n for n in ERWARTET_SENSORKETTE if n in e]
+    if not da:
+        return
+    if not mit_kette:
+        raise ValueError(f'{wo}: {", ".join(da)} nur mit dem Szenarioschlüssel sensorkette')
+    for name in ('sensorhalte_mindestens', 'wartet_mindestens'):
+        if name in e and (isinstance(e[name], bool) or not isinstance(e[name], int)
+                          or e[name] < 1):
+            raise ValueError(f'{wo}.{name}: ganze Zahl ab 1')
+    if 'sensoren_nie_verriegelt' in e and e['sensoren_nie_verriegelt'] is not True:
+        raise ValueError(f'{wo}.sensoren_nie_verriegelt: nur true')
+    if 'keine_fahrt_nach' in e:
+        stumm = [x.get('id') for x in ereignisse or () if x.get('art') == 'motoren_stumm']
+        if e['keine_fahrt_nach'] not in stumm:
+            raise ValueError(f'{wo}.keine_fahrt_nach: id eines Ereignisses motoren_stumm '
+                             f'({stumm})')

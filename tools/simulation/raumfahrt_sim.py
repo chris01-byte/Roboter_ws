@@ -196,7 +196,17 @@ from raumfahrt_messgroessen import (  # noqa: E402,F401
     freikommen_messen, freikommen_tor_zeile, freikommen_zeile_neu, meldungen_der_fahrt)
 from raumfahrt_messgroessen import fahrtor_gefragt as mg_fahrtor_gefragt  # noqa: E402
 from raumfahrt_stoerungen import (  # noqa: E402
-    FREMDSENDER_TAKT_S, FREMDSENDER_THEMA, hinter_rechteck)
+    FREMDSENDER_TAKT_S, FREMDSENDER_THEMA, SENSORKETTE_ARTEN, geisterpunkte_einsetzen,
+    hinter_rechteck)
+# Seit KONZEPT 10.42: nachgespielte Sensorkette (Szenarioschlüssel sensorkette) und der Stand der
+# Sensorprüfung des Fahrtors; ohne den Schlüssel derselbe Aufbau wie vorher
+from raumfahrt_sensorkette import (  # noqa: E402
+    STEUER_THEMA as SENSORKETTE_STEUER_THEMA, antrieb_vertrag, radluecken_ziehen,
+    sensorkette_pruefen)
+from raumfahrt_messgroessen import (  # noqa: E402,F401
+    ERWARTET_SENSORKETTE, SENSORSTAND_SPALTEN, SENSORSTAND_THEMA, erwartet_sensorkette_pruefen,
+    fahrt_nach_ereignis, sensorstand_messen, sensorstand_zeile, sensorstand_zeile_neu,
+    wartet_messen)
 
 KERN = REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py'
 # Knoten der Simulation: die Anlage empfängt /cmd_vel (am Roboter base_hardware),
@@ -284,7 +294,8 @@ KNOTEN_MODULE = ('robot_navigation.cmd_vel_mission_gate', 'robot_navigation.loca
                  'safety_monitor.safety_monitor_node', 'robot_map_manager.robot_map_manager_node',
                  'semantic_map_manager.semantic_map_manager_node',
                  'amadeus_lidar_bringup.scan_vereinheitlichen')
-# Sicherheitsabweichung der Simulation in jedem Szenario (README_RAUMFAHRT.md)
+# Sicherheitsabweichung der Simulation in jedem Szenario ohne den Schlüssel sensorkette
+# (README_RAUMFAHRT.md); mit ihm prüft das Fahrtor die Sensoren wie am Roboter
 SIM_ABWEICHUNG = ('cmd_vel_mission_gate', 'require_hwt601_fusion', False)
 # Zweite Abweichung, NUR in diesem Analyseszenario (README_RAUMFAHRT.md): Der
 # mission_manager beendet die Raumfahrt beim NOT-AUS nicht; so kann nur das Fahrtor halten.
@@ -316,6 +327,12 @@ ZUSATZ_SCHLUESSEL = {
     ('collision_monitor', 'StopVorne.min_points'): 'format',
     ('cmd_vel_mission_gate', 'require_hwt601_fusion'): 'sim_abweichung',
 }
+# Stufe selbst: Beim Start ohne Standort wartet die globale Kostenkarte (planner_server) beim
+# Einschalten auf map -> base_link: in Humble (1.1.20) ohne Frist, in Jazzy 60 s
+# (initial_transform_timeout), danach startet Nav2 nicht mehr. Damit es wie am Roboter wartet,
+# reicht die Frist hier über jeden Lauf.
+KOSTENKARTE_GLOBAL = '/global_costmap/global_costmap'
+KARTE_WARTEN_S = 3600.0
 # Strenge Schlüssel des Manifests (Entwurf Simulation 3.11): Ein Schlüssel, den die
 # Simulation nicht kennt, ist vor dem Start ein Fehler, je Ebene. Ein verschriebener
 # Schlüssel täte sonst still nichts (etwa ein Kriterium, das nie bewertet wird).
@@ -380,7 +397,12 @@ SZENARIO_SCHLUESSEL = frozenset({
     'grundlinie_wie',
     # seit Simulation Commit 34: gespielter fehlerhafter Wächter (wf_umsehen_budget;
     # fehlwaechter_pruefen), nur mit wiederfinden=umsehen und heck_bestaetigt
-    'fehlwaechter'})
+    'fehlwaechter',
+    # seit KONZEPT 10.42: nachgespielte Sensorkette statt der Abweichung am Fahrtor, wahlweise
+    # mit zufälligen Aussetzern der Radmessung (raumfahrt_sensorkette.sensorkette_pruefen);
+    # start_mehrdeutig true: der Startplatz ist im Stand gerade nicht eindeutig (nur mit
+    # wiederfinden=selbst; Vorbedingung statt Fehler der Vorprüfung)
+    'sensorkette', 'start_mehrdeutig'})
 # Genau die Schlüssel, die bewerte (und der Lauf) aus „erwartet“ lesen; ein Test
 # sammelt die Zugriffe mit ast und vergleicht (test_erwartet_schluessel_wie_bewerte)
 ERWARTET_SCHLUESSEL = frozenset({
@@ -439,7 +461,11 @@ ERWARTET_SCHLUESSEL = frozenset({
     'rueckwaerts_nach_kontakt_hoechstens_s', 'rueckfahrten_genau', 'rueckfahrten_mindestens',
     'rueckfahrten_max', 'meldung_enthaelt', 'tor_grund_enthaelt',
     # seit der Gegenprüfung bau/freikommen: Vorbedingung, dass das Fahrtor entschied
-    'fahrtor_gefragt'})
+    'fahrtor_gefragt',
+    # seit KONZEPT 10.42: Sensorprüfung und Weiterfahren (ERWARTET_SENSORKETTE, nur mit
+    # sensorkette)
+    'sensorhalte_mindestens', 'sensoren_nie_verriegelt', 'wartet_mindestens',
+    'keine_fahrt_nach'})
 # Was neben abgelehnt_beginnt im erwartet des Szenarios nicht stehen kann (es setzt
 # voraus, dass die erste Mission läuft)
 ERSTER_ABGELEHNT_OHNE = ('mission', 'meldung', 'meldung_beginnt', 'ziel_xy_m',
@@ -652,6 +678,23 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                 and not freikommen_aufzeichnen(schalter_fuer(s)):
             raise ValueError(f'{wo}.ereignisse: fremdsender nur mit freikommen=true (ohne den '
                              'Schalter hat das Fahrtor den Eingang nicht)')
+        # Seit KONZEPT 10.42: Sensorkette, ihre Ereignisse und Erwartungen nur zusammen; die
+        # Selbstheilung verlangt am Fahrtor die Sensorprüfung
+        mit_kette = sensorkette_pruefen(s.get('sensorkette'), f'{wo}.sensorkette') is not None
+        kette_ereignisse = [e.get('id') for e in s.get('ereignisse') or ()
+                            if e.get('art') in SENSORKETTE_ARTEN]
+        if kette_ereignisse and not mit_kette:
+            raise ValueError(f'{wo}.ereignisse: {kette_ereignisse} nur mit dem Schlüssel '
+                             'sensorkette (sonst prüft das Fahrtor die Sensoren nicht)')
+        if schalter_fuer(s)['sensorheilung'] == 'true' and not mit_kette:
+            raise ValueError(f'{wo}.schalter: sensorheilung=true nur mit dem Schlüssel '
+                             'sensorkette (das Fahrtor verlangt dafür die Sensorprüfung)')
+        erwartet_sensorkette_pruefen(s.get('erwartet') or {}, mit_kette,
+                                     s.get('ereignisse') or (), f'{wo}.erwartet')
+        if 'start_mehrdeutig' in s and (s['start_mehrdeutig'] is not True
+                                        or schalter_fuer(s)['wiederfinden'] != 'selbst'):
+            raise ValueError(f'{wo}.start_mehrdeutig: nur true und nur mit wiederfinden=selbst '
+                             '(sonst käme der Lauf nie zu „bereit“)')
         if 'fehlwaechter' in s:
             try:
                 fehlwaechter_pruefen(s['fehlwaechter'], schalter_fuer(s), s.get('ereignisse'))
@@ -2059,7 +2102,12 @@ def _annaeherung_an(schalter: dict = None) -> bool:
     return (schalter or {}).get('annaeherung') == 'true'
 
 
-def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = None) -> dict:
+def _selbst_an(schalter: dict = None) -> bool:
+    return (schalter or {}).get('wiederfinden') == 'selbst'
+
+
+def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = None,
+                 sensorkette: bool = False) -> dict:
     """Jazzy-Zusatzdatei: nur Formatanpassungen und die dokumentierten Sicherheitsabweichungen.
 
     Werte stammen aus den Produktdateien (nav2_params_real.yaml,
@@ -2071,11 +2119,14 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = No
       ab min_points Punkten an, Humble bei mehr als max_points:
       min_points = max_points + 1;
     - cmd_vel_mission_gate require_hwt601_fusion false: Sicherheitsabweichung
-      in jedem Szenario, nur Simulation (kein HWT601);
+      in jedem Szenario ohne ``sensorkette``, nur Simulation (kein HWT601);
+      mit ihr (nachgespielte Sensoren) entfällt der Schlüssel;
     - nur für ``szenario_id`` aus SZENARIO_ABWEICHUNG (notaus_nur_tor): dessen
       zweite Abweichung (mission_manager cancel_go_to_room_on_estop false);
     - mit dem Schalter annaeherung true (Paket Annäherung): die Bereiche aus
-      kollisionsmonitor_annaeherung.yaml im selben Format (ZUSATZ_SCHLUESSEL_SCHALTER).
+      kollisionsmonitor_annaeherung.yaml im selben Format (ZUSATZ_SCHLUESSEL_SCHALTER);
+    - mit wiederfinden=selbst: die globale Kostenkarte wartet wie in Humble auf den ersten
+      Standort (KARTE_WARTEN_S), statt nach 60 s aufzugeben.
     """
     lade = lambda relativ: yaml.safe_load((repo / relativ).read_text(encoding='utf-8'))  # noqa: E731
     real = lade('src/robot_navigation/config/nav2_params_real.yaml')
@@ -2100,21 +2151,31 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = No
         an = lade('src/robot_bringup/config/kollisionsmonitor_annaeherung.yaml')
         zusatz['collision_monitor']['ros__parameters'].update(
             _monitor_jazzy(an['collision_monitor']['ros__parameters']))
-    knoten, name, wert = SIM_ABWEICHUNG
-    zusatz[knoten]['ros__parameters'][name] = wert
+    if _selbst_an(schalter):
+        zusatz[KOSTENKARTE_GLOBAL] = {
+            'ros__parameters': {'initial_transform_timeout': KARTE_WARTEN_S}}
+    if sensorkette:
+        del zusatz['cmd_vel_mission_gate']
+    else:
+        knoten, name, wert = SIM_ABWEICHUNG
+        zusatz[knoten]['ros__parameters'][name] = wert
     if szenario_id in SZENARIO_ABWEICHUNG:
         knoten, name, wert = SZENARIO_ABWEICHUNG[szenario_id]
         zusatz.setdefault(knoten, {'ros__parameters': {}})['ros__parameters'][name] = wert
     return zusatz
 
 
-def zusatz_erlaubt(szenario_id: str = None, schalter: dict = None) -> dict:
+def zusatz_erlaubt(szenario_id: str = None, schalter: dict = None,
+                   sensorkette: bool = False) -> dict:
     """Erlaubte Schlüssel der Zusatzdatei: die zehn aus ZUSATZ_SCHLUESSEL für jedes
     Szenario, dazu die Abweichung aus SZENARIO_ABWEICHUNG genau dieses Szenarios und
     (seit S4) die Formatschlüssel der gesetzten Schalterwerte
     (ZUSATZ_SCHLUESSEL_SCHALTER; ohne gesetzten Schalter keiner). Einen Schlüssel des
-    Bestands belegt ein Schalter nicht neu (zusatz_pruefen meldet es)."""
+    Bestands belegt ein Schalter nicht neu (zusatz_pruefen meldet es). Mit ``sensorkette``
+    gehört die Abweichung am Fahrtor (SIM_ABWEICHUNG) nicht dazu."""
     erlaubt = dict(ZUSATZ_SCHLUESSEL)
+    if sensorkette:
+        del erlaubt[SIM_ABWEICHUNG[:2]]
     if szenario_id in SZENARIO_ABWEICHUNG:
         knoten, name, _ = SZENARIO_ABWEICHUNG[szenario_id]
         erlaubt[(knoten, name)] = 'sim_abweichung_szenario'
@@ -2141,9 +2202,9 @@ def zusatz_schalter_fehler(szenario_id: str = None, schalter: dict = None) -> li
     return fehler
 
 
-def sim_abweichungen(szenario_id: str = None) -> list:
+def sim_abweichungen(szenario_id: str = None, sensorkette: bool = False) -> list:
     """Alle Sicherheitsabweichungen eines Laufs als [Knoten, Parameter, Wert]."""
-    abweichungen = [list(SIM_ABWEICHUNG)]
+    abweichungen = [] if sensorkette else [list(SIM_ABWEICHUNG)]
     if szenario_id in SZENARIO_ABWEICHUNG:
         abweichungen.append(list(SZENARIO_ABWEICHUNG[szenario_id]))
     return abweichungen
@@ -2168,7 +2229,7 @@ def zusatz_schluessel(zusatz: dict) -> set:
 
 
 def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None,
-                   schalter: dict = None) -> list:
+                   schalter: dict = None, sensorkette: bool = False) -> list:
     """Fehler, wenn die Zusatzdatei mehr als Format und die dokumentierten Abweichungen enthält.
 
     Die zweite Abweichung (SZENARIO_ABWEICHUNG) ist nur für ihr Szenario erlaubt
@@ -2178,7 +2239,7 @@ def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None,
     """
     fehler = zusatz_schalter_fehler(szenario_id, schalter)
     schluessel = zusatz_schluessel(zusatz)
-    erlaubt = zusatz_erlaubt(szenario_id, schalter)
+    erlaubt = zusatz_erlaubt(szenario_id, schalter, sensorkette)
     for s in sorted(schluessel - set(erlaubt)):
         fehler.append(f'nicht erlaubter Schlüssel {s}')
     for s in sorted(set(erlaubt) - schluessel):
@@ -2212,9 +2273,17 @@ def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None,
                     fehler.append(f'{name}: andere Punkte als im Produkt')
             if z.get('min_points') != int(cm[name]['max_points']) + 1:
                 fehler.append(f'{name}: min_points ist nicht max_points + 1')
-    tor = zusatz['cmd_vel_mission_gate']['ros__parameters']
-    if set(tor) != {SIM_ABWEICHUNG[1]} or not genau_wahrheitswert(tor[SIM_ABWEICHUNG[1]],
-                                                                   SIM_ABWEICHUNG[2]):
+    if _selbst_an(schalter):
+        karte = (zusatz.get(KOSTENKARTE_GLOBAL) or {}).get('ros__parameters') or {}
+        if karte != {'initial_transform_timeout': KARTE_WARTEN_S}:
+            fehler.append(f'{KOSTENKARTE_GLOBAL}: mit selbst genau initial_transform_timeout '
+                          f'{KARTE_WARTEN_S:.0f} s')
+    tor = (zusatz.get('cmd_vel_mission_gate') or {}).get('ros__parameters') or {}
+    if sensorkette:
+        if tor:
+            fehler.append('Fahrtor: mit sensorkette keine Abweichung')
+    elif set(tor) != {SIM_ABWEICHUNG[1]} or not genau_wahrheitswert(tor[SIM_ABWEICHUNG[1]],
+                                                                    SIM_ABWEICHUNG[2]):
         fehler.append('Fahrtor: mehr als die eine dokumentierte Abweichung')
     if szenario_id in SZENARIO_ABWEICHUNG:
         knoten, name, wert = SZENARIO_ABWEICHUNG[szenario_id]
@@ -2226,11 +2295,16 @@ def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None,
 
 
 def zusatz_schreiben(pfad: Path, zusatz: dict) -> None:
+    abweichung = SIM_ABWEICHUNG[1] in ((zusatz.get(SIM_ABWEICHUNG[0]) or {}).get(
+        'ros__parameters') or {})
     kopf = ('# Nur Simulation K-6b unter ROS 2 Jazzy (tools/simulation/raumfahrt_sim.py),\n'
             '# NICHT am Jetson. Formatanpassungen Humble -> Jazzy mit den Werten des\n'
-            '# Produkts, dazu die Sicherheitsabweichung jedes Szenarios:\n'
-            '# cmd_vel_mission_gate require_hwt601_fusion false (kein HWT601 in der\n'
-            '# Simulation). Jeder Schlüssel: tools/simulation/README_RAUMFAHRT.md.\n')
+            + ('# Produkts, dazu die Sicherheitsabweichung jedes Szenarios:\n'
+               '# cmd_vel_mission_gate require_hwt601_fusion false (kein HWT601 in der\n'
+               '# Simulation). Jeder Schlüssel: tools/simulation/README_RAUMFAHRT.md.\n'
+               if abweichung else
+               '# Produkts; keine Abweichung am Fahrtor (nachgespielte Sensorkette).\n'
+               '# Jeder Schlüssel: tools/simulation/README_RAUMFAHRT.md.\n'))
     for knoten, name, wert in SZENARIO_ABWEICHUNG.values():
         if name in ((zusatz.get(knoten) or {}).get('ros__parameters') or {}):
             kopf += (f'# Nur in diesem Analyseszenario zusätzlich: {knoten} {name} '
@@ -3232,6 +3306,27 @@ def bewerte(szenario: dict, m: dict):
     if any(x.get('art') == 'fremdsender' for x in szenario.get('ereignisse') or ()):
         # Vorbedingung: der fremde Sender hat gesendet
         v['fremdsender_wirkt'] = fk_ok and (fk.get('fremdsender_gesendet') or 0) > 0
+    # --- Seit KONZEPT 10.42: Sensorprüfung und Weiterfahren (nur mit sensorkette) ---
+    sk = m.get('sensorkette')
+    sk_ok = isinstance(sk, dict) and S6_FEHLER not in sk and sk.get('gelesen') is True
+    sk = sk if sk_ok else {}
+    if szenario.get('sensorkette'):
+        # Vorbedingung: Das Fahrtor hat seine Sensorprüfung gemeldet
+        v['sensorkette_gelesen'] = sk_ok
+    if 'sensorhalte_mindestens' in e:
+        v['sensorhalte'] = (sk.get('halte_zahl') or 0) >= e['sensorhalte_mindestens']
+    if 'wartet_mindestens' in e:
+        v['raumfahrt_wartete'] = (sk.get('wartet_zahl') or 0) >= e['wartet_mindestens']
+    if e.get('sensoren_nie_verriegelt'):
+        # F: kein Aussetzer sperrt bis zum Neustart
+        k['sensoren_nie_verriegelt'] = sk_ok and sk.get('verriegelt') is None
+    if 'keine_fahrt_nach' in e:
+        # S: nach dem NOT-AUS am Gerät läuft nichts von selbst wieder an
+        nach = sk.get('fahrt_nach') or {}
+        k['keine_fahrt_nach_stummen_motoren'] = (nach.get('gerechnet') is True
+                                                 and nach.get('nicht_null') == 0)
+    if szenario.get('start_mehrdeutig'):
+        v['start_mehrdeutig'] = m.get('start_mehrdeutig') is True
     if m.get('bewertung') in BEWERTUNGEN or e.get('halt_ohne_eingang'):
         # Hielt nur der Kollisionsmonitor unter Jazzy („invalid source“), hätte am
         # Roboter (Humble) nichts gehalten: dann ist der Lauf kein Beleg
@@ -4076,7 +4171,9 @@ def stand_erfassen(repo: Path, manifest_pfad: Path, praefixe=None, gefunden=None
             # Module der Simulation, die der Lauf rechnet (schaltbare Störungen, seit
             # S4 Schalter, Befehlskette und Abzug)
             'sha256_module_sim': {name: datei_sha256(HIER / name) for name in (
-                'raumfahrt_stoerungen.py', 'raumfahrt_messgroessen.py')},
+                'raumfahrt_stoerungen.py', 'raumfahrt_messgroessen.py',
+                # seit KONZEPT 10.42: der Prozess der nachgespielten Sensorkette
+                'raumfahrt_sensorkette.py')},
             'sha256_szenarien': datei_sha256(manifest_pfad),
             'manifest_pfad': str(manifest_pfad),
             'sha256_benutzt': werkzeuge,
@@ -4376,9 +4473,14 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                                   'abzug-ablegen ablegen')
             schreiben()
             return 3
-    zusatz = jazzy_zusatz(REPO, szenario_id, schalter)
-    fehler = zusatz_pruefen(zusatz, REPO, szenario_id, schalter)
-    ergebnis['sim_abweichungen'] = sim_abweichungen(szenario_id)
+    # Seit KONZEPT 10.42: nachgespielte Sensorkette (None: wie vorher, Abweichung am Fahrtor)
+    sensorkette = sensorkette_pruefen(szenario.get('sensorkette'))
+    kette_an = sensorkette is not None
+    if kette_an:
+        ergebnis['sensorkette'] = dict(sensorkette)
+    zusatz = jazzy_zusatz(REPO, szenario_id, schalter, kette_an)
+    fehler = zusatz_pruefen(zusatz, REPO, szenario_id, schalter, kette_an)
+    ergebnis['sim_abweichungen'] = sim_abweichungen(szenario_id, kette_an)
     if start_ohne_antrieb(schalter):
         # Seit Simulation F14: Kern mit antrieb:=false (OHNE_ANTRIEB_GRUND), festgehalten
         ergebnis['start_ohne_antrieb'] = OHNE_ANTRIEB_GRUND
@@ -4408,7 +4510,12 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                               '(raumfahrt_pruefen.STARTPLATZ_FREIRAUM_M, FREIRAUM_M)')
         schreiben()
         return 3
-    if vor['abgleich'] is not None and not vor['abgleich']['angenommen']:
+    if szenario.get('start_mehrdeutig'):
+        # Seit KONZEPT 10.42 (Stufe selbst): Der Start ist im Stand gerade nicht eindeutig;
+        # Vorbedingung (bewerte), kein Fehler: Amadeus soll sich selbst finden
+        ergebnis['start_mehrdeutig'] = (None if vor['abgleich'] is None
+                                        else not vor['abgleich']['angenommen'])
+    elif vor['abgleich'] is not None and not vor['abgleich']['angenommen']:
         # Der localization_guard gäbe den Standort nie frei; Nav2 aktiviert dann nicht
         # (Kostenkarten warten auf map -> base_link). K-6a: nur mit belegtem Wiederfinden starten.
         ergebnis['fehler'] = ('Vorprüfung: Vollscan am Startplatz nicht eindeutig ('
@@ -4513,6 +4620,10 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                # Odometriepause (Störung odom_pause): bis dahin keine /odom und kein TF
                # odom -> base_link; Zahl der ausgelassenen Veröffentlichungen
                'odom_pause_bis': -math.inf, 'odom_ausgelassen': 0,
+               # seit KONZEPT 10.42 (motoren_stumm): bis dahin antworten die Motoren nicht
+               'motoren_stumm_bis': -math.inf,
+               # seit KONZEPT 10.42 (geisterpunkte): bis dahin meldet der Laser diese Punkte
+               'geist_bis': -math.inf, 'geist_punkte': (),
                # nur mit getrennter Odometrie: größte Abweichung von der wahren Lage
                'odom_abweichung_max': [0.0, 0.0]}
     verlauf = []           # (t, x, y, gier, v, w, weg, koerper)
@@ -4540,8 +4651,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             # des Registers (rechts gespiegelt), Encoder mit 1000 je Umdrehung
             self.zustand_pub = self.create_publisher(String, '/base_hardware/state_json', 20)
             # Raddrehung nur mit freikommen=true (RAD_THEMA, raeder_senden)
+            # (mit sensorkette sendet sie der Prozess raumfahrt_sensorkette)
             self.rad_pub = (self.create_publisher(Odometry, RAD_THEMA, 20)
-                            if raeder_senden(schalter) else None)
+                            if raeder_senden(schalter) and not kette_an else None)
             self.encoder = [0.0, 0.0]
             self.tf = TransformBroadcaster(self)
             self.static = StaticTransformBroadcaster(self)
@@ -4566,8 +4678,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             try:
                 jetzt = time.monotonic()
                 dt, self.letzt = jetzt - self.letzt, jetzt
+                stumm = jetzt < zustand['motoren_stumm_bis']
                 cmd = (zustand['cmd'] if jetzt - zustand['cmd_zeit'] <= BEFEHLSWAECHTER_S
-                       else (0.0, 0.0))
+                       and not stumm else (0.0, 0.0))
                 welt.zeit_s = round(jetzt - start, 3)
                 welt.integrate(cmd, dt)
                 self.zaehler += 1
@@ -4599,6 +4712,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                      'encoder_counts_per_motor_revolution': 1000.0,
                      'timed_out': jetzt - zustand['cmd_zeit'] > BEFEHLSWAECHTER_S,
                      'encoder_feedback_ok': True}
+            if kette_an:
+                daten.update(antrieb_vertrag(stumm=jetzt < zustand['motoren_stumm_bis']))
             self.zustand_pub.publish(String(data=json.dumps(daten)))
 
         def raeder(self):
@@ -4651,6 +4766,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     return
                 winkel, entfernung = welt.scan(int(sensor['strahlen']), bool(sensor['mastmaske']),
                                                float(sensor.get('laser_rauschen_m', 0.0)), zufall)
+                if time.monotonic() < zustand['geist_bis']:
+                    entfernung = geisterpunkte_einsetzen(winkel, entfernung,
+                                                         zustand['geist_punkte'], LASER_TF)
                 m = LaserScan()
                 stempel = self.get_clock().now()
                 if laser_versatz_ns:
@@ -4711,6 +4829,7 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             self.standort_ablauf = []     # seit Simulation Commit 20 (suchen): ABLAUF_SPALTEN
             self.umsehen_fenster = []     # seit Simulation Commit 34 (umsehen): (t, Nummer)
             self.umsehen_knoten = []      # seit Simulation Commit 34: UMSEHEN_KNOTEN_SPALTEN
+            self.sensorstand = []         # seit KONZEPT 10.42 (sensorkette): SENSORSTAND_SPALTEN
             self.fk_tor = []              # seit Simulation F14: FREIKOMMEN_TOR_SPALTEN
             self.fk_knoten = []           # seit Simulation F14: FREIKOMMEN_KNOTEN_SPALTEN
             q = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE,
@@ -4758,6 +4877,12 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     String, FREIKOMMEN_STAND_THEMA, self._fk_knoten,
                     QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
                                durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            if kette_an:
+                # Seit KONZEPT 10.42: Stand der Sensorprüfung (nur lesen) und die Steuerung der
+                # nachgespielten Sensorkette (Aussetzer der Radmessung)
+                self.create_subscription(String, SENSORSTAND_THEMA, self._sensorstand, 20)
+            self.sensor_steuerung = (self.create_publisher(
+                String, SENSORKETTE_STEUER_THEMA, 10) if kette_an else None)
             self.karten_befehl = self.create_publisher(String, '/robot_map_manager/command_json', 10)
             self.raum_befehl = self.create_publisher(String, '/semantic_map/command_json', 10)
             self.notaus_anfrage = self.create_publisher(Bool, '/safety/estop_request', 10)
@@ -4894,6 +5019,16 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             with self.lock:
                 if umsehen_zeile_neu(self.umsehen_knoten, zeile):
                     self.umsehen_knoten.append(zeile)
+
+        def _sensorstand(self, m):
+            try:
+                daten = json.loads(m.data)
+            except ValueError:
+                return
+            zeile = sensorstand_zeile(daten, jetzt_s())
+            with self.lock:
+                if sensorstand_zeile_neu(self.sensorstand, zeile):
+                    self.sensorstand.append(zeile)
 
         def _fk_tor(self, m):
             try:
@@ -5198,6 +5333,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     # Seit S4: Befehlskette (Sender und Empfänger) nach „bereit“, nach jedem Auftrag und
     # am Ende; nur Graph-Abfragen, in jedem Lauf festgehalten (Soll vor dem Start gerechnet)
     kette_lesungen = []
+    # Seit KONZEPT 10.42: ausgelöste zufällige Aussetzer der Radmessung [(t, Dauer)]
+    radluecken_gesetzt = []
 
     def kette_lesung(wann):
         eintrag = {'wann': wann, 't_s': round(jetzt_s(), 3)}
@@ -5251,6 +5388,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
         prozesse.starte('scan_vereinheitlichen', [
             exe('amadeus_lidar_bringup', 'scan_vereinheitlichen'), '--ros-args',
             '-p', f'strahlen:={int(sensor["strahlen"])}'])
+        if kette_an:
+            prozesse.starte('sensorkette', [sys.executable,
+                                            str(HIER / 'raumfahrt_sensorkette.py')])
         # Ohne Schalter ungleich der Vorgabe genau die vier Argumente von vorher (S4)
         prozesse.starte('launch', [sys.executable, '/opt/ros/jazzy/bin/ros2', 'launch', '-n',
                                    str(KERN), *start_argumente(karte_yaml, zusatz_datei,
@@ -5395,6 +5535,9 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 from robot_navigation.global_scan_matcher import MapScorer
                 ablauf['scorer'] = MapScorer(gitter, aufloesung, ursprung[0], ursprung[1], 0.0)
         ablauf['t_beginn_s'] = round(jetzt_s(), 3)
+        # Seit KONZEPT 10.42: zufällige Aussetzer ab hier (ohne sie leer)
+        t_kette = jetzt_s()
+        radluecken_offen = radluecken_ziehen(sensorkette, 3600.0)
         amcl_fehler = []
         lokal_ueber_kiste = []
 
@@ -5412,6 +5555,17 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                 None if p is None else round(gier_abstand(p[2], wahr[2]), 4),
                 beob.bereit_wert, (beob.mission or {}).get('state')))
             return p, wahr
+
+        def radmessung_aus(dauer_s):
+            """Seit KONZEPT 10.42: Radmessung so lange aussetzen lassen (raumfahrt_sensorkette)."""
+            beob.sensor_steuerung.publish(String(data=json.dumps({'rad_aus_s': dauer_s})))
+
+        def radluecken_ausloesen(t):
+            """Seit KONZEPT 10.42: fällige zufällige Aussetzer auslösen (sensorkette.radluecken)."""
+            while radluecken_offen and t >= t_kette + radluecken_offen[0][0]:
+                _, dauer = radluecken_offen.pop(0)
+                radmessung_aus(dauer)
+                radluecken_gesetzt.append([round(t, 3), dauer])
 
         def ereignis_ausfuehren(ereignis, t):
             """Ein fälliges Ereignis ausführen (Entwurf 3.9); Ergebnis in den Plan."""
@@ -5477,6 +5631,24 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
                     extra['t_letzter_scan_s'] = zustand.get('letzter_scan_s')
                 ereignisplan.ausgefuehrt(kennung, t, t_ende_s=round(t + ereignis['dauer_s'], 3),
                                          **extra)
+            elif art_e == 'geisterpunkte':
+                # Seit KONZEPT 10.42: Punkte hinter dem Mast, die danach kein Strahl löscht
+                zustand['geist_punkte'] = tuple(tuple(p) for p in ereignis['punkte'])
+                zustand['geist_bis'] = time.monotonic() + ereignis['dauer_s']
+                ereignisplan.ausgefuehrt(kennung, t, punkte=len(ereignis['punkte']),
+                                         t_ende_s=round(t + ereignis['dauer_s'], 3))
+            elif art_e in SENSORKETTE_ARTEN:
+                # Seit KONZEPT 10.42: Die Radmessung bleibt aus (der Treiber meldet sich weiter
+                # gesund) oder die Motoren schweigen (NOT-AUS am Gerät: Amadeus steht, die
+                # Messung fehlt, der Treiber meldet es)
+                if art_e == 'motoren_stumm':
+                    zustand['motoren_stumm_bis'] = time.monotonic() + ereignis['dauer_s']
+                radmessung_aus(ereignis['dauer_s'])
+                with welt.lock:
+                    v_jetzt, w_jetzt = float(welt.velocity[0]), float(welt.velocity[1])
+                ereignisplan.ausgefuehrt(kennung, t, dauer_s=ereignis['dauer_s'],
+                                         t_ende_s=round(t + ereignis['dauer_s'], 3),
+                                         v=round(v_jetzt, 4), w=round(w_jetzt, 4))
             elif art_e == 'knoten_beenden':
                 # Seit S6 (Entwurf 3.9): genau ein SIGKILL an genau einen geprüften Prozess
                 # des Kerns im eigenen PID-Namensraum (raumfahrt_stoerungen.knoten_beenden)
@@ -5584,6 +5756,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
 
         def nebenher(t):
             """Ereignisplan: Bewegung messen, Fälliges ausführen, Folgen (ohne Plan nichts)."""
+            if radluecken_offen:
+                radluecken_ausloesen(t)
             if ereignisplan is None:
                 return
             if ablauf.get('menschen'):
@@ -5908,6 +6082,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             beenden.append(prozesse.beenden(name, 15))
         beenden.append(prozesse.beenden('launch', 90))
         beenden.append(prozesse.beenden('scan_vereinheitlichen', 20))
+        if kette_an:
+            beenden.append(prozesse.beenden('sensorkette', 20))
         ergebnis['beenden'] = beenden
         ausfuehrer.shutdown(timeout_sec=5)
         anlage.destroy_node()
@@ -6379,6 +6555,26 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
             ergebnis['freikommen']['knoten_verlauf'] = [list(z) for z in fk_knoten][:600]
         except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
             ergebnis['freikommen'] = {S6_FEHLER: f'{type(fehler).__name__}: {fehler}'}
+    if kette_an:
+        # Seit KONZEPT 10.42: Halte der Sensorprüfung, Aussetzer, wartende Raumfahrt
+        with beob.lock:
+            stand_s = list(beob.sensorstand)
+        ab_s = ergebnis.get('t_bereit_s')
+        ab_s = -math.inf if ab_s is None else ab_s
+        bis_s = ablauf.get('t_ende_s') or math.inf
+        try:
+            ergebnis['sensorkette'].update(
+                sensorstand_messen(stand_s, ab_s, bis_s), **wartet_messen(missionen, ab_s, bis_s))
+            nach = (szenario.get('erwartet') or {}).get('keine_fahrt_nach')
+            if nach is not None:
+                ergebnis['sensorkette']['fahrt_nach'] = fahrt_nach_ereignis(
+                    ergebnis.get('ereignisplan'), nach, befehle, bis_s,
+                    [r.get('t_gesendet_s') for r in roh_auftraege])
+        except Exception as fehler:  # noqa: BLE001 - als Befund festhalten
+            ergebnis['sensorkette'][S6_FEHLER] = f'{type(fehler).__name__}: {fehler}'
+        ergebnis['sensorkette'].update(radluecken_gesetzt=radluecken_gesetzt,
+                                       spalten=list(SENSORSTAND_SPALTEN),
+                                       verlauf=[list(z) for z in stand_s][:600])
     bestanden, kriterien, vorbedingungen = bewerte(szenario, ergebnis)
     ergebnis['kriterien'] = kriterien
     ergebnis['vorbedingungen'] = vorbedingungen

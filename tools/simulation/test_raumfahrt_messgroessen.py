@@ -30,14 +30,16 @@ TOR = REPO / 'src' / 'robot_navigation' / 'robot_navigation' / 'cmd_vel_mission_
 # ---------------------------------------------------------------------------
 
 def test_schalter_nach_entscheidung_ohne_weiche():
-    """Entscheidungen 2.2 und 4.11: wiederfinden mit fünf Stufen, zwei Zusätze, freikommen."""
+    """Entscheidungen 2.2 und 4.11: wiederfinden mit seinen Stufen (seit KONZEPT 10.42 auch
+    selbst), zwei Zusätze, freikommen; dazu je Paket ein Wahrheitswert."""
     assert list(mg.PRODUKT_SCHALTER) == ['wiederfinden', 'wiederfinden_bewegung_scharf',
                                          'wiederfinden_heck_bestaetigt', 'freikommen',
-                                         'einparken', 'annaeherung']
+                                         'einparken', 'annaeherung', 'sensorheilung',
+                                         'weiterfahren']
     assert mg.PRODUKT_SCHALTER['wiederfinden'] == (
-        ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'), 'aus')
+        ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen', 'selbst'), 'aus')
     for name in ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt', 'freikommen',
-                 'einparken', 'annaeherung'):
+                 'einparken', 'annaeherung', 'sensorheilung', 'weiterfahren'):
         assert mg.PRODUKT_SCHALTER[name] == (('false', 'true'), 'false')
     assert 'freikommen_weiche' not in mg.PRODUKT_SCHALTER
     assert mg.schalter_tabellen_pruefen() == []
@@ -60,18 +62,28 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
                    # seit dem Einparken (KONZEPT 10.32)
                    ('einparken', 'true'),
                    # seit dem Paket Annäherung (KONZEPT 10.40)
-                   ('annaeherung', 'true')}
+                   ('annaeherung', 'true'),
+                   # seit KONZEPT 10.42 (Selbstheilung, Weiterfahren, Stufe selbst)
+                   ('wiederfinden', 'selbst'), ('sensorheilung', 'true'),
+                   ('weiterfahren', 'true')}
     assert set(mg.SCHALTER_NACHWEIS) == eingetragen
     assert set(mg.KETTE_SCHALTER) == eingetragen
     # das Paket Annäherung lädt keine neuen Module (Knoten und Regel des Einparkens)
-    assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden', 'freikommen', 'einparken'}
+    assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden', 'freikommen', 'einparken',
+                                              'sensorheilung', 'weiterfahren'}
     assert mg.PRUEFFUNKTION_SCHALTER == {}
-    # Formatschlüssel nur für das Paket Annäherung (test_annaeherung_eintraege)
-    assert set(mg.ZUSATZ_SCHLUESSEL_SCHALTER) == {('annaeherung', 'true')}
+    # Formatschlüssel nur für das Paket Annäherung (test_annaeherung_eintraege) und die Stufe
+    # selbst (Warten auf den ersten Standort wie in Humble)
+    assert set(mg.ZUSATZ_SCHLUESSEL_SCHALTER) == {('annaeherung', 'true'),
+                                                  ('wiederfinden', 'selbst')}
+    assert mg.ZUSATZ_SCHLUESSEL_SCHALTER[('wiederfinden', 'selbst')] == {
+        ('/global_costmap/global_costmap', 'initial_transform_timeout'): 'format'}
     # Seit Simulation Commit 34 dreht mit heck_bestaetigt der Umsehen-Knoten bei ready false
-    # seit Simulation F14 fährt mit freikommen Amadeus in der Mission kurz rückwärts
+    # seit Simulation F14 fährt mit freikommen Amadeus in der Mission kurz rückwärts, seit
+    # KONZEPT 10.42 mit der Stufe selbst bei ready false auch kurze Stücke vorwärts
     assert mg.BEWEGUNG_SCHALTER == {('wiederfinden_heck_bestaetigt', 'true'): ('suche_dreht',),
-                                    ('freikommen', 'true'): ('rueckwaerts_in_mission',)}
+                                    ('freikommen', 'true'): ('rueckwaerts_in_mission',),
+                                    ('wiederfinden', 'selbst'): ('suche_dreht', 'suche_faehrt')}
     for name, (werte, vorgabe) in mg.PRODUKT_SCHALTER.items():
         for wert in werte:
             voll = mg.schalter_voll({name: wert})
@@ -158,7 +170,8 @@ def test_knoten_module_aller_schalter_ohne_doppel(monkeypatch):
     # Ohne Einträge genau die Basis (seit Commit 8 trägt Wiederfinden Module ein)
     monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, 'wiederfinden')
     monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, 'freikommen')     # seit Simulation F14
-    monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, 'einparken')        # seit dem Einparken
+    for name in ('einparken', 'sensorheilung', 'weiterfahren'):        # seitdem dazu
+        monkeypatch.delitem(mg.KNOTEN_MODULE_SCHALTER, name)
     assert mg.knoten_module_alle(basis) == basis
     monkeypatch.setitem(mg.KNOTEN_MODULE_SCHALTER, 'freikommen',
                         ('robot_navigation.freikommen', 'mission_manager.mission_manager_node'))
@@ -712,7 +725,8 @@ def test_abzug_neu_auf_vorgabe_nur_schalterparameter_der_stufe_pruefen():
     import json
     # seit Simulation Commit 24 auch die Zusätze des Pakets (wiederfinden_bewegung_scharf)
     gesetzt = {f'/{k}.{n}' for (paket, _), e in mg.SCHALTER_NACHWEIS.items()
-               if paket.startswith('wiederfinden') or paket.startswith('freikommen')  # F14, G2
+               if paket.startswith(('wiederfinden', 'freikommen',            # F14, G2
+                                    'sensorheilung', 'weiterfahren'))        # KONZEPT 10.42
                for k, p in e['parameter'].items()
                for n in p}
     assert mg.ABZUG_NEU_AUF_VORGABE
@@ -1349,22 +1363,24 @@ def test_beobachten_nachweis_wie_kern_und_lokalisierer():
     """Nachweis: Knotensatz wie heute, continuous_pose_check true (der Kern setzt genau
     das), die übrigen Werte der Prüfung so, wie der Lokalisierer sie mit dem Schalter
     deklariert. Ein Stand vor dem Paket (Schalter nicht deklariert) wäre nicht wirksam."""
-    import ast
     eintrag = mg.SCHALTER_NACHWEIS[BEOBACHTEN]
     assert eintrag['knoten'] == () and 'knoten_fehlen' not in eintrag
     soll = eintrag['parameter']['global_scan_localizer']
     vorgaben = _vorgaben_deklariert(LOKALISIERER)
     assert vorgaben['continuous_pose_check'] is False and soll['continuous_pose_check'] is True
-    pruefung = {n for n in vorgaben if n.startswith('pose_check_')}
+    # seit KONZEPT 10.42 mit der Lageprüfung deklariert: Schalter der Stufe selbst (false)
+    pruefung = {n for n in vorgaben if n.startswith('pose_check_')} | {'several_views',
+                                                                       'settle_pose'}
     assert set(soll) == pruefung | {'continuous_pose_check'}
     for name in pruefung:
         assert mg.wert_gleich(soll[name], vorgaben[name]), name
-    # Der Kern setzt im Zweig ab beobachten genau {'continuous_pose_check': True}
-    woerter = [ast.literal_eval(k) for k in ast.walk(ast.parse(KERN.read_text(encoding='utf-8')))
-               if isinstance(k, ast.Dict) and k.keys
-               and all(isinstance(x, ast.Constant) for x in k.keys)
-               and any(x.value == 'continuous_pose_check' for x in k.keys)]
-    assert woerter == [{'continuous_pose_check': True}]
+    # Der Kern setzt ab beobachten beim Lokalisierer genau continuous_pose_check (seit
+    # KONZEPT 10.42 aus WIEDERFINDEN_SCHALTER, nicht mehr als eigenes Wörterbuch)
+    stufen = _konstante(KERN, 'WIEDERFINDEN_STUFEN')
+    assert [n for ab, k, n in _konstante(KERN, 'WIEDERFINDEN_SCHALTER')
+            if k == 'global_scan_localizer'
+            and stufen.index(ab) <= stufen.index('beobachten')] == ['continuous_pose_check']
+    assert "schalter('global_scan_localizer')" in KERN.read_text(encoding='utf-8')
     assert 'beobachten' in _konstante(KERN, 'WIEDERFINDEN_GEBAUT')
     assert _konstante(KERN, 'WIEDERFINDEN_STUFEN') == mg.PRODUKT_SCHALTER['wiederfinden'][0]
     assert tuple(rp.WIEDERFINDEN_STUFEN) == mg.PRODUKT_SCHALTER['wiederfinden'][0]
@@ -1423,8 +1439,10 @@ def test_beobachten_module_decken_was_der_lokalisierer_laedt():
     assert mg.knoten_module_alle(rs.KNOTEN_MODULE) == (
         rs.KNOTEN_MODULE + module + tuple(m for m in mg.KNOTEN_MODULE_SCHALTER['freikommen']
                                           if m not in module)
-        # seit dem Einparken danach dessen Module
-        + mg.KNOTEN_MODULE_SCHALTER['einparken'])
+        # seit dem Einparken danach dessen Module, seit KONZEPT 10.42 Sensorprüfung und
+        # Weiterfahren
+        + mg.KNOTEN_MODULE_SCHALTER['einparken'] + mg.KNOTEN_MODULE_SCHALTER['sensorheilung']
+        + mg.KNOTEN_MODULE_SCHALTER['weiterfahren'])
 
 
 def test_beobachten_kette_wie_raumfahrt_pruefen():
@@ -1814,7 +1832,14 @@ def test_pruefen_nachweis_wie_kern_waechter_und_mission_manager():
                        ('mission_manager', 'report_localization_state')}
     for knoten, name in gesetzt:
         assert p[knoten][name] is True, (knoten, name)
-    for knoten, name in nicht:
+    # Schalter höherer Stufen stehen mit false im Nachweis, wo der Knoten sie in dieser
+    # Stufe schon deklariert; die übrigen (seit KONZEPT 10.42: persistent_search erst mit
+    # allow_look_around, Fahrtor und Umsehen-Knoten) prüft der Eintrag ihrer Stufe
+    erst_spaeter = {('localization_guard', 'persistent_search'),
+                    ('localization_look_around', 'forward_step'),
+                    ('cmd_vel_mission_gate', 'allow_look_around_step')}
+    assert erst_spaeter <= nicht
+    for knoten, name in nicht - erst_spaeter:
         assert p[knoten][name] is False, (knoten, name)
     # Vorgaben, die der Wächter mit dem Schalter deklariert (W3 und Schatten)
     waechter = _vorgaben_in(WAECHTER, ('_setup_pose_check', '_setup_unbidden_motion_watch'))
@@ -2441,7 +2466,8 @@ def _ablauf_modul():
 
 def _vorgaben_mit_namen(pfad, funktion, modul):
     """{Parameter: Vorgabe} der declare_parameter in ``funktion``; Namen als Vorgabe werden aus
-    ``modul`` (relocalization_policy) oder als Konstante der Datei aufgelöst (ast)."""
+    ``modul`` (relocalization_policy) oder als Konstante der Datei aufgelöst (ast); bei
+    „X if Schalter else Y“ gilt Y, die Vorgabe ohne den Schalter."""
     import ast
     baum = ast.parse(pfad.read_text(encoding='utf-8'))
     aus = {}
@@ -2452,6 +2478,8 @@ def _vorgaben_mit_namen(pfad, funktion, modul):
                         and x.func.attr == 'declare_parameter' and len(x.args) == 2
                         and isinstance(x.args[0], ast.Constant)):
                     wert = x.args[1]
+                    if isinstance(wert, ast.IfExp):
+                        wert = wert.orelse
                     if isinstance(wert, ast.Constant):
                         aus[x.args[0].value] = wert.value
                     elif isinstance(wert, ast.Name) and hasattr(modul, wert.id):
@@ -2569,9 +2597,10 @@ def test_ablauf_zeile_liest_den_block_des_waechters():
     funktion = next(k for k in ast.walk(baum)
                     if isinstance(k, ast.FunctionDef) and k.name == '_relocalization_status')
     rueck = next(k for k in ast.walk(funktion) if isinstance(k, ast.Return))
-    schluessel = {s.value for s in rueck.value.keys}
+    # (ein Eintrag {**persistent}: seit KONZEPT 10.42 die Felder der beharrlichen Suche)
+    schluessel = {s.value for s in rueck.value.keys if s is not None}
     kk = next(v for s, v in zip(rueck.value.keys, rueck.value.values)
-              if s.value == 'local_costmap_clear')
+              if s is not None and s.value == 'local_costmap_clear')
     kk_schluessel = {s.value for s in kk.keys}
     gelesen = {'phase', 'episode', 'failed_orders', 'orders_max', 'cause',
                'displacement_suspected', 'help_reason', 'help_text', 'order', 'order_result',
@@ -2892,7 +2921,9 @@ def test_bewegung_scharf_nachweis_wie_kern_waechter_und_pruefwerkzeug():
                                                               'unbidden_motion_loss')
     # Kern und Prüfwerkzeug lassen den Zusatz auch mit umsehen zu (Wiederfinden Commits 29
     # und 30); seit Simulation Commit 34 auch die Simulation (Schleife unten mit umsehen)
-    assert tuple(stufen) == rp.BEWEGUNG_SCHARF_STUFEN == ('pruefen', 'suchen', 'umsehen')
+    # (seit KONZEPT 10.42 auch mit selbst)
+    assert tuple(stufen) == rp.BEWEGUNG_SCHARF_STUFEN == ('pruefen', 'suchen', 'umsehen',
+                                                          'selbst')
     assert set(stufen) <= set(mg.SCHALTER_VORAUSSETZUNG[SCHARF]['wiederfinden'])
     assert _vorgaben_deklariert(WAECHTER)['unbidden_motion_loss'] is False
     for stufe in (PRUEFEN, SUCHEN, ('wiederfinden', 'umsehen')):
@@ -3190,7 +3221,8 @@ def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
         KERN, 'WIEDERFINDEN_SCHALTER')
     assert ('localization_guard', 'allow_look_around', 'umsehen') in rp.WIEDERFINDEN_SCHALTER
     gebaut = _konstante(KERN, 'WIEDERFINDEN_ZUSAETZE_GEBAUT')[mg.HECK_ZUSATZ]
-    assert gebaut == (('umsehen',), 'cmd_vel_mission_gate', 'allow_look_around_unseen_rear')
+    assert gebaut == (('umsehen', 'selbst'), 'cmd_vel_mission_gate',
+                      'allow_look_around_unseen_rear')
     assert (gebaut[1], gebaut[2]) == rp.HECK_SCHALTER_TOR
     weitere = _konstante(KERN, 'WIEDERFINDEN_ZUSATZ_WEITERE')[mg.HECK_ZUSATZ]
     assert weitere == ((mg.UMSEHEN_KNOTEN, 'rear_unseen_confirmed'),) == (rp.HECK_SCHALTER_KNOTEN,)
@@ -3198,6 +3230,8 @@ def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
     # Wächter: allow_look_around true, dazu genau die Vorgaben mit dem Schalter
     neu = _vorgaben_mit_namen(WAECHTER, '_setup_look_around', _ablauf_modul())
     neu.update(_vorgaben_mit_namen(WAECHTER, '_look_around_policy_parameters', _ablauf_modul()))
+    # seit KONZEPT 10.42 deklariert der Wächter hier auch persistent_search (read_only, false)
+    neu['persistent_search'] = False
     assert set(p['localization_guard']) == set(suchen['localization_guard']) | set(neu)
     for name, wert in neu.items():
         assert mg.wert_gleich(p['localization_guard'][name], wert), name
@@ -3209,7 +3243,8 @@ def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
     assert _vorgaben_in(WAECHTER, ('__init__',))['allow_look_around'] is False
     # Fahrtor: der Schalter immer deklariert (false), die Grenzen nur mit ihm
     assert _vorgaben_deklariert(TOR)['allow_look_around_unseen_rear'] is False
-    assert p['cmd_vel_mission_gate'] == {'allow_look_around_unseen_rear': False}
+    assert p['cmd_vel_mission_gate'] == {'allow_look_around_unseen_rear': False,
+                                         'allow_look_around_step': False}
     grenzen = _aufrufe_in(TOR, '_setup_look_around', 'read_only')
     heck = mg.SCHALTER_NACHWEIS[HECK]
     assert heck['knoten'] == ()
@@ -3219,6 +3254,8 @@ def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
     assert heck['parameter'][mg.UMSEHEN_KNOTEN] == {'rear_unseen_confirmed': True}
     # Knoten: alle Parameter mit ihren Vorgaben (der Kern übergibt ohne Zusatz keinen)
     knoten = _aufrufe_in(UMSEHEN_KNOTEN_DATEI, '__init__', 'parameter')
+    # drive_status_topic deklariert der Knoten nur mit forward_step (Stufe selbst)
+    assert knoten.pop('drive_status_topic') == '' and knoten['forward_step'] is False
     assert p[mg.UMSEHEN_KNOTEN] == knoten
     assert knoten['rear_unseen_confirmed'] is False
     # Themen gleich in Simulation, Prüfwerkzeug, Wächter, Fahrtor und Knoten
@@ -3237,7 +3274,8 @@ def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
     # seit dem Einparken auch tuerweg_planer
     assert s_ohne['knoten_fehlen'] == s_mit['knoten_fehlen'] == [mg.FREIKOMMEN_KNOTEN,
                                                                   mg.EINPARKEN_KNOTEN]
-    assert s_ohne['parameter']['cmd_vel_mission_gate'] == {'allow_look_around_unseen_rear': False}
+    assert s_ohne['parameter']['cmd_vel_mission_gate'] == {
+        'allow_look_around_unseen_rear': False, 'allow_look_around_step': False}
     assert s_mit['parameter']['cmd_vel_mission_gate']['allow_look_around_unseen_rear'] is True
     assert s_ohne['parameter'][mg.UMSEHEN_KNOTEN]['rear_unseen_confirmed'] is False
     assert s_mit['parameter'][mg.UMSEHEN_KNOTEN]['rear_unseen_confirmed'] is True
@@ -3407,7 +3445,8 @@ def test_umsehen_texte_modi_und_gruende_wie_produkt():
         'Umsehen-Fenster 1 beendet: Fenster vom Waechter geschlossen (89.7 Grad, 0.000 m).'
     ).groups() == ('1', 'Fenster vom Waechter geschlossen', '89.7', '0.000')
     assert mg.KNOTEN_ERGEBNIS.match('Umsehen-Fenster 3: aborted (Drehen blockiert), 52.1 Grad.'
-                                    ).groups() == ('3', 'aborted', 'Drehen blockiert', '52.1')
+                                    ).groups() == ('3', 'aborted', 'Drehen blockiert', '52.1',
+                                                   'Grad')
     assert mg.KNOTEN_ERGEBNIS.match('Umsehen-Fenster 1: turned, 89.8 Grad.').group(3) is None
     assert mg.WAECHTER_FENSTER_OFFEN.match('Umsehen-Fenster 4 offen (Schritt 1 von 3).')
     assert mg.WAECHTER_FENSTER_ZU.match('Umsehen-Fenster 4 geschlossen.')
@@ -3766,3 +3805,114 @@ def test_annaeherung_eintraege_wie_kern_und_dateien():
     with pytest.raises(ValueError, match='annaeherung=true nur mit einparken'):
         mg.schalter_pruefen({'annaeherung': 'true'})
     mg.schalter_pruefen({'annaeherung': 'true', 'einparken': 'true'})
+
+
+# ---------------------------------------------------------------------------
+#  Stufe selbst, Selbstheilung der Sensoren, von selbst weiterfahren (KONZEPT 10.42)
+# ---------------------------------------------------------------------------
+SELBST = ('wiederfinden', 'selbst')
+
+
+def test_selbst_nachweis_wie_kern_und_knoten():
+    """Nachweis selbst: der von umsehen, dazu genau die Schalter und Werte, die der Kern ab
+    selbst setzt, und was die Knoten nur mit ihnen deklarieren."""
+    p = mg.SCHALTER_NACHWEIS[SELBST]['parameter']
+    umsehen = mg.SCHALTER_NACHWEIS[UMSEHEN]['parameter']
+    assert mg.SCHALTER_NACHWEIS[SELBST]['knoten'] == (mg.UMSEHEN_KNOTEN,)
+    erwartet = {k: dict(v) for k, v in umsehen.items()}
+    for ab, knoten, name in _konstante(KERN, 'WIEDERFINDEN_SCHALTER'):
+        if ab == 'selbst':
+            assert (knoten, name, 'selbst') in rp.WIEDERFINDEN_SCHALTER
+            assert erwartet[knoten][name] is False, (knoten, name)   # unter selbst aus
+            erwartet[knoten][name] = True
+    werte = [x for x in _konstante(KERN, 'WIEDERFINDEN_WERTE') if x[0] == 'selbst']
+    assert {(k, n, w) for _, k, n, w in werte} == {(k, n, w) for k, n, w, _
+                                                   in rp.WIEDERFINDEN_WERTE}
+    for _, knoten, name, wert in werte:
+        erwartet[knoten][name] = wert
+    erwartet['global_scan_localizer'].update(_vorgaben_in(LOKALISIERER, ('_setup_settle',)))
+    erwartet['localization_guard']['look_around_steps_per_loss'] = \
+        _ablauf_modul().PERSISTENT_STEPS
+    assert p == erwartet
+    assert p[mg.UMSEHEN_KNOTEN]['drive_status_topic'] == mg.SENSORSTAND_THEMA
+    # Kette und Statusthemen wie umsehen; ohne den Zusatz heck_bestaetigt gibt es die Stufe nicht
+    assert mg.KETTE_SCHALTER[SELBST] == mg.KETTE_SCHALTER[UMSEHEN]
+    assert _konstante(KERN, 'WIEDERFINDEN_VERLANGT') == {
+        'selbst': next(iter(mg.SCHALTER_VORAUSSETZUNG[SELBST]))}
+    with pytest.raises(ValueError, match='heck_bestaetigt'):
+        mg.schalter_pruefen({'wiederfinden': 'selbst'})
+    voll = mg.schalter_voll({'wiederfinden': 'selbst', mg.HECK_ZUSATZ: 'true'})
+    mg.schalter_pruefen(voll)
+    assert mg.nachweis_soll(voll)['parameter']['cmd_vel_mission_gate'][
+        'allow_look_around_unseen_rear'] is True
+    assert mg.tor_eingaenge(voll) == (mg.SUCHEINGANG_THEMA,)
+    for aufzeichnen in (mg.lagepruefung_aufzeichnen, mg.standort_aufzeichnen,
+                        mg.ablauf_aufzeichnen, mg.umsehen_aufzeichnen):
+        assert aufzeichnen(voll), aufzeichnen.__name__
+    assert rs.schalter_vorab(voll) == []
+    assert rs.start_argumente('k.yaml', 'z.yaml', voll)[-2:] == [
+        'wiederfinden:=selbst', 'wiederfinden_heck_bestaetigt:=true']
+
+
+def test_sensorheilung_und_weiterfahren_nachweis_wie_kern_und_knoten():
+    """Je Schalter genau, was der Kern setzt, dazu die Parameter, die der mission_manager nur
+    mit weiterfahren deklariert; Voraussetzungen und Leser von /cmd_vel wie raumfahrt_pruefen."""
+    heilung = mg.SCHALTER_NACHWEIS[('sensorheilung', 'true')]['parameter']
+    assert heilung == {
+        'cmd_vel_mission_gate': dict(_konstante(KERN, 'SENSORHEILUNG_TOR'),
+                                     require_hwt601_fusion=True),
+        'mission_manager': _konstante(KERN, 'SENSORHEILUNG_MISSION')}
+    assert set(rp.SENSORHEILUNG_SCHALTER) == {
+        ('cmd_vel_mission_gate', 'hwt_selbstheilung', True),
+        ('mission_manager', 'status_sparsam', True)}
+    weiter = mg.SCHALTER_NACHWEIS[('weiterfahren', 'true')]['parameter']
+    vorgaben = _vorgaben_in(MISSION, ('_setup_weiterfahren',))
+    assert vorgaben['antriebsbefehl_topic'] == ''                    # den Namen nennt der Kern
+    assert weiter == {'mission_manager': dict(vorgaben, **_konstante(KERN,
+                                                                     'WEITERFAHREN_MISSION'))}
+    assert weiter['mission_manager']['sensorstand_topic'] == mg.SENSORSTAND_THEMA
+    for name in ('weiterfahren', 'status_sparsam'):
+        assert _vorgaben_deklariert(MISSION)[name] is False
+    tor = TOR.read_text(encoding='utf-8')
+    for name in ('hwt_selbstheilung', 'allow_look_around_step'):
+        assert f"'{name}', False" in tor and mg.ABZUG_NEU_AUF_VORGABE[
+            f'/cmd_vel_mission_gate.{name}'] is False
+    # Voraussetzungen wie der Kern
+    assert mg.SCHALTER_VORAUSSETZUNG[('weiterfahren', 'true')] == {
+        'sensorheilung': ('true',), 'wiederfinden': _konstante(KERN, 'WEITERFAHREN_STUFEN')}
+    assert _konstante(KERN, 'WEITERFAHREN_STUFEN') == rp.WEITERFAHREN_STUFEN
+    # Kette: /cmd_vel empfängt die Anlage, mit weiterfahren liest der mission_manager mit
+    ohne = mg.schalter_voll({'wiederfinden': 'suchen', 'sensorheilung': 'true'})
+    mit = dict(ohne, weiterfahren='true')
+    assert mg.kette_soll(ohne) == mg.kette_soll(dict(ohne, sensorheilung='false'))
+    assert mg.kette_soll(ohne)['/cmd_vel']['empfaenger'] == ('raumfahrt_sim_anlage',)
+    assert mg.kette_soll(mit)['/cmd_vel']['empfaenger'] == ('mission_manager',
+                                                            'raumfahrt_sim_anlage')
+    assert mg.tor_eingaenge(mit) == ()
+    assert rs.schalter_vorab(mit) == []
+    assert rs.start_argumente('k.yaml', 'z.yaml', mit)[-2:] == ['sensorheilung:=true',
+                                                                'weiterfahren:=true']
+
+
+def test_module_der_sensorpruefung_und_des_weiterfahrens():
+    """Die Listen decken, was Fahrtor und mission_manager dafür laden."""
+    import ast
+    assert mg.KNOTEN_MODULE_SCHALTER['weiterfahren'] == ('mission_manager.weiterfahrt',)
+    text = MISSION.read_text(encoding='utf-8')
+    assert 'from mission_manager import' in text and 'weiterfahrt' in text
+    module = mg.KNOTEN_MODULE_SCHALTER['sensorheilung']
+    assert set(module) == {'robot_state_estimation.hwt601_fusion_guard',
+                           'robot_state_estimation.hwt601_fusion_health'}
+    assert 'from robot_state_estimation.hwt601_fusion_guard import' in TOR.read_text(
+        encoding='utf-8')
+    ordner = REPO / 'src' / 'robot_state_estimation' / 'robot_state_estimation'
+    offen, gesehen = ['hwt601_fusion_guard'], set()
+    while offen:
+        name = offen.pop()
+        if name in gesehen:
+            continue
+        gesehen.add(name)
+        for k in ast.walk(ast.parse((ordner / f'{name}.py').read_text(encoding='utf-8'))):
+            if isinstance(k, ast.ImportFrom) and k.level == 1 and k.module:
+                offen.append(k.module)
+    assert {f'robot_state_estimation.{n}' for n in gesehen} == set(module)

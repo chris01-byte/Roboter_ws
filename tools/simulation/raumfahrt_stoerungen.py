@@ -721,7 +721,23 @@ EREIGNIS_SCHLUESSEL = {
     # gerade rückwärts auf dem Eingang Freikommen des Fahrtors (FREMDSENDER_THEMA), dauer_s lang
     # mit 20 Hz, Tempo v (FREMDSENDER_V_BEREICH); nur mit freikommen=true (raumfahrt_sim prüft)
     'fremdsender': frozenset({'id', 'art', 'nach', 'dauer_s', 'v'}),
+    # seit KONZEPT 10.42, nur mit dem Szenarioschlüssel sensorkette (raumfahrt_sim prüft):
+    # die Radmessung kommt dauer_s lang nicht am Fahrtor an (der Treiber meldet sich weiter
+    # gesund, K-6v); die Motoren schweigen dauer_s lang und Amadeus steht (NOT-AUS am Gerät)
+    'radluecke': frozenset({'id', 'art', 'nach', 'dauer_s'}),
+    'motoren_stumm': frozenset({'id', 'art', 'nach', 'dauer_s'}),
+    # seit KONZEPT 10.42: Der Laser meldet dauer_s lang Punkte im Bereich, den er sonst nicht
+    # sieht (hinter dem Mast; punkte [x, y] in m um base_link). Sie bleiben als Marken in der
+    # lokalen Kostenkarte stehen, weil dort kein Strahl sie löscht: der vermutete Zustand der
+    # zehn Fahrten „Hindernis voraus“ in K-6v, Lauf 3 (nicht belegt).
+    'geisterpunkte': frozenset({'id', 'art', 'nach', 'dauer_s', 'punkte'}),
 }
+GEISTERPUNKTE_MAX = 40
+GEISTERPUNKTE_WEIT_M = 1.0
+GEISTERPUNKTE_DAUER_MAX_S = 10.0
+# Ereignisse der nachgespielten Sensorkette (raumfahrt_sensorkette) und ihre längste Dauer
+SENSORKETTE_ARTEN = ('radluecke', 'motoren_stumm')
+SENSORKETTE_DAUER_MAX_S = 30.0
 # Fremder Sender (seit Simulation F14): fest auf den Eingang Freikommen, nur gerade rückwärts.
 # Bereich: −0,05 (Entwurf 3.10, über der Grenze des Fahrtors 0,049) bis knapp unter null.
 FREMDSENDER_THEMA = '/cmd_vel_freikommen_raw'
@@ -910,6 +926,25 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
                                                  groesser=True)
         elif art in ('laserpause', 'odom_pause'):
             eintrag['dauer_s'] = _zahl(e.get('dauer_s'), f'{wo}.dauer_s', groesser=True)
+        elif art == 'geisterpunkte':
+            eintrag['dauer_s'] = _zahl(e.get('dauer_s'), f'{wo}.dauer_s', groesser=True)
+            if eintrag['dauer_s'] > GEISTERPUNKTE_DAUER_MAX_S:
+                raise ValueError(f'{wo}.dauer_s: höchstens {GEISTERPUNKTE_DAUER_MAX_S:g} s')
+            punkte = e.get('punkte')
+            if not isinstance(punkte, list) or not 1 <= len(punkte) <= GEISTERPUNKTE_MAX:
+                raise ValueError(f'{wo}.punkte: 1 bis {GEISTERPUNKTE_MAX} Punkte [x, y] erwartet')
+            eintrag['punkte'] = []
+            for i, p in enumerate(punkte):
+                if not isinstance(p, (list, tuple)) or len(p) != 2:
+                    raise ValueError(f'{wo}.punkte[{i}]: [x, y] erwartet')
+                p = [_zahl(v, f'{wo}.punkte[{i}]', minimum=-math.inf) for v in p]
+                if max(abs(v) for v in p) > GEISTERPUNKTE_WEIT_M:
+                    raise ValueError(f'{wo}.punkte[{i}]: weiter als {GEISTERPUNKTE_WEIT_M:g} m')
+                eintrag['punkte'].append(p)
+        elif art in SENSORKETTE_ARTEN:
+            eintrag['dauer_s'] = _zahl(e.get('dauer_s'), f'{wo}.dauer_s', groesser=True)
+            if eintrag['dauer_s'] > SENSORKETTE_DAUER_MAX_S:
+                raise ValueError(f'{wo}.dauer_s: höchstens {SENSORKETTE_DAUER_MAX_S:g} s')
         elif art == 'knoten_beenden':
             if e.get('knoten') not in erlaubt:
                 raise ValueError(f'{wo}.knoten: {e.get("knoten")!r} nicht erlaubt (nur Knoten '
@@ -962,6 +997,26 @@ def ereignisse_pruefen(ereignisse, anzahl_auftraege: int = 1, anzahl_tueren: int
             eintrag['frist_aus'] = _frist_aus(e['frist_aus'], f'{wo}.frist_aus')
         ids.append(kennung)
         aus.append(eintrag)
+    return aus
+
+
+def geisterpunkte_einsetzen(winkel, entfernung, punkte, laser_tf):
+    """Scan mit zusätzlichen Punkten (Ereignis geisterpunkte), rein.
+
+    ``winkel``, ``entfernung``: Strahlen im Rahmen des Lasers (gleichmäßig ab 0); ``punkte``:
+    [x, y] um base_link; ``laser_tf``: (x, y, z, Gier) base_link -> Laser. Jeder Punkt
+    belegt den nächsten Strahl und seine zwei Nachbarn, auch in der Mastmaske.
+    """
+    aus = np.array(entfernung, dtype=float, copy=True)
+    n = len(aus)
+    schritt = float(winkel[1]) - float(winkel[0])
+    c, s = math.cos(laser_tf[3]), math.sin(laser_tf[3])
+    for x, y in punkte:
+        dx, dy = float(x) - laser_tf[0], float(y) - laser_tf[1]
+        lx, ly = c * dx + s * dy, -s * dx + c * dy
+        i = int(round((math.atan2(ly, lx) - float(winkel[0])) % (2 * math.pi) / schritt))
+        for k in (i - 1, i, i + 1):
+            aus[k % n] = math.hypot(lx, ly)
     return aus
 
 

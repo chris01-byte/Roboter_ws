@@ -1,0 +1,835 @@
+{
+ "schema": 1,
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-22 nach Probeläufen: Die Störungen und Erwartungen standen vorher fest; nach dem ersten Lauf wurden nur Zeitpunkte angepasst (NOT-AUS und Abbruch erst, wenn die Raumfahrt schon wartete; eine Gegenprobe ohne unerreichbare spätere Aussetzer) und dem Start ohne Standort mehr Zeit gegeben. Ziel ist je Störung eine Fahrt, keine Quote.",
+ "bewertung": 2,
+ "zweck": "Selbst weiterfahren, Sensoren selbst heilen, Standort selbst suchen (KONZEPT 10.42): die Halte aus K-6v in der geschlossenen Simulation, mit nachgespielter Sensorkette statt der Abweichung am Fahrtor, auf dem erfundenen Grundriss G1 (Zimmerflucht, Türen 0,75, 0,70 und 0,66 m). Szenarien _vorher laufen mit den Schaltern von K-6v und zeigen, dass die Störung den Fehler von damals auslöst.",
+ "welt_aus": "g1_zimmerflucht.json",
+ "szenarien": [
+  {
+   "id": "nf_g1_aussetzer",
+   "beschreibung": "Die Radmessung kommt viermal nicht am Fahrtor an (0,4, 0,9, 1,6 und 0,6 s), der Treiber meldet sich gesund (K-6v). Amadeus hält jedes Mal an und fährt dieselbe Raumfahrt durch zwei schmale Türen (0,75 und 0,70 m) in den Salon weiter.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "sensorhalte_mindestens": 4,
+    "sensoren_nie_verriegelt": true
+   },
+   "ereignisse": [
+    {
+     "id": "r1",
+     "art": "radluecke",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.5
+     },
+     "dauer_s": 0.4
+    },
+    {
+     "id": "r2",
+     "art": "radluecke",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 1.5
+     },
+     "dauer_s": 0.9
+    },
+    {
+     "id": "r3",
+     "art": "radluecke",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 2.5
+     },
+     "dauer_s": 1.6
+    },
+    {
+     "id": "r4",
+     "art": "radluecke",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 4.0
+     },
+     "dauer_s": 0.6
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_aussetzer_vorher",
+   "beschreibung": "Gegenprobe zu nf_g1_aussetzer mit den Schaltern von K-6v und nur dem ersten Aussetzer (0,4 s): Die Sensoren sind nach gut 1 s wieder gesund, aber das Fahrtor bleibt für den Rest der Fahrt zu, die Raumfahrt scheitert.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true",
+    "einparken": "true",
+    "annaeherung": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "failed"
+    ],
+    "kein_kontakt": true,
+    "sensorhalte_mindestens": 1
+   },
+   "ereignisse": [
+    {
+     "id": "r1",
+     "art": "radluecke",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.5
+     },
+     "dauer_s": 0.4
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_person",
+   "beschreibung": "Eine Person geht 25 s lang 0,35 m vor Amadeus her und tritt dann zur Seite (K-6v: „danach nicht wieder losgefahren als die person weg war“).",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "sensoren_nie_verriegelt": true
+   },
+   "ereignisse": [
+    {
+     "id": "m1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.5
+     },
+     "mensch": {
+      "form": "geht_voraus",
+      "abstand_m": 0.35,
+      "dauer_s": 25.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_tuer_kurz_zu",
+   "beschreibung": "Die Tür zum Durchgang ist 45 s lang versperrt, länger, als Nav2 von sich aus wartet. Amadeus wartet und fährt dieselbe Raumfahrt weiter.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "wartet_mindestens": 1,
+    "sensoren_nie_verriegelt": true
+   },
+   "ereignisse": [
+    {
+     "id": "t1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ],
+     "entfernen_nach_s": 45.0
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_tuer_kurz_zu_vorher",
+   "beschreibung": "Gegenprobe zu nf_g1_tuer_kurz_zu mit den Schaltern von K-6v: Die Raumfahrt scheitert, bevor die Tür wieder frei ist.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true",
+    "einparken": "true",
+    "annaeherung": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "failed"
+    ],
+    "kein_kontakt": true
+   },
+   "ereignisse": [
+    {
+     "id": "t1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ],
+     "entfernen_nach_s": 45.0
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_tuer_bleibt_zu",
+   "beschreibung": "Die Tür zum Durchgang bleibt versperrt: Die Raumfahrt endet von selbst, 3 min nach dem letzten Fortschritt, mit einem Text, der sagt, was zu tun ist.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "failed"
+    ],
+    "kein_kontakt": true,
+    "wartet_mindestens": 1,
+    "meldung_beginnt": "Raumfahrt beendet: Amadeus kam 3 Minuten lang nicht weiter.",
+    "sensoren_nie_verriegelt": true
+   },
+   "ereignisse": [
+    {
+     "id": "t1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_alte_marken",
+   "beschreibung": "Hinter Amadeus stehen Marken in der lokalen Kostenkarte, die kein Laserstrahl mehr löscht („Hindernis voraus“, obwohl frei: vermutete Ursache von zehn Fahrten in K-6v). Er löscht sie selbst und fährt.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "wartet_mindestens": 1,
+    "sensoren_nie_verriegelt": true
+   },
+   "auftraege": [
+    {
+     "warte_auf": "zeit",
+     "pause_s": 4.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "g1",
+     "art": "geisterpunkte",
+     "nach": {
+      "bereit_s": 0.5
+     },
+     "dauer_s": 1.0,
+     "punkte": [
+      [
+       -0.13,
+       -0.2
+      ],
+      [
+       -0.13,
+       -0.175
+      ],
+      [
+       -0.13,
+       -0.15
+      ],
+      [
+       -0.13,
+       -0.125
+      ],
+      [
+       -0.13,
+       -0.1
+      ],
+      [
+       -0.13,
+       -0.075
+      ],
+      [
+       -0.13,
+       -0.05
+      ],
+      [
+       -0.13,
+       -0.025
+      ],
+      [
+       -0.13,
+       0.0
+      ],
+      [
+       -0.13,
+       0.025
+      ],
+      [
+       -0.13,
+       0.05
+      ],
+      [
+       -0.13,
+       0.075
+      ],
+      [
+       -0.13,
+       0.1
+      ],
+      [
+       -0.13,
+       0.125
+      ],
+      [
+       -0.13,
+       0.15
+      ],
+      [
+       -0.13,
+       0.175
+      ],
+      [
+       -0.13,
+       0.2
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_alte_marken_vorher",
+   "beschreibung": "Gegenprobe zu nf_g1_alte_marken mit den Schaltern von K-6v: Der Regler lehnt jeden Befehl ab, die Raumfahrt scheitert.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true",
+    "einparken": "true",
+    "annaeherung": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "failed"
+    ],
+    "kein_kontakt": true
+   },
+   "auftraege": [
+    {
+     "warte_auf": "zeit",
+     "pause_s": 4.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "g1",
+     "art": "geisterpunkte",
+     "nach": {
+      "bereit_s": 0.5
+     },
+     "dauer_s": 1.0,
+     "punkte": [
+      [
+       -0.13,
+       -0.2
+      ],
+      [
+       -0.13,
+       -0.175
+      ],
+      [
+       -0.13,
+       -0.15
+      ],
+      [
+       -0.13,
+       -0.125
+      ],
+      [
+       -0.13,
+       -0.1
+      ],
+      [
+       -0.13,
+       -0.075
+      ],
+      [
+       -0.13,
+       -0.05
+      ],
+      [
+       -0.13,
+       -0.025
+      ],
+      [
+       -0.13,
+       0.0
+      ],
+      [
+       -0.13,
+       0.025
+      ],
+      [
+       -0.13,
+       0.05
+      ],
+      [
+       -0.13,
+       0.075
+      ],
+      [
+       -0.13,
+       0.1
+      ],
+      [
+       -0.13,
+       0.125
+      ],
+      [
+       -0.13,
+       0.15
+      ],
+      [
+       -0.13,
+       0.175
+      ],
+      [
+       -0.13,
+       0.2
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_notaus_geraet",
+   "beschreibung": "Die Motoren schweigen 6 s lang (NOT-AUS am Gerät) mitten in der Fahrt. Danach fährt nichts von selbst wieder an (S); die Raumfahrt endet, und erst ein neuer Auftrag fährt.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "failed"
+    ],
+    "kein_kontakt": true,
+    "sensorhalte_mindestens": 1,
+    "keine_fahrt_nach": "aus",
+    "sensoren_nie_verriegelt": true
+   },
+   "ereignisse": [
+    {
+     "id": "aus",
+     "art": "motoren_stumm",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.8,
+      "mindest_v": 0.05
+     },
+     "dauer_s": 6.0
+    }
+   ],
+   "auftraege": [
+    {},
+    {
+     "raum": "Durchgang",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     },
+     "pause_s": 20.0,
+     "frist_s": 90.0
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_notaus_wartet",
+   "beschreibung": "NOT-AUS in der App, nachdem die Raumfahrt vor der versperrten Tür schon gewartet und es neu versucht hat: Sie ist damit beendet und läuft nach dem Lösen nicht wieder an, auch wenn die Tür frei wird (S).",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "canceled"
+    ],
+    "meldung": "NOT-AUS: Raumfahrt beendet.",
+    "kein_kontakt": true,
+    "wartet_mindestens": 1,
+    "ruhe_am_ende_s": 20.0,
+    "sensoren_nie_verriegelt": true
+   },
+   "ereignisse": [
+    {
+     "id": "t1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ],
+     "entfernen_nach_s": 90.0
+    },
+    {
+     "id": "n1",
+     "art": "notaus",
+     "nach": {
+      "ereignis": "t1",
+      "nach_s": 60.0
+     },
+     "loesen_nach_s": 5.0
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_abbruch_wartet",
+   "beschreibung": "„Fahrt abbrechen“ in der App, nachdem die Raumfahrt vor der versperrten Tür schon gewartet und es neu versucht hat: beendet, nichts läuft wieder an (S).",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "mission": [
+     "canceled"
+    ],
+    "kein_kontakt": true,
+    "wartet_mindestens": 1,
+    "ruhe_am_ende_s": 20.0,
+    "sensoren_nie_verriegelt": true
+   },
+   "ereignisse": [
+    {
+     "id": "t1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ],
+     "entfernen_nach_s": 90.0
+    },
+    {
+     "id": "a1",
+     "art": "abbrechen",
+     "nach": {
+      "ereignis": "t1",
+      "nach_s": 60.0
+     }
+    }
+   ]
+  },
+  {
+   "id": "nf_g1_start_mehrdeutig",
+   "beschreibung": "Start an einer Stelle, deren Laserbild im Stand nicht eindeutig ist (K-6v, Lauf 4: „braucht Hilfe“ gleich nach dem Start). Amadeus dreht sich oder fährt ein kurzes Stück, findet sich selbst und fährt dann die Raumfahrt.",
+   "start": [
+    9.25,
+    1.8,
+    1.0472
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420,
+    "lokalisierung_s": 300,
+    "start_s": 300
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "sensoren_nie_verriegelt": true
+   },
+   "start_mehrdeutig": true
+  },
+  {
+   "id": "nf_g1_versetzt",
+   "beschreibung": "0,5 s nach „bereit“ von Hand an die mehrdeutige Stelle im Salon getragen: Amadeus verliert den Standort, sucht mit kurzen Bewegungen, und ein Auftrag nach der Freigabe kommt an.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "selbst",
+    "wiederfinden_bewegung_scharf": "true",
+    "wiederfinden_heck_bestaetigt": "true",
+    "einparken": "true",
+    "annaeherung": "true",
+    "sensorheilung": "true",
+    "weiterfahren": "true"
+   },
+   "sensorkette": true,
+   "budgets": {
+    "fahrt_s": 420
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "lagefehler_nach_freigabe_max_m": 0.15,
+    "sensoren_nie_verriegelt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "ziel": [
+       9.25,
+       1.8,
+       1.0472
+      ]
+     }
+    }
+   ],
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Salon",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     },
+     "pause_s": 3.0,
+     "frist_s": 300.0
+    }
+   ]
+  }
+ ]
+}

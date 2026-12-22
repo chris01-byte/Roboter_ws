@@ -392,7 +392,9 @@ def test_stand_haelt_pruefsumme_des_stoerungsmoduls():
     stand = rs.stand_erfassen(rs.REPO, rs.MANIFEST, praefixe={}, gefunden={'module': {}})
     assert stand['sha256_module_sim'] == {
         'raumfahrt_stoerungen.py': rs.datei_sha256(HIER / 'raumfahrt_stoerungen.py'),
-        'raumfahrt_messgroessen.py': rs.datei_sha256(HIER / 'raumfahrt_messgroessen.py')}
+        'raumfahrt_messgroessen.py': rs.datei_sha256(HIER / 'raumfahrt_messgroessen.py'),
+        # seit KONZEPT 10.42: die nachgespielte Sensorkette
+        'raumfahrt_sensorkette.py': rs.datei_sha256(HIER / 'raumfahrt_sensorkette.py')}
 
 
 # ---------------------------------------------------------------------------
@@ -967,7 +969,9 @@ def test_ereignisse_pruefen_nimmt_jede_art_an():
         'versetzen', 'gaenger', 'kiste_hinter', 'sperre', 'laserpause', 'notaus', 'abbrechen',
         'odom_pause', 'knoten_beenden',
         # seit Simulation F14 (Paket Freikommen)
-        'fremdsender'}
+        'fremdsender',
+        # seit KONZEPT 10.42 (nachgespielte Sensorkette, alte Marken hinter dem Mast)
+        'radluecke', 'motoren_stumm', 'geisterpunkte'}
 
 
 class _Uhr:

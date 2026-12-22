@@ -4300,6 +4300,82 @@ Regler) als eigentliche Hebel, je zuerst auf G4 (und G1, G2), erst danach eine G
 echten Wohnung (KONZEPT 10.25). Dazu die Frage, ob die Eckenprüfung gegen die Gerade der
 Startlage messen soll (KONZEPT 2.29).
 
+## Nachgespielte Sensorkette, Weiterfahren und Stufe selbst (KONZEPT 10.42, 22.12.2026)
+
+Anlass: In K-6v verlor Amadeus etwa 13 von 31 Fahrten an der Sensorprüfung
+des Fahrtors. Die Simulation konnte das nicht zeigen: Sie schaltet die
+Prüfung in jedem Szenario ab (`SIM_ABWEICHUNG`, `require_hwt601_fusion`
+false).
+
+**Szenarioschlüssel `sensorkette`** (Vorgabe: fehlt, alles wie vorher). Mit
+ihm entfällt die Abweichung: Das Fahrtor prüft wie am Roboter, und ein
+eigener Prozess (`raumfahrt_sensorkette.py`) sendet, was dort drei
+Geräteknoten senden: Kreisel roh und Drehrate (je 100 Hz), Radmessung (alle
+60 ms) und die zwei Status (2 Hz). Den Zustand des Antriebs
+(`/base_hardware/state_json`, 50 Hz) sendet die Anlage, jetzt mit den Feldern,
+die die Prüfung liest (`antrieb_vertrag`). `sim_abweichungen` ist dann leer.
+Vereinfacht sind Rauschen und Drift des Kreisels (keine) und die Status
+(immer gesund).
+
+- `"sensorkette": true`: Kette ohne Aussetzer.
+- `"sensorkette": {"radluecken": {"saat": 7, "abstand_s": [15, 45],
+  "dauer_s": [0.25, 0.9]}}`: dazu ab „bereit“ zufällige Aussetzer der
+  Radmessung, mit der Saat wiederholbar.
+
+**Neue Ereignisse** (die ersten zwei nur mit `sensorkette`):
+
+| Art | Was geschieht |
+|---|---|
+| `radluecke` (`dauer_s`) | Die Radmessung kommt so lange nicht am Fahrtor an; der Treiber meldet sich weiter gesund (K-6v) |
+| `motoren_stumm` (`dauer_s`) | Die Motoren antworten nicht, Amadeus steht (NOT-AUS am Gerät) |
+| `geisterpunkte` (`dauer_s`, `punkte`) | Der Laser meldet Punkte im Bereich hinter dem Mast; sie bleiben als Marken in der lokalen Kostenkarte, weil dort kein Strahl sie löscht. Das bildet die **vermutete** Ursache von „Hindernis voraus, obwohl frei“ nach (K-6v, Lauf 3), nicht eine belegte |
+
+**Neue Schalter:** `wiederfinden=selbst` (nur mit
+`wiederfinden_heck_bestaetigt`), `sensorheilung` (nur mit `sensorkette`),
+`weiterfahren` (nur mit `sensorheilung` und Wiederfinden ab `pruefen`), je
+mit Nachweis, Modulen und Befehlskette wie die übrigen. Mit `weiterfahren`
+liest der mission_manager `/cmd_vel` mit und ist dort ein erwarteter
+Empfänger. `start_mehrdeutig: true` (nur mit `selbst`): Der Startplatz ist
+im Stand gerade nicht eindeutig; statt eines Fehlers der Vorprüfung ist das
+dann Vorbedingung.
+
+**Neue Schlüssel in `erwartet`** (nur mit `sensorkette`):
+`sensorhalte_mindestens` und `wartet_mindestens` (Vorbedingungen),
+`sensoren_nie_verriegelt` (F) und `keine_fahrt_nach` (S: nach
+`motoren_stumm` bis zum nächsten Auftrag kein Fahrbefehl ungleich null).
+
+**Warten auf den ersten Standort:** Beim Einschalten wartet die globale
+Kostenkarte (planner_server) auf `map -> base_link`, in Humble (1.1.20)
+ohne Frist, in Jazzy höchstens 60 s; danach startet Nav2 dort nicht mehr.
+Mit `wiederfinden=selbst` setzt die Zusatzdatei deshalb
+`initial_transform_timeout` 3600 s (`KARTE_WARTEN_S`), damit eine lange Suche
+nach dem Start wie am Roboter weiterläuft. `alle Lifecycle-Knoten aktiv`
+(Budget `start_s`) schließt diese Suche ein.
+
+Bewegungsfenster: Mit `selbst` darf Amadeus bei `ready` false auch gerade
+vorwärts fahren (höchstens 0,05 m/s, je Fenster höchstens 0,35 m, höchstens
+drei solche Fenster je Verlust), und beides auch, während eine Raumfahrt
+wartet; rückwärts nie.
+
+`ergebnis.json` hat dann den Block `sensorkette`: Halte (Beginn, Dauer,
+Grund), Zeit mit geschlossenem Fahrtor, Heilungen, Verriegelung, Aussetzer,
+Wartezeiten der Raumfahrt.
+
+**Manifest `raumfahrt_grundrisse/g1_selbst.json`** (13 Szenarien auf dem
+erfundenen Grundriss G1): je eine Störung aus K-6v mit den neuen Schaltern,
+dazu bei drei Störungen dieselbe Fahrt mit den Schaltern von K-6v als
+Gegenprobe (`…_vorher`, erwartet `failed`).
+
+```bash
+python3 tools/simulation/raumfahrt_sim.py --alle \
+  --manifest tools/simulation/raumfahrt_grundrisse/g1_selbst.json --ausgabe ORDNER
+```
+
+**Was die Simulation dabei nicht zeigt:** warum die Radmessung am Jetson zu
+spät kommt (Last), echte Lesefehler am RS485-Bus, die Selbstheilung von
+`base_hardware` (läuft hier nicht) und niedrige Gegenstände, die der Laser
+nicht sieht.
+
 ## Tests
 
 ```bash
