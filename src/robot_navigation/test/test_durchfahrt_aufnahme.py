@@ -71,7 +71,10 @@ class Anlage:
         for n in (self.knoten, self.hilfe):
             self.ausf.add_node(n)
         threading.Thread(target=self.ausf.spin, daemon=True).start()
-        assert self.dienste['fertig'].wait_for_service(timeout_sec=10.0)
+
+    def verbunden(self):
+        """Haben sich die Knoten gefunden (DDS)? Unter hoher Last manchmal nicht."""
+        return self.dienste['fertig'].wait_for_service(timeout_sec=10.0)
 
     def warte(self, bedingung, frist_s=10.0):
         ende = time.monotonic() + frist_s
@@ -163,13 +166,22 @@ class Anlage:
 
 @pytest.fixture
 def anlage(request):
-    rclpy.init()
-    a = Anlage(**getattr(request, 'param', {}))
-    try:
-        yield a
-    finally:
-        a.ende()
-        rclpy.shutdown()
+    # Unter hoher Last finden sich die Knoten manchmal nicht; das ist nicht, was hier geprüft
+    # wird: dann neu aufbauen, höchstens dreimal. Aufgeräumt wird immer, sonst scheiterte jeder
+    # folgende Test an rclpy.init().
+    for versuch in range(3):
+        rclpy.init()
+        a = None
+        try:
+            a = Anlage(**getattr(request, 'param', {}))
+            if a.verbunden():
+                yield a
+                return
+        finally:
+            if a is not None:
+                a.ende()
+            rclpy.shutdown()
+    pytest.fail('Knoten des Tests finden sich nicht (DDS), dreimal je 10 s gewartet')
 
 
 def test_handfahrt_wird_aufgenommen_geprueft_und_zur_karte_abgelegt(anlage):
