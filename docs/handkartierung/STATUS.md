@@ -28,8 +28,9 @@ Am Roboter ist davon noch nichts gelaufen; kein Auftrag.**
 - **Dabei gefunden:** Nach einem Start ohne Standort hätte sich Amadeus nicht
   bewegen können, weil Nav2 den Glätter erst nach dem Planer einschaltet;
   behoben (4e0f146).
-- **Tests (Cloud, Jazzy):** Simulation 639 bestanden; Vertrag der Startdatei 66; die neuen Tests der Pakete 1237 in einem Aufruf (Schritt 4 des Entwurfs). Berichtigung zu Commit c392da6: Die
-  Tests des Fahrtors waren 855 in zehn Dateien, davon 90 neu (dort steht
+- **Tests (Cloud, Jazzy):** Simulation 639 bestanden; neue Tests der Pakete 1237
+  in einem Aufruf (Schritt 4 des Entwurfs). Berichtigung zu Commit c392da6:
+  Die Tests des Fahrtors waren 855 in zehn Dateien, davon 90 neu (dort steht
   „709, davon 91 neu“).
 - **Nicht gemessen:** wie stark Amadeus drückt, wenn er beim Drehen hinten an
   etwas Festes stößt (10.18); er bricht nach höchstens etwa 2,5 s ab.

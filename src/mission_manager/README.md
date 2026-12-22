@@ -105,6 +105,35 @@ dann sucht er von selbst neu. Sucht er nicht neu: Start beenden und neu
 starten.“ Die Odometrie sieht beim Schieben nur die Drehung (K-6k).
 Tests: `test/test_standort_meldungen.py`.
 
+## Von selbst weiterfahren (KONZEPT 10.42, 22.12.2026)
+
+Schalter `weiterfahren` (Vorgabe `false`; dann wie vorher). Regeln und Texte
+stehen ohne ROS in `weiterfahrt.py`. Mit `true` (verlangt
+`enable_real_go_to_room`, `cancel_go_to_room_on_estop`,
+`report_localization_state` und den Namen `antriebsbefehl_topic`) behält der
+Dienst eine echte Raumfahrt, wenn Nav2 aufgibt:
+
+- Phase `wartet` (Zustand bleibt `running`; das Fahrtor lässt in dieser Phase
+  keinen Nav2-Befehl durch). Sobald Sensoren (`sensorstand_topic`), Standort
+  (dieselbe Regel wie für einen neuen Auftrag) und Nav2 bereit sind, leert er
+  die lokale Kostenkarte um Amadeus (`naehe_leeren_dienst`, 0,6 m nach jeder
+  Seite), wartet 1 s und schickt dasselbe Ziel neu. Pausen 2, 4, 6, 8, dann
+  10 s; nach einem Halt der Sensoren oder des Standorts 0,5 s.
+- **Endgültig zu Ende** ist die Fahrt bei Ankunft, NOT-AUS, „Fahrt
+  abbrechen“, geänderter Karte, Bewegung ohne Fahrbefehl, „braucht Hilfe“,
+  bleibend gesperrten Sensoren, Motoren, die länger als 3 s schwiegen,
+  Rädern, die trotz Befehl stehen, nach 180 s ohne Fortschritt (0,30 m), 15
+  Minuten, 40 Versuchen oder dem vierten Standortverlust.
+- `antriebsbefehl_topic` (im Start `/cmd_vel`) wird nur gelesen; der Dienst
+  sendet nie Fahrbefehle.
+- Der Status bekommt den Block `weiterfahrt` (ohne laufende Raumfahrt
+  `null`).
+
+`status_sparsam` (Vorgabe `false`): Rückmeldungen von Nav2 senden den ganzen
+Status höchstens fünfmal je Sekunde statt bis zu 100-mal; Zustands- und
+Phasenwechsel weiter sofort. Tests: `test/test_weiterfahrt.py`,
+`test/test_weiterfahren_knoten.py`.
+
 ## Read-only Vertrag zur semantischen Karte
 
 Der Manager abonniert transient-local:

@@ -321,3 +321,39 @@ späte Annahme eines verworfenen Auftrags gibt nie frei. Status mit Schalter:
 Aufträge, Grund, `help_text`, Leerung der Kostenkarte), den der
 `mission_manager` liest. Mit der Vorgabe `false` keine weiteren Parameter,
 kein Dienstnutzer, kein neuer Statusschlüssel.
+
+### Standort selbst suchen (Stufe `selbst`, KONZEPT 10.42, 22.12.2026)
+
+Alle Schalter Vorgabe `false`; gesetzt nur vom Start mit
+`wiederfinden:=selbst` und `wiederfinden_heck_bestaetigt:=true`.
+
+- `global_scan_localizer`: `several_views` rechnet die Laserbilder nach
+  Drehungen zusammen und nutzt den letzten bestätigten Ort
+  (`multi_view_match.py`; eine Annahme verlangt, dass nichts widerspricht,
+  `search_proof.py`). `settle_pose` rückt im Stand eine verrutschte Lage nach
+  (ab 8 cm oder 4°, höchstens dreimal je Halt, `pose_settle.py`). Er sendet
+  nie Fahrbefehle.
+- `localization_guard`: `persistent_search` wechselt Suchen im Stand und kurze
+  Bewegungen ab, auch vor der ersten Freigabe; nach höchstens drei Fenstern
+  jeder Art sucht er im Stand alle 30 s weiter. Er öffnet nur Fenster.
+- `localization_look_around`: `forward_step` erlaubt neben der Vierteldrehung
+  0,15 bis 0,30 m gerade vor mit 0,05 m/s, nur wo der Laser die Spur frei
+  sieht (`turn_area.py`).
+- `cmd_vel_mission_gate`: `allow_look_around_step` lässt genau das durch
+  (eigene Grenzen 0,35 m, 10°, 10 s, drei je Verlust), auch vor der ersten
+  Freigabe und während eine Raumfahrt wartet. Rückwärts nie.
+- Nach einem NOT-AUS oder wenn die Motoren länger als 3 s schwiegen, bewegt
+  sich bis zur nächsten Freigabe des Standorts oder einem neuen Auftrag
+  nichts von selbst; gesucht wird dann nur im Stand.
+
+### Fahrtor: Selbstheilung der Sensorprüfung (`hwt_selbstheilung`)
+
+Vorgabe `false`. Die Prüfung hält wie bisher sofort an (Altersgrenzen 0,20,
+0,35 und 0,18 s). Mit `true` gibt es keine Höchstzahl von Erholungen: Nach 1 s
+ununterbrochen gesunder Quellen (ab dem dritten Halt in 60 s: 5 s) geht das
+Tor wieder auf, eine laufende Raumfahrt geht weiter. Ein Befehl aus der Zeit
+des Halts gilt danach nicht mehr. Schwieg die Radmessung länger als 3 s,
+fährt nur ein neuer Auftrag. Vor jeder Entscheidung holt das Tor die neueste
+Radmessung selbst ab. Bleibend gesperrt wird nur, was keine Pause heilt
+(falsche Quelle, verlorene Kalibrierung). Status: Block `selbstheilung` auf
+`/fusion/hwt601/status_json`. Tests: `test/test_hwt_selbstheilung_tor.py`.
