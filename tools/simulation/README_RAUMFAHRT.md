@@ -469,8 +469,10 @@ nicht (1,10).
 
 Der Kern hängt `zusatz_parameter` an jeden seiner Knoten zuletzt an (nicht an
 Kartenserver und App-Dienste). Die Datei (`<Lauf>/jazzy_raumfahrt.yaml`)
-enthält in jedem Szenario genau diese zehn Schlüssel, im Analyseszenario
-`notaus_nur_tor` dazu genau einen elften (zweite Abweichung, unten);
+enthält in jedem Szenario genau diese elf Schlüssel (je weiterem Regler der
+Schalter `einparken` und `annaeherung` ein weiteres `stateful`), im
+Analyseszenario `notaus_nur_tor` dazu genau einen weiteren (zweite Abweichung,
+unten);
 `zusatz_pruefen` und die Tests
 `test_jazzy_zusatz_nur_format_und_genau_eine_sicherheitsabweichung` und
 `test_zweite_abweichung_nur_im_eigenen_szenario` erzwingen das. Welche
@@ -487,6 +489,7 @@ Abweichungen ein Lauf hatte, steht in `ergebnis.json` (`sim_abweichungen`).
 | behavior_server | `local_footprint_topic` | `local_costmap/published_footprint` | `footprint_topic` (gleicher Wert) | Jazzy-Name des Humble-Parameters |
 | collision_monitor | `StopVorne.points` | `"[[0.43, 0.25], [0.43, -0.25], [0.31, -0.25], [0.31, 0.25]]"` | `[0.43, 0.25, 0.43, -0.25, 0.31, -0.25, 0.31, 0.25]` | Jazzy liest Polygonpunkte als Text |
 | collision_monitor | `StopVorne.min_points` | `4` | `max_points: 3` | Humble hält bei mehr als `max_points`, Jazzy ab `min_points`: 3 + 1 |
+| controller_server | `FollowPath.stateful` (mit `einparken` auch `Durchfahrt`, mit `annaeherung` auch `Gerade`) | `false` | gibt es nicht | Der Regler von Jazzy (1.3.14) rastet am Ziel ein und dreht dann nur noch; Humble 1.1.20 nicht. Ohne diese Angleichung pendelte Amadeus am 22.12.2026 einmal fünf Minuten 16 cm vor dem Ziel |
 | cmd_vel_mission_gate | `require_hwt601_fusion` | `false` | `true` | **Sicherheitsabweichung in jedem Szenario**, siehe unten |
 | `/mission_manager` (voller Knotenname) | `cancel_go_to_room_on_estop` | `false`, **nur in `notaus_nur_tor`** | `true` | **zweite Sicherheitsabweichung, nur in diesem Analyseszenario**, siehe unten |
 
@@ -4565,7 +4568,7 @@ NOT-AUS-Kriterium als Kette beschrieben, genannte Einzeltests vorhanden),
 schnelle Gehäuseprüfung gegen die langsame Rechnung aus
 `sh_robustheit_welt`, Karte (Türöffnung exakt, Wände belegt, außen
 unbekannt, Kisten nicht in der Karte), 0,60-m-Regel für alle Startplätze und
-Fahrziele, Jazzy-Zusatzdatei (genau die zehn Schlüssel, Werte wie im Produkt,
+Fahrziele, Jazzy-Zusatzdatei (genau die elf Schlüssel, Werte wie im Produkt,
 jede weitere Änderung wird erkannt; die zweite Abweichung genau in
 `notaus_nur_tor`, nur mit `false`), starre Berührung, Laser (niedrige Kiste
 unsichtbar, hohe sichtbar, Mastmaske), Punkt auf dem Plan, Lage der Kiste im

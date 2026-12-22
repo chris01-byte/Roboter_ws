@@ -463,10 +463,14 @@ NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # nie eine Sicherheitsabweichung. Wer einträgt, ergänzt raumfahrt_sim.jazzy_zusatz im
 # selben Commit (Werte aus der Produktdatei); sonst fehlt der Schlüssel (Rückgabe 3).
 ZUSATZ_SCHLUESSEL_SCHALTER = {
+    # Weitere Regler desselben Typs: am Ziel nicht einrasten, wie Humble
+    # (raumfahrt_sim.ZIEL_EINRASTEN)
+    ('einparken', 'true'): {('controller_server', 'Durchfahrt.stateful'): 'format'},
     # Paket Annäherung: die zwei Bereiche aus kollisionsmonitor_annaeherung.yaml im Format von
     # Jazzy (min_points = max_points + 1; Punkte als Text nur für StopKontur, die Annäherung
     # nimmt die Kontur der lokalen Kostenkarte)
-    ('annaeherung', 'true'): {('collision_monitor', 'Annaeherung.min_points'): 'format',
+    ('annaeherung', 'true'): {('controller_server', 'Gerade.stateful'): 'format',
+                              ('collision_monitor', 'Annaeherung.min_points'): 'format',
                               ('collision_monitor', 'StopKontur.points'): 'format',
                               ('collision_monitor', 'StopKontur.min_points'): 'format'},
     # Stufe selbst: Beim Start ohne Standort wartet die globale Kostenkarte. Humble wartet ohne

@@ -285,6 +285,26 @@ def test_jazzy_zusatz_mit_annaeherung():
                for f in rs.zusatz_pruefen(anders, REPO, None, schalter))
 
 
+def test_regler_rastet_am_ziel_nicht_ein_wie_humble():
+    """Jeder Regler des Laufs; vergisst die Zusatzdatei einen, meldet es die Prüfung."""
+    for schalter, namen in ((None, ['FollowPath']),
+                            ({'einparken': 'true'}, ['FollowPath', 'Durchfahrt']),
+                            ({'einparken': 'true', 'annaeherung': 'true'},
+                             ['FollowPath', 'Durchfahrt', 'Gerade'])):
+        zusatz = rs.jazzy_zusatz(REPO, None, schalter)
+        assert zusatz['controller_server']['ros__parameters'] == {
+            n: {'stateful': False} for n in namen}
+        assert rs.zusatz_pruefen(zusatz, REPO, None, schalter) == []
+        zusatz['controller_server']['ros__parameters'][namen[-1]]['stateful'] = True
+        assert any('stateful' in f for f in rs.zusatz_pruefen(zusatz, REPO, None, schalter))
+        if schalter:
+            datei = ('nav2_annaeherung.yaml' if 'annaeherung' in schalter
+                     else 'nav2_einparken.yaml')
+            profil = yaml.safe_load((REPO / 'src' / 'robot_bringup' / 'config' / datei)
+                                    .read_text(encoding='utf-8'))
+            assert profil['controller_server']['ros__parameters']['controller_plugins'] == namen
+
+
 def test_zusatz_pruefen_findet_jede_weitere_aenderung():
     zusatz = rs.jazzy_zusatz(REPO)
     zusatz['controller_server'] = {'ros__parameters': {'FollowPath': {'desired_linear_vel': 0.2}}}
@@ -2198,7 +2218,7 @@ def test_bewerte_mit_schalter_neue_vorbedingungen_ohne_wie_vorher(manifest):
 def test_zusatz_mit_schalter_nur_format_und_dann_pflicht(monkeypatch):
     zusatz = rs.jazzy_zusatz(REPO)
     gesetzt = rs.schalter_fuer({'schalter': {'wiederfinden': 'suchen'}})
-    # Ohne Einträge: mit und ohne Schalter dieselben zehn Schlüssel
+    # Ohne Einträge: mit und ohne Schalter dieselben elf Schlüssel
     assert rs.zusatz_erlaubt(None, gesetzt) == rs.zusatz_erlaubt() == rs.ZUSATZ_SCHLUESSEL
     assert rs.zusatz_pruefen(zusatz, REPO, None, gesetzt) == []
     schluessel = ('behavior_server', 'neu.plugin')

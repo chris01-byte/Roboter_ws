@@ -72,10 +72,14 @@ def test_jeder_schalter_kennt_nur_seine_vorgabe_bis_ein_paket_eintraegt():
     assert set(mg.KNOTEN_MODULE_SCHALTER) == {'wiederfinden', 'freikommen', 'einparken',
                                               'sensorheilung', 'weiterfahren'}
     assert mg.PRUEFFUNKTION_SCHALTER == {}
-    # Formatschlüssel nur für das Paket Annäherung (test_annaeherung_eintraege) und die Stufe
-    # selbst (Warten auf den ersten Standort wie in Humble)
+    # Formatschlüssel nur für die Pakete Einparken (Regler rastet nicht ein, wie Humble) und
+    # Annäherung (test_annaeherung_eintraege) und die Stufe selbst (Warten auf den ersten
+    # Standort wie in Humble)
     assert set(mg.ZUSATZ_SCHLUESSEL_SCHALTER) == {('annaeherung', 'true'),
+                                                  ('einparken', 'true'),
                                                   ('wiederfinden', 'selbst')}
+    assert mg.ZUSATZ_SCHLUESSEL_SCHALTER[('einparken', 'true')] == {
+        ('controller_server', 'Durchfahrt.stateful'): 'format'}
     assert mg.ZUSATZ_SCHLUESSEL_SCHALTER[('wiederfinden', 'selbst')] == {
         ('/global_costmap/global_costmap', 'initial_transform_timeout'): 'format'}
     # Seit Simulation Commit 34 dreht mit heck_bestaetigt der Umsehen-Knoten bei ready false
@@ -3798,6 +3802,7 @@ def test_annaeherung_eintraege_wie_kern_und_dateien():
         erwartet[('collision_monitor', f'{name}.min_points')] = 'format'
         if monitor[name]['action_type'] != 'approach':
             erwartet[('collision_monitor', f'{name}.points')] = 'format'
+    erwartet[('controller_server', 'Gerade.stateful')] = 'format'
     assert mg.ZUSATZ_SCHLUESSEL_SCHALTER[('annaeherung', 'true')] == erwartet
     assert mg.KETTE_SCHALTER[('annaeherung', 'true')] == {}
     # ohne Einparken ungültig, mit Einparken gültig

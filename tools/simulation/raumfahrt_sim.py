@@ -325,8 +325,15 @@ ZUSATZ_SCHLUESSEL = {
     ('behavior_server', 'local_footprint_topic'): 'format',
     ('collision_monitor', 'StopVorne.points'): 'format',
     ('collision_monitor', 'StopVorne.min_points'): 'format',
+    ('controller_server', 'FollowPath.stateful'): 'format',
     ('cmd_vel_mission_gate', 'require_hwt601_fusion'): 'sim_abweichung',
 }
+# Der Regler (RPP) von Jazzy (1.3.14) merkt sich ab dem ersten Mal innerhalb der Zieltoleranz
+# „am Ziel“ und dreht dann nur noch zur Zielrichtung (stateful, Vorgabe true). Humble 1.1.20
+# kennt den Parameter nicht: Rutscht der geschätzte Ort beim Drehen wieder über die Toleranz,
+# fährt er noch einmal heran. Die Zielprüfung ist im Produkt ohne Gedächtnis (stateful False);
+# mit dem Einrasten pendelte Amadeus am 22.12.2026 fünf Minuten 16 cm vor dem Ziel.
+ZIEL_EINRASTEN = 'stateful'
 # Stufe selbst: Beim Start ohne Standort wartet die globale Kostenkarte (planner_server) beim
 # Einschalten auf map -> base_link: in Humble (1.1.20) ohne Frist, in Jazzy 60 s
 # (initial_transform_timeout), danach startet Nav2 nicht mehr. Damit es wie am Roboter wartet,
@@ -2106,6 +2113,17 @@ def _selbst_an(schalter: dict = None) -> bool:
     return (schalter or {}).get('wiederfinden') == 'selbst'
 
 
+def regler_namen(schalter: dict = None) -> tuple:
+    """Regler des controller_server mit diesen Schaltern (nav2_einparken.yaml,
+    nav2_annaeherung.yaml)."""
+    namen = ('FollowPath',)
+    if (schalter or {}).get('einparken') == 'true':
+        namen += ('Durchfahrt',)
+    if _annaeherung_an(schalter):
+        namen += ('Gerade',)
+    return namen
+
+
 def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = None,
                  sensorkette: bool = False) -> dict:
     """Jazzy-Zusatzdatei: nur Formatanpassungen und die dokumentierten Sicherheitsabweichungen.
@@ -2118,6 +2136,8 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = No
     - collision_monitor: Polygonpunkte als Text "[[x, y], ...]"; Jazzy hält
       ab min_points Punkten an, Humble bei mehr als max_points:
       min_points = max_points + 1;
+    - controller_server: jeder Regler mit stateful false (ZIEL_EINRASTEN): Der Regler von
+      Jazzy rastet am Ziel ein, der von Humble 1.1.20 kennt das nicht;
     - cmd_vel_mission_gate require_hwt601_fusion false: Sicherheitsabweichung
       in jedem Szenario ohne ``sensorkette``, nur Simulation (kein HWT601);
       mit ihr (nachgespielte Sensoren) entfällt der Schlüssel;
@@ -2151,6 +2171,8 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = No
         an = lade('src/robot_bringup/config/kollisionsmonitor_annaeherung.yaml')
         zusatz['collision_monitor']['ros__parameters'].update(
             _monitor_jazzy(an['collision_monitor']['ros__parameters']))
+    zusatz['controller_server'] = {'ros__parameters': {
+        name: {ZIEL_EINRASTEN: False} for name in regler_namen(schalter)}}
     if _selbst_an(schalter):
         zusatz[KOSTENKARTE_GLOBAL] = {
             'ros__parameters': {'initial_transform_timeout': KARTE_WARTEN_S}}
@@ -2167,7 +2189,7 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = No
 
 def zusatz_erlaubt(szenario_id: str = None, schalter: dict = None,
                    sensorkette: bool = False) -> dict:
-    """Erlaubte Schlüssel der Zusatzdatei: die zehn aus ZUSATZ_SCHLUESSEL für jedes
+    """Erlaubte Schlüssel der Zusatzdatei: die elf aus ZUSATZ_SCHLUESSEL für jedes
     Szenario, dazu die Abweichung aus SZENARIO_ABWEICHUNG genau dieses Szenarios und
     (seit S4) die Formatschlüssel der gesetzten Schalterwerte
     (ZUSATZ_SCHLUESSEL_SCHALTER; ohne gesetzten Schalter keiner). Einen Schlüssel des
@@ -2273,6 +2295,10 @@ def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None,
                     fehler.append(f'{name}: andere Punkte als im Produkt')
             if z.get('min_points') != int(cm[name]['max_points']) + 1:
                 fehler.append(f'{name}: min_points ist nicht max_points + 1')
+    regler = (zusatz.get('controller_server') or {}).get('ros__parameters') or {}
+    for name in regler_namen(schalter):
+        if not genau_wahrheitswert((regler.get(name) or {}).get(ZIEL_EINRASTEN), False):
+            fehler.append(f'{name}: {ZIEL_EINRASTEN} ist nicht false (Humble rastet nicht ein)')
     if _selbst_an(schalter):
         karte = (zusatz.get(KOSTENKARTE_GLOBAL) or {}).get('ros__parameters') or {}
         if karte != {'initial_transform_timeout': KARTE_WARTEN_S}:
