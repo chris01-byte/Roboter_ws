@@ -1037,7 +1037,7 @@ def test_verstummt_das_fahrtor_gilt_sein_letzter_befehl_noch_die_ruhezeit():
 def test_stockt_der_rechner_zaehlt_der_sprung_nicht():
     """Gegenpruefung 22.12.2026: Der Waechter bekam mitten in der Fahrt 0,9 bis 3 s keine
     Rechenzeit; danach liest er zuerst die Odometrie, dann die Befehle von davor."""
-    for stau in (ODOM_GAP_S + 0.05, 0.9, 3.15):
+    for stau in (0.4, 0.9, ODOM_GAP_S + 0.05, 3.15):
         regel = UnbiddenMotion()
         odometrie = Odometrie(regel)
         odometrie.schritt()
@@ -1065,6 +1065,23 @@ def test_langer_stau_mit_aufgelaufener_odometrie():
         odometrie.x += 0.0033
         assert regel.odom(now=odometrie.now, x=odometrie.x, y=0.0, yaw=0.0,
                           v=0.10, w=0.0) is None
+
+
+@pytest.mark.parametrize('abstand', [1.0, 2.2, 3.0])
+def test_haeufiger_kurzer_stau_macht_nicht_blind(abstand):
+    """Amadeus steht, jemand dreht ihn; dabei stockt der Waechter immer wieder 0,35 s."""
+    odometrie = Odometrie(UnbiddenMotion())
+    ausgeloest, beginn, naechster = [], None, abstand
+    while odometrie.now < 107.0:
+        if odometrie.now >= 100.0 + naechster:
+            odometrie.now += 0.35
+            naechster += abstand
+        odometrie.tor(False)
+        dreht = odometrie.now >= 102.0
+        beginn = odometrie.now if dreht and beginn is None else beginn
+        if odometrie.schritt(dyaw=0.015 if dreht else 0.0):
+            ausgeloest.append(odometrie.now)
+    assert ausgeloest and ausgeloest[0] - beginn < 0.7
 
 
 def test_kurze_pause_der_odometrie_ist_kein_stau():

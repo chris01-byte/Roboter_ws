@@ -2891,6 +2891,7 @@ def test_bewerte_pruefen_nur_mit_den_schluesseln(manifest):
             ({'freigabe_durch_lagepruefung': {'erste_freigabe_s': None, 'sperren': []}},
              'freigabe_nie_durch_lagepruefung'),
             ({'schatten': {'gelesen': True, 'ausloesungen': 1}}, 'schatten_nie'),
+            ({'schatten': {'gelesen': True, 'ausloesungen': 0, 'bewegungen': 1}}, 'schatten_nie'),
             ({'schatten': {'gelesen': False, 'ausloesungen': None}}, 'schatten_nie'),
             ({'ready_false': {'t_false_nach_s': 2.2, 'gestuetzt': False,
                               'weg_seit_bestaetigung_m': 0.1, 'bruecke_m': 0.3}},

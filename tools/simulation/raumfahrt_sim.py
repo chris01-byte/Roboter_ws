@@ -2934,8 +2934,9 @@ def bewerte(szenario: dict, m: dict):
     if e.get('schatten_nie'):
         # F: der Schatten „Bewegung ohne Befehl“ löst bis zum Ende der Beobachtung nie aus
         x = teil('schatten')
+        # (Schieben während des eigenen Umsehens zählt nur unter „bewegungen“)
         k['schatten_nie'] = x is not None and x.get('gelesen') is True \
-            and x.get('ausloesungen') == 0
+            and x.get('ausloesungen') == 0 and not x.get('bewegungen')
     if 'ready_false_binnen_s' in e:
         # F: ready false binnen der Grenze nach dem Ereignis, oder mit Art supported nach
         # höchstens der Brücke Weg, auch ohne Fallen im Stand (Entwurf 6.3: „Art supported,

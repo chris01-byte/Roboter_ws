@@ -109,9 +109,11 @@ STANDSTILL_LINEAR_MPS = 0.005
 STANDSTILL_ANGULAR_RADPS = 0.01
 # Kommt so lange keine Odometrie (30 Hz) an, stockte der Rechner: Die
 # aufgelaufenen Befehle liest der Waechter oft erst nach der aufgelaufenen
-# Odometrie. Bewegung gilt dann ``quiet_s`` lang als befohlen (Gegenpruefung
-# 22.12.2026: 0,9 s Stau in einer Fahrt galten als „ohne Fahrbefehl bewegt“).
-ODOM_GAP_S = 0.3
+# Odometrie. Bewegung gilt dann ``quiet_s`` lang als befohlen. Kuerzere Staus
+# deckt schon die Ruhezeit nach dem letzten Befehl; eine kleinere Grenze
+# machte den Waechter bei haeufigem Stau blind fuer Schieben (0,35 s alle 2 s:
+# nie bemerkt; Gegenpruefung 22.12.2026).
+ODOM_GAP_S = 1.5
 
 LOSS_KINDS = ('none', 'refuted', 'unconfirmed', 'unbidden', 'occluded', 'other')
 # Verluste, die eine neue Suche ausloesen. Verdeckte Sicht allein nicht: Die
