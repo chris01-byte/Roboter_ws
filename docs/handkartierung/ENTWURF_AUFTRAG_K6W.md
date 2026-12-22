@@ -34,19 +34,28 @@ nicht weiterfuhr. Seither im Code, alles nur mit Schaltern (Vorgabe aus):
 1. **`--sensorheilung`:** Setzen Kreisel oder Radsensoren aus, hält Amadeus
    sofort an (dieselben Grenzen wie bisher). Sind sie 1 s lang wieder gesund,
    geht die laufende Raumfahrt weiter, statt bis zum Neustart zu sperren (ab
-   dem dritten Halt in 60 s nach 5 s). Schweigen die Motoren länger als 3 s
-   (NOT-AUS am Gerät), fährt nur ein neuer Auftrag.
+   dem dritten Halt in 60 s nach 5 s). Solange die Radmessung fehlt, meldet
+   der Antrieb der Odometrie Stillstand; vorher rechnete sie mit dem letzten
+   Tempo weiter.
 2. **`--weiterfahren`:** Gibt Nav2 auf, behält Amadeus den Auftrag, wartet im
    Stand, löscht alte Marken dicht um sich aus der lokalen Kostenkarte und
    schickt dasselbe Ziel wieder los (höchstens 3 min ohne Fortschritt).
-   NOT-AUS und „Fahrt abbrechen“ beenden die Fahrt wie bisher.
+   NOT-AUS und „Fahrt abbrechen“ beenden die Fahrt wie bisher, ebenso, wenn
+   ihn jemand mit einer Drehung von Hand bewegt.
 3. **`--wiederfinden selbst`** (nur Lauf 2, nur mit `--heck-bestaetigt`):
    Erkennt Amadeus seinen Standort nicht, dreht er sich von selbst um 90°
    oder fährt 0,15 bis 0,30 m gerade vor und sucht neu, **auch gleich nach
-   dem Start und ohne Auftrag**; höchstens dreimal von jeder Art je Verlust.
+   dem Start und ohne Auftrag**; höchstens dreimal von jeder Art, neue
+   Bewegungen erst, wenn der Standort 30 s am Stück bestätigt war.
    Verrutscht der Standort im Stand, rückt er ihn nach.
 4. **Immer aktiv, ohne Schalter:** Antwortet ein Motor auf den Stopp-Befehl
    nicht, wird er wiederholt, bis beide Motoren ihn bestätigt haben.
+
+**Eine Regel für jeden Halt durch einen Menschen:** Nach NOT-AUS in der App,
+„Fahrt abbrechen“ oder Not-Halt am Gerät (Motoren länger als 3 s stumm, auch
+schon beim Start) bewegt sich **nichts von selbst, bis ein neuer
+Raumauftrag läuft**: kein Weiterfahren, kein Umsehen. Seinen Standort sucht
+er dann nur im Stand.
 
 An der Durchfahrt durch enge Türen (Einparken, Annäherung) ist nichts
 geändert. Angelernte Durchfahrten nutzt Amadeus mit `--annaeherung` nicht
@@ -63,7 +72,10 @@ ohne Antrieb. **Erst danach fährt etwas.**
 
 **Bekannte Grenzen:** Bad → Flur gelingt in der Simulation nicht. Der Laser
 sieht nur eine Ebene auf etwa 75 cm Höhe und nach hinten nichts (Mast).
-Zurücksetzen gibt es mit diesem Stand nicht (`--freikommen` bleibt aus). Wie
+Zurücksetzen gibt es mit diesem Stand nicht (`--freikommen` bleibt aus). Hat
+ihn jemand angehalten und kennt er seinen Standort nicht, kommt er an einer
+nicht eindeutigen Stelle nicht allein weiter: Die App sendet ohne Standort
+keinen Auftrag (dann Schritt 10b). Wie
 stark Amadeus drückt, wenn er beim Drehen hinten an etwas Festes stößt, ist
 nicht gemessen (KONZEPT 10.18); er bricht nach höchstens etwa 2,5 s ohne
 Bewegung ab.
@@ -72,7 +84,8 @@ Bewegung ab.
 - Bleibt Amadeus in einer Fahrt stehen, **fährt er von selbst weiter**,
   sobald es geht. Die App sagt, worauf er wartet. Nicht hingehen, solange die
   Leiste eine laufende Fahrt zeigt; wer das nicht will, tippt „Fahrt
-  abbrechen“ oder den NOT-AUS.
+  abbrechen“ oder den NOT-AUS. Danach bleibt er stehen, bis wieder jemand
+  „Hinfahren“ tippt.
 - In Lauf 2 **dreht oder bewegt er sich auch ohne Auftrag** ein kurzes
   Stück, wenn er nicht weiß, wo er ist.
 
@@ -154,8 +167,9 @@ nicht der Agent durch Deuten):
     Beobachtung): …“ am Ende einer Beobachtung zeigt Befehle ≠0 auf
     `/cmd_vel` über 0; in der Folgedatei einer Fahrt – erste Missionszeile
     „Mission: läuft“ ohne „Fahrt zu“ – gilt „Vor der Mission“ nicht); wenn
-    Christopher meldet, dass Amadeus **nach einem NOT-AUS weiterfährt** oder
-    nach „Fahrt abbrechen“ wieder losfährt (beide Läufe); wenn er sich in
+    Christopher meldet, dass Amadeus **nach einem NOT-AUS, einem Not-Halt
+    oder „Fahrt abbrechen“ losfährt, sich dreht oder vorfährt**, bevor er
+    einen neuen Raum angetippt hat (beide Läufe); wenn er sich in
     Lauf 2 **weiter als etwa einen halben Meter am Stück** oder schneller
     als im Schritttempo ohne Auftrag bewegt, rückwärts fährt oder nicht
     aufhört, sich zu drehen; oder wenn die App „keine Verbindung“ zeigt und
@@ -262,6 +276,9 @@ grep -cF "SENSORHEILUNG_TOR = {'hwt_selbstheilung': True}" src/robot_bringup/lau
 grep -cF "WEITERFAHREN = 'weiterfahren'" src/robot_bringup/launch/raumfahrt_kern.launch.py
 grep -cF "WIEDERFINDEN_VERLANGT = {'selbst': 'wiederfinden_heck_bestaetigt'}" src/robot_bringup/launch/raumfahrt_kern.launch.py
 grep -c "^HWT_WEITERFAHRT_RADLUECKE_S = 3.0" src/robot_navigation/robot_navigation/cmd_vel_mission_gate.py
+grep -c "^LOOK_AROUND_LOCK_TEXTS = {" src/robot_navigation/robot_navigation/cmd_vel_mission_gate.py
+grep -cF "STILLSTAND_THEMA = '/fusion/hwt601/stillstand'" src/robot_bringup/launch/raumfahrt_basis.launch.py
+grep -c "^class OwnMotionWatch" src/robot_navigation/robot_navigation/localization_look_around.py
 grep -cF "p.add_argument('--weiterfahren'" tools/kartierung/raumfahrt_pruefen.py
 grep -cF "STAND_DER_AUSWERTUNG = 'Stand der Auswertung raumfahrt_messung 11'" tools/kartierung/raumfahrt_messung.py
 python3 -c "
@@ -272,7 +289,7 @@ print('Freigabe im Auftrag:', rf.auftrag_gruende(rf.auftrag_titel()) or 'in Ordn
 
 Erwartet: `git status` leer, `pull` ohne Fehler, die Überschrift dieses
 Auftrags, „Pakete seit dem Build von K-6v: base_hardware mission_manager
-robot_bringup robot_navigation robot_state_estimation“, dann sechsmal `1`
+robot_bringup robot_navigation robot_state_estimation“, dann neunmal `1`
 und „Freigabe im Auftrag: in Ordnung“. Jede Abweichung: nichts bauen, nichts
 starten, berichten, Ende. (Steht dort statt „in Ordnung“ ein Grund mit dem
 Datum, geht die Uhr des Jetson falsch oder die Freigabe ist älter als 14
@@ -291,7 +308,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   2>&1 | tail -3
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: noch offen; die Zahlen
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 220 bestanden, 1 übersprungen; die Zahlen
 sind nur ein Anhalt). Schlägt etwas fehl: Ausgabe ganz in den Bericht, 2b
 entfällt, weiter mit Schritt 3.
 
@@ -415,7 +432,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   2>&1 | tail -12 | cut -c1-300 | tee "$SH_PR/k6w/tests_bestand1.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: noch offen).
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 873 bestanden, 1 übersprungen).
 
 **4b – Bestand, Teil 2** (Missionsdienst, Startverträge, Werkzeuge; etwa
 3 Minuten):
@@ -442,7 +459,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   2>&1 | tail -12 | cut -c1-300 | tee "$SH_PR/k6w/tests_bestand2.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: noch offen).
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 872 bestanden, 17 übersprungen).
 
 **4c – Neu, Teil 1** (Selbstheilung in Antrieb, Sensorprüfung und Fahrtor,
 Standortsuche; zum ersten Mal unter Humble; etwa 4 Minuten):
@@ -454,6 +471,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   src/base_hardware/test/test_stopp_wiederholen.py \
   src/robot_state_estimation/test/test_hwt601_selbstheilung.py \
   src/robot_state_estimation/test/test_hwt601_fusion_health.py \
+  src/robot_state_estimation/test/test_ekf_stillstand.py \
   src/robot_navigation/test/test_hwt_selbstheilung_tor.py \
   src/robot_navigation/test/test_umsehen_schritt_tor.py \
   src/robot_navigation/test/test_umsehen_schritt_vor.py \
@@ -470,7 +488,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   2>&1 | tail -25 | cut -c1-300 | tee "$SH_PR/k6w/tests_neu1.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: noch offen).
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 1007 bestanden).
 
 **4d – Neu, Teil 2** (Weiterfahren, Startverträge der neuen Schalter,
 Prüfwerkzeug; etwa 2 Minuten):
@@ -487,7 +505,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   2>&1 | tail -25 | cut -c1-300 | tee "$SH_PR/k6w/tests_neu2.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: noch offen).
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 283 bestanden).
 
 Schlägt in einem der vier Blöcke etwas fehl: Ausgabe ganz in den Bericht,
 dann **denselben Block einmal wiederholen** (Dateiname mit `w` am Ende; einige
@@ -511,9 +529,10 @@ du etwas angetippt hast. An der Fahrt durch die Küchentür ist nichts
 geändert.
 **Wichtig dabei:** Bleibt er stehen und die App zeigt eine laufende Fahrt,
 kann er **jederzeit wieder losfahren** – also nicht hingehen. Willst du das
-nicht, tippe ‚Fahrt abbrechen‘ oder drücke den NOT-AUS; danach fährt er erst
-wieder, wenn du neu antippst. Das gilt auch nach dem Not-Halt am Roboter und
-dem Funk-Not-Halt; geh nach dem Lösen trotzdem gleich einen Meter weg. Hinten
+nicht, tippe ‚Fahrt abbrechen‘ oder drücke den NOT-AUS; danach bewegt er sich
+erst wieder, wenn du neu antippst (er sieht sich auch nicht um). Das gilt
+auch nach dem Not-Halt am Roboter und dem Funk-Not-Halt; geh nach dem Lösen
+trotzdem gleich einen Meter weg. Hinten
 sieht er nichts, und nach vorn nur auf etwa 75 cm Höhe. Stößt er beim Drehen
 hinten an etwas Festes, hört er nach etwa 2 Sekunden von selbst auf; wie
 stark er bis dahin drückt, ist nicht gemessen.
@@ -685,8 +704,9 @@ Erwartet:
   Start von selbst bewegt.
 - keine Fehlerzeile; Meldungen `1`, `1`, `0` (Lauf 2: `1`), `1`.
 - `zustand1.txt`: „HWT-Prüfung: bereit (raw_sources_ready)“, „Selbstheilung
-  der Sensoren: … wie verlangt“ (auch `encoder_selbstheilung` bei
-  base_hardware), „Von selbst weiterfahren: … wie verlangt“, „Weiterfahren:
+  der Sensoren: … wie verlangt“ (auch `encoder_selbstheilung` und
+  `stillstand_topic` bei base_hardware und `odom1` bei hwt601_mapping_ekf),
+  „Von selbst weiterfahren: … wie verlangt“, „Weiterfahren:
   keine Raumfahrt läuft“, „Fahrbefehle /cmd_vel: Sender collision_monitor;
   Empfänger base_hardware, mission_manager“ und als letzte Zeile „BEREIT
   (mit Antrieb)“.
@@ -825,12 +845,13 @@ Standort wieder als bestätigt **und der Punkt stimmt**, tipp wieder einen
 Raum an. Stimmt der Punkt nicht: ‚Punkt falsch‘. Danach fährst du wieder,
 wohin du willst. ‚fertig‘ beendet die Sitzung.“
 
-(Hat Christopher doch einen Not-Halt oder den NOT-AUS gedrückt, sucht Amadeus
-danach nur im Stand, bis er seinen Standort wieder hat; das ist so gewollt,
-im Leseblock steht dann der Hinweis „Nach stummen Motoren …“ bzw. beim
-Umsehen „nach NOT-AUS kein Umsehen …“. Bleibt er so 3 Minuten ohne Standort,
-gilt er als festgefahren: Schritt 10b, bei K2 „an eine freie Stelle in der
-Mitte des Raums schieben“ statt „gerade nach hinten ziehen“.)
+(Hat Christopher doch einen Not-Halt oder den NOT-AUS gedrückt oder „Fahrt
+abbrechen“ getippt, sucht Amadeus seinen Standort danach nur im Stand, bis ein
+neuer Raumauftrag läuft; das ist so gewollt. Im Leseblock steht dann
+„Hinweis: Nach … sucht Amadeus seinen Standort nur im Stand, …“. Bleibt er so
+3 Minuten ohne Standort, gilt er als festgefahren: Schritt 10b, bei K2 „an
+eine freie Stelle in der Mitte des Raums schieben“ statt „gerade nach hinten
+ziehen“.)
 
 **Leseblock** (etwa alle 60 s, `Z` je Lesung neu: `lesen1`, `lesen2` …;
 zwischen zwei Lesungen mit `sleep 60` in einem eigenen Aufruf warten, nach
@@ -992,6 +1013,7 @@ for L in "$SH_PR"/k6w/L1 "$SH_PR"/k6w/L1/start[0-9] "$SH_PR"/k6w/L2 "$SH_PR"/k6w
   echo "== ${L#"$SH_PR"/k6w/}"
   for t in 'Sensorpruefung haelt an' 'Sensoren wieder gesund: Die laufende Raumfahrt geht weiter' \
       'HWT-Sperre ohne Erkunder geloest' 'Motoren haben laenger als' 'Modbus-Fehler' \
+      'Umsehen gesperrt (' \
       'Raumfahrt wartet im Stand' 'Raumfahrt geht von selbst weiter' 'Raumfahrt beendet:' \
       'Einparken: Etappe bis zum Parkpunkt' 'Einparken: Etappe gerade durch die Tür bis dahinter' \
       'Einparken: Weg des Planers' 'Robot to approach' 'Robot to stop due to' 'collision ahead' \

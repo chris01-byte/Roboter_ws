@@ -3571,9 +3571,12 @@ Warteschlange alt werden zu lassen. Auch `base_hardware` heilt sich nach
 einem Lesefehler selbst (Schalter `encoder_selbstheilung`). Bleibend gesperrt
 wird nur, was keine Pause heilt (falsche Quelle, verlorene Kalibrierung, ein
 Treiber, der sich selbst verriegelt).
-**Ausnahme, bewusst:** Schweigen die Motoren länger als 3 s, war das
-vielleicht ein Mensch (NOT-AUS am Gerät, Stecker). Wer ihn löst, rechnet
-nicht damit, dass Amadeus losfährt. Dann fährt nur ein neuer Auftrag.
+Stockt nur der Rechner, beginnt die Heilung sofort: 0,2 s Stau halten ihn
+0,3 s auf statt gut 2 s. Solange die Radmessung fehlt, meldet der Antrieb dem
+Filter der Odometrie „Stillstand“. Ohne das rechnete der Filter mit dem
+letzten Tempo weiter: in 6 s Pause 60 cm, die Amadeus nie gefahren ist (am
+echten Filter gemessen); mit der Meldung sind es gut 2 cm. Die Sensorprüfung
+des Fahrtors sieht diese Meldung nicht.
 
 **2. `--weiterfahren`: dieselbe Raumfahrt geht weiter.** Gibt Nav2 auf,
 bleibt der Auftrag bestehen (Phase „wartet“; das Tor lässt dann keinen
@@ -3581,10 +3584,14 @@ Fahrbefehl durch). Sobald Sensoren, Standort und Nav2 bereit sind, löscht
 Amadeus alte Marken im Umkreis von 0,6 m aus der lokalen Kostenkarte,
 wartet 1 s und schickt dasselbe Ziel wieder los; Pausen 2, 4, 6, 8, dann
 10 s. **Beendet** wird die Fahrt bei NOT-AUS, „Fahrt abbrechen“, geänderter
-Karte, Bewegung ohne Fahrbefehl, „braucht Hilfe“, stummen Motoren, Rädern,
-die trotz Befehl stehen (er steht an etwas, das der Laser nicht sieht), nach
-3 min ohne Fortschritt, 15 min insgesamt, 40 Anläufen oder dem vierten
-Standortverlust. Die App sagt jeweils, worauf er wartet oder was zu tun ist.
+Karte, Bewegung ohne Fahrbefehl (jemand schiebt ihn, auch während er seinen
+Standort sucht oder sich dafür selbst bewegt), „braucht Hilfe“, stummen
+Motoren, Rädern, die trotz Befehl stehen (er steht an etwas, das der Laser
+nicht sieht), nach 3 min ohne Fortschritt, 15 min insgesamt, 40 Anläufen oder
+dem vierten Standortverlust. Die App sagt jeweils, worauf er wartet oder was
+zu tun ist. Der Schalter
+verlangt `--sensorheilung` und `--bewegung-scharf`: Nur damit merkt Amadeus,
+dass ihn jemand bewegt hat.
 
 *Warum das Löschen hinter dem Mast nichts Gefährliches verdeckt:* Der Laser
 sieht alles außer dem Abschnitt von 146° bis 214° (hinten). Nav2 fährt nie
@@ -3601,13 +3608,25 @@ ohnehin am Laser selbst.
   den letzten bestätigten Ort. Sie gilt auch an schmalen Stellen, an denen
   nur der Umriss Platz hat (vorher erst ab 0,40 m Freiraum: das schloss je
   Grundriss 10 bis 48 % der möglichen Stellen aus).
-- Findet er sich im Stand nicht, dreht er sich um 90° (höchstens 3-mal je
-  Verlust, 0,15 rad/s) oder fährt 0,15 bis 0,30 m gerade vor (höchstens
-  3-mal, 0,05 m/s, nur mit freiem Weg im Laser, nie rückwärts) und sucht
-  neu. Danach sucht er im Stand alle 30 s weiter; „braucht Hilfe“ ist kein
-  Ende mehr.
+- Findet er sich im Stand nicht, dreht er sich um 90° (höchstens 3-mal,
+  0,15 rad/s) oder fährt 0,15 bis 0,30 m gerade vor (höchstens 3-mal,
+  0,05 m/s, nur mit freiem Weg im Laser, nie rückwärts) und sucht neu. Wo der
+  Laser gar nichts misst (schwarze oder spiegelnde Flächen, Glas), fährt er
+  nicht hin. Neue Bewegungen gibt es erst, wenn der Standort 30 s am Stück
+  bestätigt war. Danach sucht er im Stand alle 30 s weiter; „braucht Hilfe“
+  ist kein Ende mehr.
 - Im Stand rückt er einen verrutschten Standort nach (ab 8 cm oder 4°,
   höchstens 3-mal je Halt), statt auf die nächste Bewegung zu warten.
+
+**Nach einem Halt durch einen Menschen bewegt sich nichts von selbst, bis ein
+neuer Auftrag läuft.** Das gilt für NOT-AUS und „Fahrt abbrechen“ in der App
+und für den Not-Halt am Gerät (die Motoren antworten länger als 3 s nicht,
+auch schon beim Start). Wer ihn löst, rechnet nicht damit, dass Amadeus
+losfährt oder sich umsieht. Auch ein wiedergefundener Standort hebt die
+Sperre nicht auf; bis zum neuen Auftrag sucht er nur im Stand, und die App
+nennt den Grund. Einen Auftrag, den ein NOT-AUS getroffen hat, lässt das
+Fahrtor nie weiterfahren. Die Sperre des Umsehens gilt auch in der Stufe
+`umsehen` ohne die anderen Schalter (nur in Richtung Stillstand).
 
 **Das hebt frühere Entscheidungen auf, nur mit diesen Schaltern:** 10.22
 (nach einem Sensor-Halt fährt nur ein neuer Auftrag) und aus 10.16 „Nach dem
@@ -3629,13 +3648,53 @@ Haustiere und Treppen (die Laserebene sieht sie nicht), ein steckendes
 Ladekabel, Stellen ohne Platz zum Drehen und Vorfahren (etwa 100 von 300
 gemessenen Stellen dicht an Wänden; dort bleibt die Suche im Stand), und
 eine Lage, die über längere Zeit nur „gestützt“ oder „verdeckt“ ist, startet
-noch keine Suche. **Nach einem NOT-AUS oder Not-Halt** sucht er seinen
-Standort nur im Stand, bis er ihn hat oder ein neuer Auftrag fährt: Das
-Lösen eines Halts darf nichts von selbst in Bewegung setzen. Weil die App
-ohne Standort keinen Auftrag sendet, kommt er dann an einer nicht eindeutigen
-Stelle nicht allein weiter (schieben oder neu starten). Vorschlag für später:
-Die App erlaubt „Hinfahren“ auch ohne Standort, und dieser neue Auftrag gilt
-als Erlaubnis, dass er sich zuerst umsieht (braucht eine neue App-Fassung).
+noch keine Suche. **Nach einem Halt durch einen Menschen ohne Standort:** Die
+App sendet ohne Standort keinen Auftrag. An einer nicht eindeutigen Stelle
+kommt er dann nicht allein weiter (schieben oder neu starten). Vorschlag für
+später: Die App erlaubt „Hinfahren“ auch ohne Standort, und dieser neue
+Auftrag gilt als Erlaubnis, dass er sich zuerst umsieht (braucht eine neue
+App-Fassung). Gerades Schieben ohne Drehung bemerkt er weiter nicht.
+
+**Unabhängige Gegenprüfung (22.12.2026).** Ein zweiter Prüfer, der die
+Änderungen nicht geschrieben hatte, fand acht Lücken, obwohl alle Tests grün
+waren. Alle sind behoben, je mit Test:
+
+| Befund | Abhilfe | Commit |
+|---|---|---|
+| Not-Halt am Gerät schon beim Start gedrückt: Lösen hätte eine wartende Fahrt in Gang gesetzt | Schweigen ab dem Start zählt; kein Auftrag, solange die Sensoren noch nie bereit waren | 9731a4d |
+| „Fahrt abbrechen“ hielt das Umsehen nicht an; NOT-AUS bei bekanntem Standort sperrte es nicht | eine Regel für jeden Halt durch einen Menschen (oben) | 9731a4d |
+| Lehnte Nav2 den Abbruch ab, fuhr die Raumfahrt weiter | nach „Fahrt abbrechen“ bleibt das Fahrtor zu | 9731a4d |
+| Schieben während der Standortsuche beendete die wartende Fahrt nicht | Schieben ist dann die Ursache; `--weiterfahren` nur mit `--bewegung-scharf` | e02e8dc |
+| `/odom` lief bei Pausen der Radsensoren weiter | Meldung „Stillstand“ an den Filter | 7eaf7ad |
+| Strahlen ohne Echo galten beim Schritt vorwärts als frei | mindestens die Hälfte je 10° braucht ein Echo | 3195f41 |
+| jede kurze Freigabe gab neue Bewegungen | erst nach 30 s am Stück | b46cb8f |
+
+Nicht widerlegen konnte er: kein alter Fahrbefehl nach einer Heilung, die
+Grenzen des Umsehens, kein Nav2-Befehl während des Wartens, die Wiederholung
+des Stopps, und dass ohne die Schalter alles wie vorher läuft.
+
+**Zweite Gegenprüfung, nur dieser Abhilfen (22.12.2026).** Sie fand sieben
+weitere Punkte, vier davon wichtig. Drei der vier treten auf, wenn der
+Rechner kurz stockt; damit ist am Jetson zu rechnen (2.47).
+
+| Befund | Abhilfe | Commit |
+|---|---|---|
+| Stau über 0,18 s: Die Radmessung fehlte gut 2 s, `/odom` lief 13 bis 17 cm weiter, die Fahrt endete als „geschoben“ | die Heilung beginnt sofort | f89db82 |
+| Stau im Wächter (0,9 s) oder im Fahrtor (0,7 s) galt als „geschoben“ | ein Fahrbefehl gilt noch 2 s, nach einer Lücke in der Odometrie ebenso | 78877d9 |
+| Stau genau beim NOT-AUS: Derselbe Auftrag fuhr nach dem Lösen weiter | das Fahrtor merkt sich die Nummer des getroffenen Auftrags; der Missionsdienst meldet den NOT-AUS auch | bb7320a |
+| Schieben, während er sich selbst umsieht, blieb unbemerkt | der Knoten vergleicht mit seinem eigenen Befehl (mehr als 10° oder 4 cm daneben) | b7a55ea |
+| Die App kündigte gesperrte Bewegungen an und fragte beim Start nach dem Not-Halt, wenn nur der Kreisel noch rechnete | der Grund kommt durch | b7a55ea |
+| Not-Halt schon vor dem Start gedrückt und in den ersten 3 s gelöst: zählt nicht als Halt | nicht geändert, bekannte Grenze; Amadeus bewegt sich frühestens nach der ersten erfolglosen Suche | – |
+
+Die Nachprüfung dieser Abhilfen fand noch eine wichtige Stelle: Bei häufigem
+kurzem Stau (0,35 s alle 2 s) hätte der Wächter Schieben nie bemerkt; mit
+einer anderen Grenze (1,5 statt 0,3 s) merkt er es nach 0,2 bis 0,4 s
+(e0451b4). In 560 nachgerechneten eigenen Schritten hielt er keine
+eigene Bewegung für Schieben, auch nicht mit trägen Rädern und Aussetzern;
+Drehen von Hand ab 20° blieb in keinem von 360 Fällen unbemerkt. Bekannte
+Grenze: Fällt der Kreisel beim eigenen Drehen länger als etwa 1,6 s aus, gilt
+das als Schieben und beendet die wartende Fahrt. In der Stufe `umsehen` nennt
+die App bei gesperrter Bewegung noch „Drehen blockiert“.
 
 **Am Roboter** läuft das erst mit einem neuen Auftrag (K-6w) und eigener
 Freigabe; die Freigabe 10.41 galt nur für K-6v.

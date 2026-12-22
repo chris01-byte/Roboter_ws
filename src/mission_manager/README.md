@@ -128,13 +128,16 @@ Dienst eine echte Raumfahrt, wenn Nav2 aufgibt:
 - `antriebsbefehl_topic` (im Start `/cmd_vel`) wird nur gelesen; der Dienst
   sendet nie Fahrbefehle.
 - Solange die Sensorprüfung seit dem Start noch nie gesund war (Not-Halt am
-  Gerät gedrückt), nimmt er keinen Auftrag an.
+  Gerät gedrückt, Kreisel rechnet sich noch ein), nimmt er keinen Auftrag an
+  und nennt die Sensoren, die fehlen.
 - Der Status bekommt den Block `weiterfahrt` (ohne laufende Raumfahrt
   `null`).
 
 Mit `report_localization_state` stehen im Status außerdem `auftrag_nr` (zählt
 angenommene Aufträge) und `vom_nutzer_beendet` (`true` ab „Fahrt abbrechen“
-bis zum nächsten angenommenen Auftrag). Das Fahrtor sperrt damit das Umsehen.
+oder einem NOT-AUS bis zum nächsten angenommenen Auftrag, auch im Leerlauf).
+Das Fahrtor sperrt damit das Umsehen, auch wenn es den NOT-AUS selbst
+verpasst hat.
 Nach „Fahrt abbrechen“ öffnet auch dann keine Rückmeldung das Fahrtor wieder,
 wenn Nav2 den Abbruch ablehnt.
 

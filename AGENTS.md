@@ -93,6 +93,8 @@ KONZEPT 10.42, 2.48), am Roboter noch nicht gelaufen: `--sensorheilung`,
 `--weiterfahren` und `--wiederfinden selbst`. **Mit ihnen fährt Amadeus nach
 einem Halt von selbst wieder an und bewegt sich mit `selbst` auch gleich nach
 dem Start ohne Auftrag;** wer sie startet, sagt das vorher jedem im Raum.
+Nach NOT-AUS, „Fahrt abbrechen“ oder Not-Halt bewegt er sich erst wieder mit
+einem neuen Raumauftrag.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Sitzung mit Antrieb braucht eine eigene festgehaltene Freigabe

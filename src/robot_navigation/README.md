@@ -254,8 +254,10 @@ Mit zusätzlich `unbidden_motion_watch:=true` (nur zusammen mit
 Wächter den Ausgang des Fahrtors (`/cmd_vel_nav`, nur lesend) und rechnet mit
 `relocalization_policy.UnbiddenMotion` aus `/odom` nach, ob sich Amadeus ohne
 Befehl bewegt hat: 0,02 m oder 0,05 rad über dem Totband der Odometrie, mehr
-als 2,0 s nach dem letzten Befehl ungleich null oder ohne frischen Ausgang des
-Fahrtors. Eine Auslösung steht im Statusblock `unbidden_motion` (Zähler,
+als 2,0 s nach dem letzten Befehl ungleich null, auch wenn das Fahrtor danach
+schweigt. Kam mehr als 1,5 s keine Odometrie an, stockte der Rechner; Bewegung
+zählt dann 2,0 s lang nicht (`ODOM_GAP_S`). Eine Auslösung steht im
+Statusblock `unbidden_motion` (Zähler,
 Bewegungen, letzte Auslösung) und in der Logzeile
 `Bewegung ohne Befehl erkannt (nur Schatten, Freigabe unveraendert)` und
 beendet die Epoche der Stetigkeit. **Die Freigabe berührt das nicht**
@@ -352,8 +354,17 @@ Alle Schalter Vorgabe `false`; gesetzt nur vom Start mit
   in der App, nach „Fahrt abbrechen“ und wenn die Motoren länger als 3 s
   schwiegen (Not-Halt am Gerät), auch schon ab dem Start. Ein bestätigter
   Standort hebt die Sperre nicht auf. Status des Tors: `umsehen_gesperrt` und
-  `umsehen_gesperrt_grund` (`notaus`, `abbruch`, `motoren_stumm`). Den neuen
-  Auftrag erkennt das Tor an `auftrag_nr` im Missionsstatus.
+  `umsehen_gesperrt_grund` (`notaus`, `abbruch`, `motoren_stumm`), auch ohne
+  `hwt_selbstheilung`. Der Umsehen-Knoten reicht den Grund als `locked`
+  weiter; der Wächter kündigt dann keine Bewegung an und öffnet kein Fenster.
+  Den neuen Auftrag erkennt das Tor an `auftrag_nr` im Missionsstatus. Einen
+  Auftrag, den ein NOT-AUS getroffen hat, lässt es in jeder Stufe nie
+  weiterfahren, auch wenn der Missionsdienst den NOT-AUS verpasst hat.
+- Schiebt jemand Amadeus, während er sich selbst bewegt oder bis 2,5 s
+  danach, merkt es der Umsehen-Knoten (`OwnMotionWatch`): mehr als 10° oder
+  4 cm weiter als befohlen, zurück oder quer. Er bricht den Schritt ab und
+  zählt `pushed` hoch; der Wächter wertet das wie jede Bewegung ohne Befehl.
+  Klemmen oder ein hängendes Rad zählen nicht als Schieben.
 
 ### Fahrtor: Selbstheilung der Sensorprüfung (`hwt_selbstheilung`)
 
