@@ -4364,7 +4364,7 @@ wartet; rückwärts nie.
 Grund), Zeit mit geschlossenem Fahrtor, Heilungen, Verriegelung, Aussetzer,
 Wartezeiten der Raumfahrt.
 
-**Manifest `raumfahrt_grundrisse/g1_selbst.json`** (13 Szenarien auf dem
+**Manifest `raumfahrt_grundrisse/g1_selbst.json`** (15 Szenarien auf dem
 erfundenen Grundriss G1): je eine Störung aus K-6v mit den neuen Schaltern,
 dazu bei drei Störungen dieselbe Fahrt mit den Schaltern von K-6v als
 Gegenprobe (`…_vorher`, erwartet `failed`).

@@ -70,15 +70,17 @@ etwas an der Sicherheit schief (Regeln unten), gibt es keinen Lauf 2.**
 Schalter. Darum prüft Schritt 4 die Tests am Jetson und Schritt 6 den Start
 ohne Antrieb. **Erst danach fährt etwas.**
 
-**Bekannte Grenzen:** Bad → Flur gelingt in der Simulation nicht. Der Laser
+**Bekannte Grenzen:** Bad → Flur ist sehr eng; in der Simulation gelingt es
+erst nach mehreren selbständigen Anläufen (bis etwa 4 Minuten). Der Laser
 sieht nur eine Ebene auf etwa 75 cm Höhe und nach hinten nichts (Mast).
 Zurücksetzen gibt es mit diesem Stand nicht (`--freikommen` bleibt aus). Hat
 ihn jemand angehalten und kennt er seinen Standort nicht, kommt er an einer
 nicht eindeutigen Stelle nicht allein weiter: Die App sendet ohne Standort
-keinen Auftrag (dann Schritt 10b). Wie
-stark Amadeus drückt, wenn er beim Drehen hinten an etwas Festes stößt, ist
-nicht gemessen (KONZEPT 10.18); er bricht nach höchstens etwa 2,5 s ohne
-Bewegung ab.
+keinen Auftrag (dann Schritt 10b). Lehnt die App einen Auftrag ab, weil die
+„jüngste Lageprüfung“ nicht bestätigt, genügt noch einmal antippen. Wie stark
+Amadeus drückt, wenn er beim Drehen hinten an etwas Festes stößt, ist nicht
+gemessen (KONZEPT 10.18); er bricht nach höchstens etwa 2,5 s ohne Bewegung
+ab.
 
 **Was sich für Christopher ändert:**
 - Bleibt Amadeus in einer Fahrt stehen, **fährt er von selbst weiter**,
@@ -308,7 +310,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   2>&1 | tail -3
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 220 bestanden, 1 übersprungen; die Zahlen
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 221 bestanden, 1 übersprungen; die Zahlen
 sind nur ein Anhalt). Schlägt etwas fehl: Ausgabe ganz in den Bericht, 2b
 entfällt, weiter mit Schritt 3.
 
@@ -488,7 +490,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   2>&1 | tail -25 | cut -c1-300 | tee "$SH_PR/k6w/tests_neu1.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 1007 bestanden).
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 1046 bestanden).
 
 **4d – Neu, Teil 2** (Weiterfahren, Startverträge der neuen Schalter,
 Prüfwerkzeug; etwa 2 Minuten):
@@ -505,7 +507,7 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   2>&1 | tail -25 | cut -c1-300 | tee "$SH_PR/k6w/tests_neu2.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 283 bestanden).
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 288 bestanden).
 
 Schlägt in einem der vier Blöcke etwas fehl: Ausgabe ganz in den Bericht,
 dann **denselben Block einmal wiederholen** (Dateiname mit `w` am Ende; einige

@@ -124,7 +124,9 @@ Dienst eine echte Raumfahrt, wenn Nav2 aufgibt:
   seinen Standort sucht), „braucht Hilfe“,
   bleibend gesperrten Sensoren, Motoren, die länger als 3 s schwiegen,
   Rädern, die trotz Befehl stehen, nach 180 s ohne Fortschritt (0,30 m), 15
-  Minuten, 40 Versuchen oder dem vierten Standortverlust.
+  Minuten, 40 Versuchen oder dem vierten Standortverlust. Die 180 s gelten
+  auch, während Nav2 das Ziel verfolgt, ab dem jüngsten Losschicken: Drehen
+  auf der Stelle zählt Nav2 selbst als Fortschritt.
 - `antriebsbefehl_topic` (im Start `/cmd_vel`) wird nur gelesen; der Dienst
   sendet nie Fahrbefehle.
 - Solange die Sensorprüfung seit dem Start noch nie gesund war (Not-Halt am

@@ -3364,7 +3364,7 @@ selbst ermitteln. Gebaut als drei Schalter (Vorgabe aus). Grundsatz seither:
 geschieht.** Zweiter Grundsatz: **Hat ein Mensch angehalten (NOT-AUS, „Fahrt
 abbrechen“, Not-Halt am Gerät), bewegt sich nichts von selbst, bis ein neuer
 Auftrag läuft**, auch kein Umsehen; auch ein wiedergefundener Standort ändert
-daran nichts. Sieben Lehren: (1) Was die Simulation abschaltet, findet sie
+daran nichts. Acht Lehren: (1) Was die Simulation abschaltet, findet sie
 nicht; die Sensorprüfung war dort in jedem Szenario aus, und genau an ihr
 scheiterten die meisten Fahrten. (2) Ein Schalter ist erst fertig, wenn der
 ganze Start mit ihm lief: Einzeltests und Startvertrag waren grün, trotzdem
@@ -3382,4 +3382,7 @@ weiter, als führe Amadeus mit dem letzten Tempo; „keine Messung“ ist nicht
 „Stillstand“. (7) Der Rechner stockt. Eine zweite Gegenprüfung ließ einzelne
 Knoten 0,2 bis 3 s stehen und fand so drei weitere Fehler: Ein Stau galt als
 Schieben, als stumme Motoren oder verschluckte einen NOT-AUS. Jede neue Regel,
-die aus „nichts gehört“ etwas schließt, wird auch so geprüft.
+die aus „nichts gehört“ etwas schließt, wird auch so geprüft. (8) Simulation
+(Jazzy) und Roboter (Humble 1.1.20) haben verschiedene Nav2-Stände: Ein
+endloses Pendeln am Ziel gab es nur im neueren. Auffälliges Verhalten erst an
+beiden Quelltexten prüfen, dann deuten.

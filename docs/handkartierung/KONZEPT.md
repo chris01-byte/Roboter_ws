@@ -1699,20 +1699,22 @@ Bereich hinter dem Mast. Alle Fahrten mit Einparken und Annäherung wie in
 K-6v; „neu“ heißt dazu `--sensorheilung --weiterfahren --wiederfinden selbst
 --heck-bestaetigt`.
 
-**Je Störung aus K-6v eine Fahrt** (erfundener Grundriss G1, 13 Fahrten,
-alle wie erwartet, keine Berührung):
+**Je Störung eine Fahrt** (erfundener Grundriss G1, Endstand nach beiden
+Gegenprüfungen, alle 15 wie vorab festgelegt):
 
 | Störung | mit den Schaltern von K-6v | neu |
 |---|---|---|
-| Radmessung setzt aus | ein Aussetzer von 0,4 s: Tor bleibt zu, Fahrt endet nach 22 s | vier Aussetzer, 13 s Halt zusammen; angekommen nach 179 s durch zwei enge Türen |
-| Person geht voraus und bleibt 25 s stehen | – | Nav2 wartet selbst, fährt weiter, angekommen nach 134 s |
-| Tür 45 s versperrt | Fahrt endet nach 44 s („Weg versperrt …“) | wartet, fährt nach dem Freiwerden weiter, angekommen nach 112 s |
-| alte Marken hinter dem Mast | Fahrt endet nach 5 s, 31-mal „collision ahead“, „Controller patience exceeded“: genau das Bild aus Lauf 3 | dieselben 31 Meldungen, dann Marken gelöscht, angekommen nach 89 s |
-| Startplatz nicht eindeutig | „braucht Hilfe“ (so in K-6v vor Lauf 4) | dreht sich um 91°, Standort nach 45 s gefunden, Raumfahrt angekommen |
-| von Hand versetzt | – | bemerkt es, sucht, dreht sich, findet sich, fährt den nächsten Auftrag |
-| Tür bleibt zu | – | acht Versuche, endet nach 3 min ohne Fortschritt mit Klartext |
+| Radmessung setzt aus | ein Aussetzer von 0,4 s: Tor bleibt zu, Fahrt endet nach 26 s | vier Aussetzer, 13 s Halt zusammen; angekommen nach 199 s durch zwei enge Türen |
+| Person geht voraus und bleibt 25 s stehen | – | Nav2 wartet selbst, fährt weiter, angekommen nach 113 s |
+| Tür 45 s versperrt | Fahrt endet nach 44 s („Weg versperrt …“) | wartet, fährt nach dem Freiwerden weiter, angekommen nach 117 s |
+| alte Marken hinter dem Mast | Fahrt endet nach 5 s, 31-mal „collision ahead“, „Controller patience exceeded“: genau das Bild aus Lauf 3 | dieselben 31 Meldungen, dann Marken gelöscht, angekommen nach 93 s |
+| Startplatz nicht eindeutig | „braucht Hilfe“ (so in K-6v vor Lauf 4) | dreht sich um 91°, Standort 38 s nach dem Start gefunden, Raumfahrt angekommen |
+| von Hand versetzt | – | bemerkt es, sucht, dreht sich um 91°, findet sich nach 35 s, der nächste Auftrag kommt an |
+| Tür bleibt zu | – | wartet siebenmal, endet nach 3 min ohne Fortschritt mit Klartext |
 | NOT-AUS am Gerät (Motoren 6 s stumm) | – | Fahrt beendet, danach keine Bewegung bis zum neuen Auftrag |
 | NOT-AUS in der App bzw. „Fahrt abbrechen“, während er wartet | – | Fahrt beendet, nichts fährt mehr |
+| NOT-AUS im Stand, gelöst, dann von Hand versetzt | – | merkt, dass sein Standort nicht mehr stimmt, sucht nur im Stand; 72 s lang keine Bewegung (bis zum Ende der Beobachtung) |
+| „Fahrt abbrechen“, während er sich umsieht | – | hält nach 49° an und bewegt sich nicht mehr; 7 s später findet er sich im Stand |
 
 **Dabei gefunden und behoben (4e0f146):** Beim nicht eindeutigen Start stand
 Amadeus zuerst („Drehen blockiert“). Nav2 schaltet seine Knoten nacheinander
@@ -1721,12 +1723,81 @@ und war noch aus. Mit der Stufe `selbst` wird er jetzt zuerst eingeschaltet.
 Am Roboter wäre es genauso gewesen (Nav2 1.1.20 wartet ohne Frist).
 
 **Vergleich mit zufälligen Aussetzern** (alle 15 bis 45 s eine Lücke von 0,25
-bis 0,9 s in der Radmessung, zwei Saaten; je Strecke eine Fahrt, nichts
-wiederholt):
+bis 0,9 s in der Radmessung, zwei Saaten; je Strecke eine Fahrt; „Halte“
+zählt die Halte der Sensorprüfung):
 
-(läuft, Tabelle folgt)
+Karte der Laborwohnung:
 
-(Auswertung folgt)
+| Strecke (Saat) | Schalter von K-6v | mit den neuen Schaltern |
+|---|---|---|
+| Bad → Flur (s7) | nicht 27 s, 1 Halt | angekommen 162 s, 5 Halte |
+| Flur → Bad (s7) | nicht 48 s, 1 Halt | angekommen 68 s, 2 Halte |
+| Flur → Küche (s7) | nicht 18 s, 2 Halte | angekommen 97 s, 3 Halte |
+| Flur → Labor (s7) | nicht 14 s, 1 Halt | angekommen 118 s, 3 Halte |
+| Flur → Wohnzimmer (s7) | nicht 44 s, 1 Halt | angekommen 215 s, 8 Halte * |
+| Küche → Flur (s7) | nicht 46 s, 1 Halt | angekommen 114 s, 3 Halte |
+| Labor → Flur (s7) | nicht 48 s, 1 Halt | angekommen 129 s, 4 Halte |
+| Wohnzimmer → Flur (s7) | nicht 26 s, 1 Halt | angekommen 178 s, 6 Halte |
+| Bad → Flur (s11) | nicht 34 s, 1 Halt | angekommen 219 s, 7 Halte |
+| Flur → Bad (s11) | nicht 47 s, 1 Halt | angekommen 66 s, 1 Halt |
+| Flur → Küche (s11) | nicht 53 s, 1 Halt | angekommen 93 s, 2 Halte |
+| Flur → Labor (s11) | nicht 33 s, 1 Halt | angekommen 138 s, 6 Halte |
+| Flur → Wohnzimmer (s11) | nicht 39 s, 1 Halt | angekommen 198 s, 6 Halte |
+| Küche → Flur (s11) | nicht 36 s, 1 Halt | angekommen 101 s, 3 Halte |
+| Labor → Flur (s11) | nicht 47 s, 1 Halt | angekommen 121 s, 4 Halte |
+| Wohnzimmer → Flur (s11) | nicht 45 s, 1 Halt | angekommen 173 s, 5 Halte |
+
+Erfundene Grundrisse (Familie G4 mit Engstellen):
+
+| Strecke (Saat) | Schalter von K-6v | mit den neuen Schaltern |
+|---|---|---|
+| Nord A → West (s5) | nicht 38 s, 2 Halte | angekommen 157 s, 9 Halte |
+| Nord B → Süd A (s5) | nicht 45 s, 3 Halte | angekommen 179 s, 8 Halte |
+| Ost → Nord A (s5) | nicht 30 s, 3 Halte | angekommen 230 s, 11 Halte |
+| Süd A → Ost (s5) | nicht 41 s, 2 Halte | angekommen 178 s, 6 Halte |
+| West → Nord B (s5) | nicht 50 s, 2 Halte | angekommen 166 s, 7 Halte |
+| West → Süd B (s5) | nicht 29 s, 2 Halte | angekommen 161 s, 8 Halte |
+| Nord A → West (s10) | nicht 37 s, 1 Halt | angekommen 171 s, 7 Halte |
+| Nord B → Süd A (s10) | nicht 28 s, 1 Halt | angekommen 168 s, 6 Halte |
+| Ost → Nord A (s10) | nicht 17 s, 3 Halte * | angekommen 206 s, 11 Halte |
+| Süd A → Ost (s10) | nicht 41 s, 2 Halte | angekommen 262 s, 16 Halte |
+| West → Nord B (s10) | nicht 47 s, 3 Halte | angekommen 213 s, 9 Halte |
+| West → Süd B (s10) | nicht 39 s, 1 Halt | angekommen 203 s, 7 Halte |
+
+Mit den Schaltern von K-6v kam keine der 28 Fahrten an, mit den neuen alle 28
+(Karte der Laborwohnung 16, erfundene Grundrisse 12). Die Sensorprüfung hielt
+dabei 173-mal an, heilte jedes Mal und verriegelte nie; 19-mal wartete eine
+Raumfahrt und versuchte es neu. Keine Berührung; kleinster Abstand 4,5 cm
+(Karte) und 6,4 cm (erfunden). Am Ende stand er höchstens 17 cm neben dem
+Fahrziel. Den Standort verlor er in diesen Fahrten nie, die eigene
+Standortsuche zeigen nur die gezielten Fahrten oben. Zwei Fahrten sind
+wiederholt (mit * markiert): Beim ersten Mal kam der Prüfstand nicht hoch,
+weil AMCL dem Lifecycle-Manager beim Start unter Last nicht binnen 2 s
+antwortete (so in 3 von 169 Starten).
+
+**Bad → Flur gelingt jetzt auch**, beide Male erst nach fünf bis sieben
+selbständigen Anläufen (162 und 219 s). Der Weg zum Parkpunkt führt dort sehr
+dicht an die Wand neben der Tür (2.46, Punkt 7). In den zwei Reihen davor
+scheiterte es drei von vier Mal; es bleibt die schwächste Strecke.
+
+**In der Reihe davor gefunden und behoben:** Nach Küche → Flur pendelte
+Amadeus einmal fünf Minuten lang 16 cm vor dem Ziel um die Zielrichtung.
+- *Simulation (49e431f):* Der Regler von Jazzy rastet am Ziel ein, der von
+  Humble 1.1.20 auf dem Roboter nicht. Jetzt verhält er sich wie am Roboter;
+  alle 28 Fahrten mit den neuen Schaltern sind danach neu gefahren. Die
+  Fahrten mit den Schaltern von K-6v sind älter; sie enden alle mindestens
+  1,1 m vor dem Ziel, dort wirkt der Unterschied nicht.
+- *Produkt (55ef6ca):* Solange Nav2 selbst fuhr, galt die Grenze „3 min ohne
+  Fortschritt“ nicht. Jetzt endet auch so eine Fahrt mit Klartext.
+
+**Einzelne Programme angehalten** (kein Rechnen für 0,4 bis 2,5 s, mitten in
+der Fahrt: Wächter, Fahrtor, Missionsdienst, Lokalisierer, Glätter): alle
+drei Fahrten kamen an. Keine der 14 Pausen galt als Schieben oder als stumme
+Motoren; zweimal gab Nav2 kurz auf, er wartete etwa 4 s und fuhr weiter.
+
+**Gesehen, nicht geändert:** Fällt ein Auftrag genau auf eine ausgesetzte
+Lageprüfung (etwa jede hundertste Probe), lehnt der Missionsdienst ihn ab;
+noch einmal antippen genügt (so in einer Fahrt der Reihe davor).
 
 **Was die Simulation nicht zeigt:** warum die Radmessung am Jetson zu spät
 kommt (Last), wie stark die Türleiste ihn versetzt, niedrige Gegenstände und
@@ -3587,9 +3658,10 @@ wartet 1 s und schickt dasselbe Ziel wieder los; Pausen 2, 4, 6, 8, dann
 Karte, Bewegung ohne Fahrbefehl (jemand schiebt ihn, auch während er seinen
 Standort sucht oder sich dafür selbst bewegt), „braucht Hilfe“, stummen
 Motoren, Rädern, die trotz Befehl stehen (er steht an etwas, das der Laser
-nicht sieht), nach 3 min ohne Fortschritt, 15 min insgesamt, 40 Anläufen oder
-dem vierten Standortverlust. Die App sagt jeweils, worauf er wartet oder was
-zu tun ist. Der Schalter
+nicht sieht), nach 3 min ohne Fortschritt (auch wenn er nur auf der Stelle
+pendelt; Nav2 gibt dann nicht selbst auf, 55ef6ca), 15 min insgesamt, 40
+Anläufen oder dem vierten Standortverlust. Die App sagt jeweils, worauf er
+wartet oder was zu tun ist. Der Schalter
 verlangt `--sensorheilung` und `--bewegung-scharf`: Nur damit merkt Amadeus,
 dass ihn jemand bewegt hat.
 

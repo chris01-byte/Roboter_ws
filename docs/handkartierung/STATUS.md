@@ -20,16 +20,29 @@ Am Roboter ist davon noch nichts gelaufen; kein Auftrag.**
 - **Immer aktiv:** Der Stopp-Befehl an die Motoren wird wiederholt, bis beide
   ihn bestätigt haben (13fbe97, sicherheitsrelevant). Mit `--annaeherung`
   bleiben angelernte Durchfahrten ungenutzt (bebf7e9).
-- **Simulation:** 13 gezielte Fahrten auf einem erfundenen Grundriss, je
-  Störung aus K-6v eine, alle wie erwartet; drei Gegenproben mit den
-  Schaltern von K-6v scheitern genau so wie am Roboter.
-- **Vergleich alt gegen neu** mit zufälligen Aussetzern (Karte der
-  Laborwohnung und erfundene Grundrisse): läuft, Ergebnis folgt in 2.48.
+- **Simulation:** 15 gezielte Fahrten auf einem erfundenen Grundriss, je
+  Störung aus K-6v und je Halt durch einen Menschen eine, alle wie erwartet;
+  drei Gegenproben mit den Schaltern von K-6v scheitern genau so wie am
+  Roboter.
+- **Vergleich mit zufälligen Aussetzern der Radsensoren** (28 Fahrten auf der
+  Karte der Laborwohnung und auf erfundenen Grundrissen, Endstand): mit den
+  Schaltern von K-6v keine angekommen, mit den neuen alle 28; keine
+  Berührung, keine Sperre bis zum Neustart. Küche hin und zurück und Bad →
+  Flur eingeschlossen.
 - **Dabei gefunden:** Nach einem Start ohne Standort hätte sich Amadeus nicht
   bewegen können, weil Nav2 den Glätter erst nach dem Planer einschaltet;
   behoben (4e0f146).
-- **Tests (Cloud, Jazzy):** Simulation 639 bestanden; neue Tests der Pakete 1237
-  in einem Aufruf (Schritt 4 des Entwurfs). Berichtigung zu Commit c392da6:
+- **Unabhängige Gegenprüfung (22.12.2026), zwei Durchgänge:** erst acht
+  Lücken, dann in deren Abhilfen sieben weitere Punkte (Tabellen in 10.42);
+  alle wichtigen sind behoben. Wichtigste Folgen: Nach NOT-AUS, „Fahrt
+  abbrechen“ oder Not-Halt am Gerät bewegt sich nichts von selbst, bis ein
+  neuer Raumauftrag läuft, auch kein Umsehen. Stockt der Rechner kurz, gilt
+  das weder als Schieben noch als Halt durch einen Menschen.
+  `--weiterfahren` verlangt jetzt `--bewegung-scharf`.
+- **Tests (Cloud, Jazzy):** die fünf Testblöcke des Entwurfs K-6w 3300
+  bestanden, 19 übersprungen, keiner fehlgeschlagen; dazu 641 der Simulation
+  und 477 der Startverträge. Im Missionsdienst schlägt weiter genau ein
+  älterer Test nur unter Python 3.12 fehl. Berichtigung zu Commit c392da6:
   Die Tests des Fahrtors waren 855 in zehn Dateien, davon 90 neu (dort steht
   „709, davon 91 neu“).
 - **Nicht gemessen:** wie stark Amadeus drückt, wenn er beim Drehen hinten an
