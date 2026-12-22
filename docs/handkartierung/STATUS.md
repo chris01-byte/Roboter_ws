@@ -1,8 +1,25 @@
 # Handkartierung in der App – aktueller Status
 
+**22.12.2026 (nachmittags): Probe von Selbstheilung, Weiterfahren und eigener
+Standortsuche am Roboter freigegeben (KONZEPT 10.43); aktueller Auftrag ist
+K-6w (mit Antrieb).**
+- **Freigegeben** für eine Sitzung in der präparierten Wohnung ohne
+  Schlafzimmer: Nach einem Halt fährt Amadeus von selbst weiter; in Lauf 2
+  darf er sich auch ohne Auftrag drehen oder ein Stück vorfahren, schon
+  gleich nach dem Start. Niemand außer Christopher in der Wohnung,
+  Funk-Not-Halt in der Hand, kein Ladekabel, nichts Niedriges im Umkreis von
+  1 m, nie direkt hinter ihm.
+- **[K-6w](AUFTRAG.md):** neuer Build (Release `k6w-…`), Tests unter Humble,
+  Start ohne Antrieb mit allen Schaltern; klappt das nicht, fährt nichts.
+  Dann Lauf 1 (Selbstheilung, Weiterfahren) und nur, wenn er sicher verlief,
+  Lauf 2 (dazu eigene Standortsuche). Dazu misst er die Rechenlast und wie
+  oft die Radsensoren schon im Stand aussetzen.
+- **Gefahren wird erst**, wenn Christopher auf Nachricht A mit „Fahrt
+  freigegeben“ antwortet.
+
 **22.12.2026: K-6v ausgewertet (KONZEPT 2.47); Selbstheilung, Weiterfahren
 und eigene Standortsuche gebaut und in der Simulation geprüft (10.42, 2.48).
-Am Roboter ist davon noch nichts gelaufen; kein Auftrag.**
+Am Roboter ist davon noch nichts gelaufen.**
 - **K-6v (21.12.2026):** 31 Raumfahrten, 4 angekommen, keine Berührung. Die
   Küchentür gelang hin und zurück. Die übrigen Fahrten scheiterten daran,
   dass Amadeus nach einem Halt nicht wieder losfuhr: Sensorprüfung des
@@ -39,7 +56,7 @@ Am Roboter ist davon noch nichts gelaufen; kein Auftrag.**
   neuer Raumauftrag läuft, auch kein Umsehen. Stockt der Rechner kurz, gilt
   das weder als Schieben noch als Halt durch einen Menschen.
   `--weiterfahren` verlangt jetzt `--bewegung-scharf`.
-- **Tests (Cloud, Jazzy):** die fünf Testblöcke des Entwurfs K-6w 3300
+- **Tests (Cloud, Jazzy):** die fünf Testblöcke des Auftrags K-6w 3300
   bestanden, 19 übersprungen, keiner fehlgeschlagen; dazu 641 der Simulation
   und 477 der Startverträge. Im Missionsdienst schlägt weiter genau ein
   älterer Test nur unter Python 3.12 fehl. Berichtigung zu Commit c392da6:
@@ -47,11 +64,6 @@ Am Roboter ist davon noch nichts gelaufen; kein Auftrag.**
   „709, davon 91 neu“).
 - **Nicht gemessen:** wie stark Amadeus drückt, wenn er beim Drehen hinten an
   etwas Festes stößt (10.18); er bricht nach höchstens etwa 2,5 s ab.
-- **Nächster Schritt:** Christophers Freigabe für die Probe am Roboter. Der
-  Auftrag ist vorbereitet ([Entwurf K-6w](ENTWURF_AUFTRAG_K6W.md)): neuer
-  Build, Tests unter Humble, Start ohne Antrieb, dann Lauf 1 mit
-  Selbstheilung und Weiterfahren und erst danach Lauf 2 mit eigener
-  Standortsuche.
 
 **20.12.2026 (nachts): Probe des Pakets Annäherung am Roboter freigegeben
 (KONZEPT 10.41); Auftrag K-6v (mit Antrieb) ersetzt K-6u.**

@@ -3769,7 +3769,35 @@ das als Schieben und beendet die wartende Fahrt. In der Stufe `umsehen` nennt
 die App bei gesperrter Bewegung noch „Drehen blockiert“.
 
 **Am Roboter** läuft das erst mit einem neuen Auftrag (K-6w) und eigener
-Freigabe; die Freigabe 10.41 galt nur für K-6v.
+Freigabe (10.43); die Freigabe 10.41 galt nur für K-6v.
+
+### 10.43 Freigabe: Probe von Selbstheilung, Weiterfahren und eigener Standortsuche am Roboter (22.12.2026)
+
+Auf die Frage des Agenten „Gibst du die Probe K-6w am Roboter mit Antrieb
+unter diesen Bedingungen frei?“ hat Christopher am 22.12.2026 geantwortet
+(wörtlich): „ja“. Freigegeben ist damit dieser Vorschlag:
+
+- **Ablauf:** zuerst neuer Build, Tests und ein Start ohne Antrieb; klappt das
+  nicht, fährt nichts. Dann Lauf 1: Christopher fährt, wohin er will (10.13);
+  nach einem Halt fährt Amadeus **von selbst weiter**. Dann Lauf 2: Er darf
+  sich **auch ohne Antippen drehen oder ein Stück vorfahren** (höchstens
+  30 cm je Schritt), schon gleich nach dem Start.
+- **Bereich:** die präparierte Wohnung (10.6), Räume mit Fahrziel; das
+  Schlafzimmer bleibt außen vor (10.24).
+- **Bedingungen:** niemand außer Christopher, kein Tier; Türen gesichert;
+  kein Ladekabel; im Umkreis von 1 m nichts Niedriges; Funk-Not-Halt in der
+  Hand; 1 m Abstand, nie direkt hinter ihm.
+- **Bewusst angenommen** (im Vorschlag genannt): Wie stark Amadeus drückt,
+  wenn er beim Drehen hinten an etwas Festes stößt, ist nicht gemessen
+  (10.18); er hört nach etwa 2,5 s auf. Vertretbar, solange hinter ihm nichts
+  und niemand steht.
+
+Die Freigabe gilt für eine Sitzung, den Auftrag K-6w, mit den Schaltern dort.
+LAB-1 deckt diese Fahrt nicht. Amadeus fährt erst nach Christophers Antwort
+„Fahrt freigegeben“ auf die Nachricht A des Auftrags. Zwei freiwillige Proben
+des Auftrags standen nicht in der Frage und gelten erst mit dieser Antwort:
+sich ihm in Lauf 1 höchstens zweimal in den Weg stellen, ihn in Lauf 2 einmal
+im Stand von Hand versetzen.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

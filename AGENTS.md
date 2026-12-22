@@ -89,7 +89,8 @@ Mit K-6v (21.12.2026, `--einparken --annaeherung`) fuhr Amadeus erstmals
 durch die Küchentür hin und zurück, kam aber nur in 4 von 31 Fahrten an,
 weil er nach einem Halt nicht wieder losfuhr (KONZEPT 2.47). Seither sind in
 der Cloud drei Schalter gebaut und in der Simulation geprüft (Vorgabe aus,
-KONZEPT 10.42, 2.48), am Roboter noch nicht gelaufen: `--sensorheilung`,
+KONZEPT 10.42, 2.48), am Roboter noch nicht gelaufen (Probe K-6w am
+22.12.2026 freigegeben, KONZEPT 10.43): `--sensorheilung`,
 `--weiterfahren` und `--wiederfinden selbst`. **Mit ihnen fährt Amadeus nach
 einem Halt von selbst wieder an und bewegt sich mit `selbst` auch gleich nach
 dem Start ohne Auftrag;** wer sie startet, sagt das vorher jedem im Raum.
