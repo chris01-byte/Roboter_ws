@@ -134,7 +134,7 @@ Betriebsarten:
     Werkzeug leitet sie nie aus dem ab, was läuft: Es prüft, dass die
     laufenden Knoten genau zu ihr passen; jede höhere, niedrigere oder
     gemischte Einstellung ist ein Grund. Prüfbar sind in diesem Stand alle
-    fünf: aus, beobachten, pruefen, suchen und umsehen. ``--zustand``: die
+    sechs: aus, beobachten, pruefen, suchen, umsehen und selbst. ``--zustand``: die
     Schalter WIEDERFINDEN_SCHALTER
     (continuous_pose_check des global_scan_localizer ab beobachten;
     continuous_pose_check und unbidden_motion_watch des localization_guard
@@ -184,16 +184,24 @@ Betriebsarten:
     und Umsehen-Knoten (localization_look_around.py) als Pflichtvergleich.
     Ohne --heck-bestaetigt lehnt der Umsehen-Knoten jedes Fenster ab
     (Bereich hinter Amadeus nicht einsehbar): Amadeus dreht nicht. umsehen
-    geht wie suchen auch mit Antrieb. Mit aus und passender Einstellung sind
-    alle Ausgaben wie vor dem Paket.
+    geht wie suchen auch mit Antrieb. Mit selbst (KONZEPT 10.42) dazu:
+    several_views und settle_pose des Lokalisierers, several_views und
+    persistent_search des Wächters, forward_step des Umsehen-Knotens und
+    allow_look_around_step des Fahrtors true, drei Versuche je Suchauftrag und
+    der Status der HWT-Prüfung als Eingang des Umsehen-Knotens
+    (WIEDERFINDEN_WERTE); Abgleich, gemeinsame Suche, Suchbeleg und Nachrücken
+    sind vor dem Start Pflichtvergleich. selbst geht nur mit
+    --heck-bestaetigt: Mit Antrieb bewegt sich Amadeus GLEICH NACH DEM START
+    von selbst, wenn er seinen Standort nicht erkennt. Mit aus und passender
+    Einstellung sind alle Ausgaben wie vor dem Paket.
 
 ``--bewegung-scharf`` (mit ``--vor-start`` und ``--zustand``, nur mit
-``--wiederfinden pruefen``, ``suchen`` oder ``umsehen``)
+``--wiederfinden pruefen``, ``suchen``, ``umsehen`` oder ``selbst``)
     Der verlangte Zusatz des Pakets Wiederfinden (Startargument
     wiederfinden_bewegung_scharf; start_raumfahrt.sh reicht ihn weiter):
     Bewegung ohne Fahrbefehl entzieht die Standortfreigabe des Wächters.
-    ``--zustand``: ab pruefen (mit pruefen, suchen und umsehen) fragt das
-    Werkzeug unbidden_motion_loss des localization_guard einzeln ab (BEWEGUNG_SCHARF_SCHALTER); mit dem Zusatz
+    ``--zustand``: ab pruefen fragt das Werkzeug unbidden_motion_loss des
+    localization_guard einzeln ab (BEWEGUNG_SCHARF_SCHALTER); mit dem Zusatz
     muss er true sein, ohne ihn nicht deklariert oder false (true ohne den
     Zusatz ist ein Grund, nicht lesbar ohne ihn ein Hinweis). Die Zeile zum
     Wächter nennt, ob Bewegung ohne Befehl die Freigabe entzieht
@@ -205,7 +213,7 @@ Betriebsarten:
     Zusatz im Netz sind alle Ausgaben wie vorher.
 
 ``--heck-bestaetigt`` (mit ``--vor-start`` und ``--zustand``, nur mit
-``--wiederfinden umsehen``)
+``--wiederfinden umsehen`` oder ``selbst``, dort Pflicht)
     Der verlangte Zusatz des Pakets Wiederfinden (Startargument
     wiederfinden_heck_bestaetigt; start_raumfahrt.sh reicht ihn weiter):
     Beim Umsehen dreht Amadeus von selbst auf der Stelle; den Bereich direkt
@@ -223,7 +231,7 @@ Betriebsarten:
     die Option und ohne den Zusatz im Netz sind alle Ausgaben wie vorher.
 
 ``--freikommen`` (mit ``--vor-start`` und ``--zustand``, nur mit
-``--wiederfinden pruefen``, ``suchen`` oder ``umsehen``)
+``--wiederfinden pruefen``, ``suchen``, ``umsehen`` oder ``selbst``)
     Der verlangte Schalter des Pakets Freikommen (Startargument freikommen;
     start_raumfahrt.sh reicht ihn weiter): Amadeus setzt an einer Engstelle
     selbst kurz zurück (gerade, höchstens 0,40 m, nur auf der eben gefahrenen
@@ -275,6 +283,29 @@ Betriebsarten:
     eigene Kontur). ``--vor-start``: eine Zeile mehr; die beiden Dateien gegen
     diesen Stand (Pflicht). Ohne die Option gilt StopVorne wie vorher (ein
     Kollisionsmonitor mit Annäherung ist dann ein Grund).
+
+``--sensorheilung`` (mit ``--vor-start`` und ``--zustand``)
+    Die verlangte Selbstheilung der Sensoren (Startargument sensorheilung;
+    start_raumfahrt.sh reicht es weiter, KONZEPT 10.42). ``--zustand``: Fahrtor
+    hwt_selbstheilung, mission_manager status_sparsam und mit Antrieb
+    base_hardware encoder_selbstheilung müssen true sein
+    (SENSORHEILUNG_SCHALTER, SENSORHEILUNG_ANTRIEB), und die HWT-Prüfung muss
+    den Block selbstheilung melden; eine Zeile nennt Halte, Erholungen und
+    Dauern seit dem Start. Ohne die Option ist jeder dieser Schalter auf true
+    ein Grund. ``--vor-start``: eine Zeile mehr; Sensorprüfung und
+    Antriebsknoten gegen diesen Stand (Pflicht).
+
+``--weiterfahren`` (mit ``--vor-start`` und ``--zustand``, nur mit
+``--sensorheilung`` und ``--wiederfinden pruefen``, ``suchen``, ``umsehen`` oder
+``selbst``)
+    Das verlangte Weiterfahren von selbst (Startargument weiterfahren, KONZEPT
+    10.42). ``--zustand``: mission_manager weiterfahren true mit /cmd_vel als
+    mitgelesenem Fahrbefehl und Sensorprüfung (WEITERFAHREN_SCHALTER,
+    WEITERFAHREN_WERTE); er ist dann der einzige weitere Empfänger von /cmd_vel,
+    und der Missionsstatus muss die weiterfahrt kennen (eine Zeile: wartet oder
+    läuft, Versuche, Zeit ohne Fortschritt). Ohne die Option ist weiterfahren
+    true ein Grund. ``--vor-start``: eine Zeile mehr; die Regeln gegen diesen
+    Stand (Pflicht).
 """
 from __future__ import annotations
 
@@ -737,6 +768,9 @@ VOLLSCAN_ABGELEHNT = 'Globaler Vollscan-Treffer abgelehnt: '
 VOLLSCAN_GRUENDE = ('Gesamtscore', 'Wandtrefferquote', 'Bestenabstand')
 VOLLSCAN_GRUND = re.compile(r'\b(' + '|'.join(VOLLSCAN_GRUENDE)
                             + r') (-?[0-9]+(?:\.[0-9]+)?) < (-?[0-9]+(?:\.[0-9]+)?)')
+# Stufe selbst (KONZEPT 10.42): Dahinter stehen die Gründe der gemeinsamen Suche
+# (global_scan_localizer._further_proof: „N Ansichten: …“)
+VOLLSCAN_ANSICHTEN = re.compile(r'([0-9]+) Ansichten: ')
 VOLLSCAN_WIDERSPRUCH = 'Vollscan-Konsens verworfen'
 VOLLSCAN_FEHLGESCHLAGEN = 'Globaler Vollscan-Abgleich fehlgeschlagen: '
 VOLLSCAN_ZU_WENIG = re.compile(r'Nur ([0-9]+) gueltige Scanpunkte; mindestens ([0-9]+) '
@@ -744,6 +778,9 @@ VOLLSCAN_ZU_WENIG = re.compile(r'Nur ([0-9]+) gueltige Scanpunkte; mindestens ([
 VOLLSCAN_ANGENOMMEN = 'Globaler Vollscan-Treffer akzeptiert und an AMCL uebergeben'
 VOLLSCAN_NEU = 'Kartenfeste Vollscan-Initialisierung gestartet'
 VOLLSCAN_VERSUCHE = 5
+# Stufe selbst (KONZEPT 10.42): drei Versuche je Suchauftrag (Startdatei
+# WIEDERFINDEN_WERTE; ein Test hält beide gleich)
+VOLLSCAN_VERSUCHE_SELBST = 3
 # Fehlertexte von tf2 (LookupException, ConnectivityException,
 # ExtrapolationException) und von Karte und Abgleich (global_scan_localizer,
 # global_scan_matcher: jeder Kartenfehler nennt „Karte“)
@@ -787,6 +824,13 @@ WIEDERFINDEN_SCHIEBEN_RAT = ('Amadeus bei laufendem Start an eine freie Stelle s
                              'die Mitte des Raums) und dabei etwas drehen, der Wächter sucht dann '
                              'selbst neu; sucht er nicht neu: ' + WIEDERFINDEN_RAT)
 WIEDERFINDEN_HILFE_RAT = 'der Wächter braucht Hilfe (Stufe suchen): ' + WIEDERFINDEN_SCHIEBEN_RAT
+# Stufe selbst (KONZEPT 10.42): Der Wächter gibt nie endgültig auf. Nach einem
+# gescheiterten Auftrag folgt eine kurze Bewegung und eine neue Suche; sind die
+# Bewegungen verbraucht, sucht er alle 30 s weiter. Schieben hilft dann schneller.
+WIEDERFINDEN_SELBST_WEITER = ('Amadeus sucht selbst weiter (Stufe selbst): nächste Suche oder '
+                              'eine kurze Bewegung, Abstand halten; ' + WARTEN_RAT)
+WIEDERFINDEN_SELBST_HILFE = ('Amadeus sucht alle 30 s im Stand weiter (Stufe selbst); schneller '
+                             'geht es so: ' + WIEDERFINDEN_SCHIEBEN_RAT)
 # Zeilen des Wächters in der Ausgabe des Starts (localization_guard, output
 # screen, nur mit auto_relocalization; Quelltext geprüft: robot_navigation/
 # localization_guard.py, ein Test hält fest, dass diese Texte dort stehen).
@@ -998,8 +1042,8 @@ VERGLEICH_PFLICHT = ('Fahrtor', 'Missionsdienst', 'Raumfahrt-Profil', 'Raumfahrt
 # in raumfahrt_kern.launch.py (WIEDERFINDEN_STUFEN, WIEDERFINDEN_GEBAUT; ein
 # Test hält beide gleich). Die verlangte Stufe kommt als Argument, nie aus dem,
 # was läuft.
-WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
+WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen', 'selbst')
+WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen', 'selbst')
 # Entscheidung des Integrators 3.8 (KONZEPT 10.16): pruefen geht nur zusammen
 # mit suchen mit Antrieb an den Roboter; pruefen allein nur ohne Antrieb, mit
 # Antrieb gilt dafür suchen, das pruefen einschließt (wie
@@ -1022,7 +1066,19 @@ WIEDERFINDEN_WIRKUNG = {
                 'Umsehen-Fenster öffnen; ohne --heck-bestaetigt lehnt der Umsehen-Knoten jedes '
                 'Fenster ab (Bereich hinter Amadeus nicht einsehbar): Amadeus dreht nicht; '
                 'auch mit Antrieb'),
+    'selbst': ('wie umsehen, dazu sucht Amadeus seinen Standort mit kurzen Bewegungen (Drehen '
+               'auf der Stelle, höchstens 0,30 m vorwärts), auch gleich nach dem Start und ohne '
+               'Raumauftrag, sucht aus mehreren Ansichten gemeinsam, gibt nie endgültig auf und '
+               'rückt den Standort im Stand nach; nur mit --heck-bestaetigt, auch mit Antrieb'),
 }
+# Stufe selbst: Startdatei und Startskript brechen ohne heck_bestaetigt ab
+# (raumfahrt_kern.launch.py WIEDERFINDEN_VERLANGT)
+SELBST_GRUND = ('--wiederfinden selbst nur mit --heck-bestaetigt (Amadeus bewegt sich dann von '
+                'selbst, auch gleich nach dem Start; KONZEPT 10.42)')
+SELBST_HINWEIS = ('Mit Antrieb bewegt sich Amadeus dann GLEICH NACH DEM START von selbst, wenn er '
+                  'seinen Standort nicht erkennt (dreht oder fährt bis zu 0,30 m vor): Ladekabel '
+                  'abziehen, nichts Niedriges und niemanden dicht um ihn (der Laser sieht nur '
+                  'etwa 75 cm über dem Boden), 1 m Abstand halten')
 # Schalter (Knoten, Parameter, ab Stufe): unterhalb der Stufe „nicht
 # deklariert oder false“ (ein Stand vor dem Paket kennt ihn nicht), ab der
 # Stufe true. Je Name eine eigene Abfrage: Ein nicht deklarierter Name leert
@@ -1036,6 +1092,19 @@ WIEDERFINDEN_SCHALTER = (
     ('mission_manager', 'report_localization_state', 'pruefen'),
     ('localization_guard', 'auto_relocalization', 'suchen'),
     ('localization_guard', 'allow_look_around', 'umsehen'),
+    ('global_scan_localizer', 'several_views', 'selbst'),
+    ('global_scan_localizer', 'settle_pose', 'selbst'),
+    ('localization_guard', 'several_views', 'selbst'),
+    ('localization_guard', 'persistent_search', 'selbst'),
+    (UMSEHEN_KNOTEN, 'forward_step', 'selbst'),
+    ('cmd_vel_mission_gate', 'allow_look_around_step', 'selbst'),
+)
+# Werte ab einer Stufe, die kein Ja/Nein sind (Knoten, Parameter, Wert, ab
+# Stufe; wie WIEDERFINDEN_WERTE in raumfahrt_kern.launch.py, ein Test hält beide
+# gleich). Gefragt nur ab der Stufe; darunter gelten die Vorgaben der Knoten.
+WIEDERFINDEN_WERTE = (
+    ('global_scan_localizer', 'maximum_attempts_per_reset', VOLLSCAN_VERSUCHE_SELBST, 'selbst'),
+    (UMSEHEN_KNOTEN, 'drive_status_topic', HWT_STATUS, 'selbst'),
 )
 # Statusthemen des Pakets: Thema -> (einziger Sender, ab Stufe); darunter
 # sendet sie niemand (ein Sender hieße: eine höhere Stufe läuft).
@@ -1061,6 +1130,7 @@ WIEDERFINDEN_BELEG = {
     'global_scan_localizer': f'Sender von {LAGEPRUEFUNG}',
     'localization_guard': f'Sender von {STETIGKEIT}, Empfänger von /cmd_vel_nav',
     'mission_manager': f'Empfänger von {WAECHTERSTATUS}',
+    'cmd_vel_mission_gate': f'Sender von {SUCHEINGANG}',
 }
 # Geladene Umgebung gegen diesen Stand, ab der Stufe (wie VERGLEICHE: ANDERS
 # ist ein Hinweis, außer bei WIEDERFINDEN_PFLICHT).
@@ -1079,6 +1149,14 @@ WIEDERFINDEN_VERGLEICHE = (
      'src/robot_navigation/robot_navigation/turn_area.py', 'umsehen'),
     ('Umsehen-Knoten', 'robot_navigation', '*/robot_navigation/localization_look_around.py',
      'src/robot_navigation/robot_navigation/localization_look_around.py', 'umsehen'),
+    ('Vollscan-Abgleich', 'robot_navigation', '*/robot_navigation/global_scan_matcher.py',
+     'src/robot_navigation/robot_navigation/global_scan_matcher.py', 'selbst'),
+    ('Mehrere Ansichten', 'robot_navigation', '*/robot_navigation/multi_view_match.py',
+     'src/robot_navigation/robot_navigation/multi_view_match.py', 'selbst'),
+    ('Suchbeleg', 'robot_navigation', '*/robot_navigation/search_proof.py',
+     'src/robot_navigation/robot_navigation/search_proof.py', 'selbst'),
+    ('Nachrücken', 'robot_navigation', '*/robot_navigation/pose_settle.py',
+     'src/robot_navigation/robot_navigation/pose_settle.py', 'selbst'),
 )
 # Ab der Stufe ist ANDERS ein Grund (wie VERGLEICH_PFLICHT): Mit pruefen
 # entscheidet der Wächter mit der Halteregel des Lokalisierungsvertrags
@@ -1090,24 +1168,28 @@ WIEDERFINDEN_VERGLEICHE = (
 # Freigabe zusätzlich nach dem Wiederfinden-Ablauf (RelocalizationPolicy,
 # hold) und startet danach Suchaufträge. Mit umsehen entscheidet der
 # Umsehen-Knoten (localization_look_around.py) mit dem Drehbereich
-# (turn_area.py), ob er ein Fenster ablehnt oder dreht. Mit aus und
+# (turn_area.py), ob er ein Fenster ablehnt oder dreht. Mit selbst entscheiden
+# dazu Abgleich, gemeinsame Suche, Suchbeleg und Nachrücken, welche Lage an
+# AMCL geht. Mit aus und
 # beobachten bleibt ANDERS bei diesen Dateien ein Hinweis (niemand handelt
 # danach).
 WIEDERFINDEN_PFLICHT = {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen',
                         'Lageprüfung': 'pruefen', 'Lokalisierer': 'pruefen',
                         'Missionsregeln': 'pruefen', 'Wiederfinden-Ablauf': 'suchen',
-                        'Drehbereich': 'umsehen', 'Umsehen-Knoten': 'umsehen'}
+                        'Drehbereich': 'umsehen', 'Umsehen-Knoten': 'umsehen',
+                        'Vollscan-Abgleich': 'selbst', 'Mehrere Ansichten': 'selbst',
+                        'Suchbeleg': 'selbst', 'Nachrücken': 'selbst'}
 # Zusatz bewegung_scharf (Startargument wiederfinden_bewegung_scharf in
 # raumfahrt_kern.launch.py, WIEDERFINDEN_ZUSAETZE_GEBAUT; ein Test hält beide
 # gleich): Schalter des Wächters und die Stufen, mit denen er gilt. Gefragt
 # wird er nur mit diesen Stufen (darunter kann der Wächter ihn nicht haben:
 # ohne unbidden_motion_watch startet er mit ihm nicht).
 BEWEGUNG_SCHARF_SCHALTER = ('localization_guard', 'unbidden_motion_loss')
-BEWEGUNG_SCHARF_STUFEN = ('pruefen', 'suchen', 'umsehen')
+BEWEGUNG_SCHARF_STUFEN = ('pruefen', 'suchen', 'umsehen', 'selbst')
 BEWEGUNG_SCHARF_WIRKUNG = ('Bewegung ohne Fahrbefehl entzieht die Standortfreigabe des Wächters; '
                            'gerades Schieben ohne Drehung bemerkt er nicht')
-BEWEGUNG_SCHARF_GRUND = ('Zusatz --bewegung-scharf nur mit --wiederfinden pruefen, suchen oder '
-                         'umsehen '
+BEWEGUNG_SCHARF_GRUND = ('Zusatz --bewegung-scharf nur mit --wiederfinden pruefen, suchen, '
+                         'umsehen oder selbst '
                          '(wiederfinden_bewegung_scharf)')
 # Zusatz heck_bestaetigt (Startargument wiederfinden_heck_bestaetigt in
 # raumfahrt_kern.launch.py: WIEDERFINDEN_ZUSAETZE_GEBAUT für das Fahrtor,
@@ -1120,8 +1202,8 @@ BEWEGUNG_SCHARF_GRUND = ('Zusatz --bewegung-scharf nur mit --wiederfinden pruefe
 HECK_SCHALTER_TOR = ('cmd_vel_mission_gate', 'allow_look_around_unseen_rear')
 HECK_SCHALTER_KNOTEN = (UMSEHEN_KNOTEN, 'rear_unseen_confirmed')
 TOR_HECK_SOLL = {HECK_SCHALTER_TOR[1]: True}
-HECK_STUFEN = ('umsehen',)
-HECK_GRUND = ('Zusatz --heck-bestaetigt nur mit --wiederfinden umsehen '
+HECK_STUFEN = ('umsehen', 'selbst')
+HECK_GRUND = ('Zusatz --heck-bestaetigt nur mit --wiederfinden umsehen oder selbst '
               '(wiederfinden_heck_bestaetigt)')
 # Wortlaut nach KONZEPT 10.18 (Prüfwerkzeug und Hilfe von start_raumfahrt.sh)
 HECK_HINWEIS = ('Beim Umsehen dreht Amadeus von selbst auf der Stelle; nach dem Absetzen nicht '
@@ -1136,9 +1218,9 @@ HECK_WIRKUNG = ('im Fenster des Wächters dreht der Umsehen-Knoten 90 Grad bei 0
 # mit --freikommen, und ohne ihn ist jeder dieser Sender, Empfänger und
 # Kunden ein Grund.
 FREIKOMMEN_KNOTEN = 'freikommen'
-FREIKOMMEN_STUFEN = ('pruefen', 'suchen', 'umsehen')
-FREIKOMMEN_GRUND = ('Schalter --freikommen nur mit --wiederfinden pruefen, suchen oder umsehen '
-                    '(Rückwärtsfahren nur mit laufender Lageprüfung; freikommen)')
+FREIKOMMEN_STUFEN = ('pruefen', 'suchen', 'umsehen', 'selbst')
+FREIKOMMEN_GRUND = ('Schalter --freikommen nur mit --wiederfinden pruefen, suchen, umsehen oder '
+                    'selbst (Rückwärtsfahren nur mit laufender Lageprüfung; freikommen)')
 # Wortlaut für Hilfe, Zeilen und start_raumfahrt.sh
 FREIKOMMEN_HINWEIS = ('Amadeus setzt an einer Engstelle selbst kurz zurück; nach hinten sieht er '
                       'nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht')
@@ -1256,6 +1338,53 @@ ANNAEHERUNG_VERGLEICHE = (
     ('Planer und Regler Annäherung', 'robot_bringup',
      'share/robot_bringup/config/nav2_annaeherung.yaml',
      'src/robot_bringup/config/nav2_annaeherung.yaml'),
+)
+
+# Selbstheilung der Sensoren (Startargument sensorheilung in
+# raumfahrt_kern.launch.py SENSORHEILUNG_TOR, SENSORHEILUNG_MISSION und
+# raumfahrt_basis.launch.py; KONZEPT 10.42; ein Test hält Knoten, Namen und
+# Werte gleich). Je Name einzeln gefragt: Ein Stand davor kennt ihn nicht.
+# (Knoten, Parameter, Wert mit dem Schalter); ohne ihn „nicht deklariert oder
+# false“. Den des Antriebs nur, wenn base_hardware im Netz ist.
+SENSORHEILUNG_SCHALTER = (('cmd_vel_mission_gate', 'hwt_selbstheilung', True),
+                          (AUFTRAGSDIENST, 'status_sparsam', True))
+SENSORHEILUNG_ANTRIEB = (ANTRIEB_KNOTEN, 'encoder_selbstheilung', True)
+SENSORHEILUNG_HINWEIS = ('setzen Kreisel oder Radsensoren aus, hält Amadeus an; sind sie wieder '
+                         'gesund, geht die laufende Raumfahrt von selbst weiter, statt bis zum '
+                         'Neustart zu sperren; nach einem NOT-AUS am Gerät (Motoren stumm) fährt '
+                         'nur ein neuer Auftrag')
+SENSORHEILUNG_VERGLEICHE = (
+    ('Sensorprüfung', 'robot_state_estimation',
+     '*/robot_state_estimation/hwt601_fusion_health.py',
+     'src/robot_state_estimation/robot_state_estimation/hwt601_fusion_health.py'),
+    ('Sensorprüfung im Fahrtor', 'robot_state_estimation',
+     '*/robot_state_estimation/hwt601_fusion_guard.py',
+     'src/robot_state_estimation/robot_state_estimation/hwt601_fusion_guard.py'),
+    ('Antriebsknoten', 'base_hardware', '*/base_hardware/base_hardware_node.py',
+     'src/base_hardware/base_hardware/base_hardware_node.py'),
+)
+# Von selbst weiterfahren (Startargument weiterfahren, WEITERFAHREN_MISSION und
+# WEITERFAHREN_STUFEN; ein Test hält beide gleich). Die Namen nach dem ersten
+# deklariert der Missionsdienst nur mit dem Schalter; gefragt werden sie nur mit
+# ihm. weiterfahren_sensorpruefung steht nur in der Simulation auf false. Mit dem
+# Schalter liest der Missionsdienst /cmd_vel mit (steht Amadeus trotz Fahrbefehl,
+# endet die Fahrt).
+WEITERFAHREN_SCHALTER = ((AUFTRAGSDIENST, 'weiterfahren', True),)
+WEITERFAHREN_WERTE = ((AUFTRAGSDIENST, 'antriebsbefehl_topic', '/cmd_vel'),
+                      (AUFTRAGSDIENST, 'weiterfahren_sensorpruefung', True))
+WEITERFAHREN_STUFEN = ('pruefen', 'suchen', 'umsehen', 'selbst')
+WEITERFAHREN_GRUND_SENSORHEILUNG = (
+    'Schalter --weiterfahren nur zusammen mit --sensorheilung (sonst bleibt das Fahrtor nach '
+    'einem Sensorhalt zu, solange die Raumfahrt wartet)')
+WEITERFAHREN_GRUND_STUFE = (
+    'Schalter --weiterfahren nur mit --wiederfinden pruefen, suchen, umsehen oder selbst (es '
+    'fährt nur mit streng bestätigtem Standort weiter)')
+WEITERFAHREN_HINWEIS = ('hält ihn eine Person, ein Hindernis oder ein Sensor an, wartet Amadeus '
+                        'im Stand und fährt dieselbe Raumfahrt von selbst weiter, sobald es geht; '
+                        'NOT-AUS und „Fahrt abbrechen“ beenden sie')
+WEITERFAHREN_VERGLEICHE = (
+    ('Weiterfahren-Regeln', 'mission_manager', '*/mission_manager/weiterfahrt.py',
+     'src/mission_manager/mission_manager/weiterfahrt.py'),
 )
 
 
@@ -1704,7 +1833,9 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
                             wiederfinden: str = 'aus',
                             freikommen: bool = False,
                             einparken: bool = False,
-                            annaeherung: bool = False) -> tuple[list[str], list[str]]:
+                            annaeherung: bool = False,
+                            sensorheilung: bool = False,
+                            weiterfahren: bool = False) -> tuple[list[str], list[str]]:
     """Gleichen die geladenen Pakete diesem Stand? -> (Zeilen, Gründe).
 
     ANDERS ist nur ein Hinweis, außer bei Fahrtor, Missionsdienst, Profil
@@ -1740,6 +1871,12 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
         # Paket Annäherung: beide Dateien Pflicht (Kollisionsmonitor, Planer und Regler)
         vergleiche += list(ANNAEHERUNG_VERGLEICHE)
         pflichten |= {name for name, *_ in ANNAEHERUNG_VERGLEICHE}
+    for verlangt, dateien in ((sensorheilung, SENSORHEILUNG_VERGLEICHE),
+                              (weiterfahren, WEITERFAHREN_VERGLEICHE)):
+        if verlangt:
+            # KONZEPT 10.42: Pflicht (sie entscheiden, wann es weitergeht)
+            vergleiche += list(dateien)
+            pflichten |= {name for name, *_ in dateien}
     gleich, anders, fehlt = [], [], []
     for name, paket, muster, eigen in vergleiche:
         praefix = finder(paket)
@@ -1757,13 +1894,23 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
         zeilen.append('  nicht gefunden: ' + ', '.join(fehlt))
     pflicht = [name for name in anders if name in pflichten]
     gruende = []
+    # Pakete außer den drei der Raumfahrt nur nennen, wenn eine ihrer Dateien abweicht
+    weitere = sorted({paket for name, paket, *_ in vergleiche if name in pflicht}
+                     - {'robot_navigation', 'mission_manager', 'robot_bringup'})
     if pflicht:
         gruende.append(
             'die geladene Umgebung passt nicht zu diesem Stand: ' + ', '.join(pflicht)
             + f' ist anders gebaut als im Arbeitsstand, aus dem dieses Werkzeug läuft ({REPO}). '
             'Zuerst neu bauen (colcon build --packages-select robot_navigation '
-            'mission_manager robot_bringup) oder die Umgebung dieses Stands laden')
+            'mission_manager robot_bringup' + ''.join(f' {paket}' for paket in weitere)
+            + ') oder die Umgebung dieses Stands laden')
     return zeilen, gruende
+
+
+def weiterfahren_gruende(stufe: str, sensorheilung: bool) -> list[str]:
+    """Was --weiterfahren verlangt (wie Startskript und Startdatei): fehlende Bedingungen."""
+    return (([] if sensorheilung else [WEITERFAHREN_GRUND_SENSORHEILUNG])
+            + ([] if stufe in WEITERFAHREN_STUFEN else [WEITERFAHREN_GRUND_STUFE]))
 
 
 def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
@@ -1799,6 +1946,13 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
                       'der Knoten prüft der Start)')
         if stufe not in HECK_STUFEN:
             gruende.append(HECK_GRUND)
+    # Stufe selbst: nur mit heck_bestaetigt; mit Antrieb der Hinweis zur Bewegung
+    # gleich nach dem Start
+    if stufe == 'selbst':
+        if befund.get('heck_bestaetigt') is not True:
+            gruende.append(SELBST_GRUND)
+        if antrieb:
+            zeilen.append(f'HINWEIS: {SELBST_HINWEIS}')
     # Wie raumfahrt.launch.py und start_raumfahrt.sh (Entscheidung des Integrators 3.8)
     if antrieb and stufe in WIEDERFINDEN_NUR_OHNE_ANTRIEB:
         gruende.append(WIEDERFINDEN_OHNE_ANTRIEB_GRUND)
@@ -1820,6 +1974,14 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
                       'der Start)')
         if befund.get('einparken') is not True:
             gruende.append(ANNAEHERUNG_GRUND)
+    # KONZEPT 10.42 (nur mit den Optionen; sonst wie vorher)
+    if befund.get('sensorheilung') is True:
+        zeilen.append(f'Selbstheilung der Sensoren: verlangt ({SENSORHEILUNG_HINWEIS}; den Stand '
+                      'der Knoten prüft der Start)')
+    if befund.get('weiterfahren') is True:
+        zeilen.append(f'Von selbst weiterfahren: verlangt ({WEITERFAHREN_HINWEIS}; den Stand der '
+                      'Knoten prüft der Start)')
+        gruende.extend(weiterfahren_gruende(stufe, befund.get('sensorheilung') is True))
 
     fehlen = list(befund.get('pakete_fehlen') or [])
     if befund.get('pakete_fehler'):
@@ -1959,7 +2121,8 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
               sekunden: float = 4.0, heute: Optional[date] = None,
               wiederfinden: str = 'aus', bewegung_scharf: bool = False,
               heck: bool = False, freikommen: bool = False,
-              einparken: bool = False, annaeherung: bool = False) -> tuple[int, list[str]]:
+              einparken: bool = False, annaeherung: bool = False,
+              sensorheilung: bool = False, weiterfahren: bool = False) -> tuple[int, list[str]]:
     """Alles sammeln und bewerten -> (Rückgabe, Zeilen). Prüfbar mit gespielten Quellen.
 
     ``heute``: Datum für die Freigabe im Auftrag; None = lokales Datum dieses Rechners.
@@ -1992,8 +2155,12 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
         befund['einparken'] = True
     if annaeherung:
         befund['annaeherung'] = True
+    if sensorheilung:
+        befund['sensorheilung'] = True
+    if weiterfahren:
+        befund['weiterfahren'] = True
     befund['vergleiche'], befund['vergleich_gruende'] = installierte_vergleiche(
-        finder, wiederfinden, freikommen, einparken, annaeherung)
+        finder, wiederfinden, freikommen, einparken, annaeherung, sensorheilung, weiterfahren)
     try:
         befund['graph'] = (graph or graph_kennenlernen)(sekunden)
     except Exception as fehler:  # noqa: BLE001 - jeder Fehler heißt: Netz nicht prüfbar
@@ -2064,13 +2231,19 @@ def vollscan_ereignis(zeile: str) -> Optional[tuple[str, Optional[str], Optional
     if VOLLSCAN_ERSTER in zeile:
         return ('treffer', None, None)
     if VOLLSCAN_ABGELEHNT in zeile:
-        gruende = VOLLSCAN_GRUND.findall(zeile.split(VOLLSCAN_ABGELEHNT, 1)[1])
+        teile = zeile.split(VOLLSCAN_ABGELEHNT, 1)[1].split('; ')
+        ansichten = [t.group(1) for t in map(VOLLSCAN_ANSICHTEN.match, teile) if t]
+        # Es zählt der einzelne Scan; jede Grenze nur einmal (die weiteren Belege der
+        # Stufe selbst nennen dieselben noch einmal)
+        gruende = list(dict.fromkeys(VOLLSCAN_GRUND.findall(
+            '; '.join(t for t in teile if not VOLLSCAN_ANSICHTEN.match(t)))))
         if not gruende:
             return ('abgelehnt', 'Vollscan-Treffer abgelehnt', 'Grund nicht lesbar')
         art = ('Stelle nicht eindeutig' if {name for name, _, _ in gruende} == {'Bestenabstand'}
                else 'Laserbild passt nicht genug zur Karte')
         return ('abgelehnt', art,
-                ', '.join(f'{name} {_verhaeltnis(wert, grenze)}' for name, wert, grenze in gruende))
+                ', '.join(f'{name} {_verhaeltnis(wert, grenze)}' for name, wert, grenze in gruende)
+                + (f'; auch {ansichten[0]} Ansichten gemeinsam reichen nicht' if ansichten else ''))
     if VOLLSCAN_WIDERSPRUCH in zeile:
         return ('abgelehnt', ART_WIDERSPRUCH,
                 'zwei Treffer nacheinander an verschiedenen Stellen')
@@ -2879,7 +3052,43 @@ def hwt_verlauf(hwt: dict) -> str:
             + (kurz(verriegelt, 60) if verriegelt else 'nein'))
 
 
-def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
+def _selbstheilung(hwt: dict, zeilen: list, gruende: list) -> None:
+    """Block selbstheilung der HWT-Prüfung (nur mit --sensorheilung; KONZEPT 10.42).
+
+    Fehlt er oder steht aktiv nicht auf true, läuft die Prüfung ohne
+    Selbstheilung (ein Grund). Sonst eine Zeile mit den Zählern; stumme Motoren
+    und gesperrte Bewegungen zur Standortsuche sind je ein Hinweis.
+    """
+    block = hwt.get('selbstheilung')
+    if not isinstance(block, dict) or block.get('aktiv') is not True:
+        zeilen.append('Selbstheilung der Sensoren: das Fahrtor meldet keine')
+        gruende.append('verlangt --sensorheilung, die HWT-Prüfung des Fahrtors meldet keine '
+                       'Selbstheilung (Stand davor? neu bauen)')
+        return
+
+    def sekunden(name) -> str:
+        wert = block.get(name)
+        lesbar = isinstance(wert, (int, float)) and not isinstance(wert, bool)
+        return f'{zahl(float(wert), 1)} s' if lesbar and math.isfinite(wert) else '–'
+
+    def anzahl(name) -> str:
+        return str(block[name]) if _ganzzahl(block.get(name)) else '?'
+    zeilen.append(f'Selbstheilung der Sensoren: seit dem Start {anzahl("heilungen")}-mal von '
+                  f'selbst erholt; in den letzten {sekunden("fenster_s")} '
+                  f'{anzahl("halte_im_fenster")} Halt(e); letzter Halt '
+                  f'{sekunden("letzter_halt_s")}, längster {sekunden("laengster_halt_s")}; '
+                  f'Prüfzeit nach dem nächsten Halt {sekunden("pruefzeit_s")}')
+    if block.get('neuer_auftrag_noetig') is True:
+        zeilen.append('Hinweis: Die Motoren haben länger geschwiegen (NOT-AUS am Gerät?): Es '
+                      'fährt nur ein neuer Raumauftrag, nichts geht von selbst weiter')
+    if hwt.get('umsehen_gesperrt') is True:
+        zeilen.append('Hinweis: Nach stummen Motoren (NOT-AUS am Gerät?) sucht Amadeus seinen '
+                      'Standort nur im Stand, ohne kurze Bewegungen, bis er ihn hat oder ein '
+                      'neuer Raumauftrag fährt')
+
+
+def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
+         sensorheilung: bool = False) -> None:
     """HWT-Prüfung des Fahrtors (/fusion/hwt601/status_json, cmd_vel_mission_gate).
 
     Mit Antrieb: hwt_motion_ready true. Ohne Antrieb meldet das Fahrtor immer
@@ -2889,7 +3098,9 @@ def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
     Ein HOLD seit dem Start ist seit KONZEPT 10.22 nur ein Hinweis: Mit
     Antrieb gibt das Fahrtor danach nach 1 s Stillstand ohne Fahrt wieder
     frei (vorher erst nach einem Neustart). Die Zeile HWT-Verlauf nennt
-    Zustand, HOLDs und den ersten und letzten Fehler (Ursache, K-6n).
+    Zustand, HOLDs und den ersten und letzten Fehler (Ursache, K-6n). Mit
+    ``sensorheilung`` geht eine laufende Raumfahrt von selbst weiter, und das
+    Fahrtor muss den Block selbstheilung melden (_selbstheilung).
     """
     hwt, alter = b.get('hwt'), b.get('hwt_alter_s')
     if not isinstance(hwt, dict) or alter is None:
@@ -2923,13 +3134,17 @@ def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list) -> None:
     if hold_zahl:
         zeilen.append(f'Hinweis: seit dem Start {hold_zahl}-mal HOLD (Kreisel oder Radsensoren '
                       'unterbrochen; Ursache in der Zeile HWT-Verlauf)')
+    if sensorheilung:
+        _selbstheilung(hwt, zeilen, gruende)
     if alter > ALTER_S:
         gruende.append('HWT-Prüfung zu alt')
     if not quellen and hwt.get('reason') == HWT_FREIGABE_GRUND:
         gruende.append(f'HWT-Prüfung wartet nach einer Unterbrechung ({HWT_FREIGABE_GRUND}) – '
                        'das Fahrtor gibt nach 1 s Stillstand ohne laufende Fahrt wieder frei; '
-                       'kurz warten und neu lesen (läuft noch eine Fahrt: in der App '
-                       'abbrechen), Amadeus nicht bewegen')
+                       + ('kurz warten und neu lesen (eine laufende Fahrt geht von selbst '
+                          'weiter), Amadeus nicht bewegen' if sensorheilung else
+                          'kurz warten und neu lesen (läuft noch eine Fahrt: in der App '
+                          'abbrechen), Amadeus nicht bewegen'))
     elif not quellen:
         gruende.append(f'HWT-Prüfung nicht bereit ({grund}) – Kreisel-Nullpunkt oder '
                        'Radsensoren; Amadeus nicht bewegen')
@@ -3014,10 +3229,15 @@ def _wiederfinden_aus_ausgabe(w: dict, zeilen: list, stufe: str = 'aus',
     (WIEDERFINDEN_NAECHSTER_AUFTRAG); erst wenn er Hilfe braucht (``phase``
     needs_help aus seinem Status), heißt es WIEDERFINDEN_HILFE_RAT. Ist
     suchen verlangt, läuft aber kein solcher Wächter, bleibt es beim
-    Neustart (Gegenprüfung D5).
+    Neustart (Gegenprüfung D5). Mit selbst sind es VOLLSCAN_VERSUCHE_SELBST
+    Versuche je Auftrag, und der Wächter gibt nie endgültig auf
+    (WIEDERFINDEN_SELBST_WEITER, WIEDERFINDEN_SELBST_HILFE).
     """
+    hoechstens = VOLLSCAN_VERSUCHE_SELBST if stufe == 'selbst' else VOLLSCAN_VERSUCHE
     if wiederfinden_rang(stufe) < wiederfinden_rang('suchen') or not ablauf_laeuft:
         rat = WIEDERFINDEN_RAT
+    elif stufe == 'selbst':
+        rat = WIEDERFINDEN_SELBST_HILFE if phase == 'needs_help' else WIEDERFINDEN_SELBST_WEITER
     elif phase == 'needs_help':
         rat = WIEDERFINDEN_HILFE_RAT
     else:
@@ -3026,9 +3246,9 @@ def _wiederfinden_aus_ausgabe(w: dict, zeilen: list, stufe: str = 'aus',
     v = int(w.get('versuche') or 0)
     anzahl = f'{n} Ablehnung' + ('' if n == 1 else 'en')
     letztes, art, beleg = w.get('letztes'), w.get('art'), w.get('beleg')
-    aufgegeben = v >= VOLLSCAN_VERSUCHE
-    versuche = (f'Abgleich nach {v} von {VOLLSCAN_VERSUCHE} Versuchen aufgegeben' if aufgegeben
-                else f'Abgleich läuft noch ({v} von {VOLLSCAN_VERSUCHE} Versuchen)')
+    aufgegeben = v >= hoechstens
+    versuche = (f'Abgleich nach {v} von {hoechstens} Versuchen aufgegeben' if aufgegeben
+                else f'Abgleich läuft noch ({v} von {hoechstens} Versuchen)')
     wartet = 'blieb ohne Bestätigung' if aufgegeben else 'wartet auf einen zweiten'
     if letztes == 'abgelehnt' and n:
         zeilen.append(f'Wiederfinden laut Ausgabe des Starts: {anzahl} des '
@@ -3100,6 +3320,18 @@ def _schalter_passt(wert, an: bool) -> bool:
     return wert is True if an else (wert is False or wert is NICHT_DEKLARIERT)
 
 
+def _wert_gleich(wert, soll) -> bool:
+    """Genau dieser Wert, auch in der Art (true ist nicht 1, 3 ist nicht 3,0)."""
+    return type(wert) is type(soll) and wert == soll
+
+
+def _wert_text(wert) -> str:
+    """Wert eines Parameters, der kein Ja/Nein ist, für die Zeilen."""
+    if isinstance(wert, (int, float, str)) and not isinstance(wert, bool):
+        return kurz(str(wert), 60) or 'leer'
+    return _schalter_text(wert)
+
+
 def _schalter_text(wert) -> str:
     if wert is NICHT_DEKLARIERT:
         return 'nicht deklariert'
@@ -3108,16 +3340,31 @@ def _schalter_text(wert) -> str:
     return 'nicht lesbar' if wert is None else f'nicht lesbar ({kurz(repr(wert), 30)})'
 
 
+def stufenschalter(stufe: str) -> list:
+    """WIEDERFINDEN_SCHALTER, die mit dieser Stufe lesbar sind: (Knoten, Name, ab Stufe).
+
+    Ohne die der Knoten, die mit ihr noch nicht laufen (WIEDERFINDEN_KNOTEN: der
+    Umsehen-Knoten läuft ab umsehen; darunter prüft _wiederfinden_stufe, dass er
+    nicht läuft).
+    """
+    rang = wiederfinden_rang(stufe)
+    return [(knoten, name, ab) for knoten, name, ab in WIEDERFINDEN_SCHALTER
+            if knoten not in WIEDERFINDEN_KNOTEN
+            or rang >= wiederfinden_rang(WIEDERFINDEN_KNOTEN[knoten])]
+
+
 def laufende_wiederfinden_stufe(schalter: dict) -> Optional[str]:
     """Stufe, zu der alle gelesenen Schalter genau passen; None = gemischt oder nicht lesbar.
 
     ``schalter``: {(Knoten, Name): Wert}. Die Stufen schließen einander ein;
-    gesucht wird von aus aufwärts, die erste passende gilt.
+    gesucht wird von aus aufwärts, die erste passende gilt. Schalter eines Knotens,
+    der nur mit einer Stufe läuft, zählen nur, wenn sie gefragt wurden.
     """
     for stufe in WIEDERFINDEN_STUFEN:
         rang = wiederfinden_rang(stufe)
         if all(_schalter_passt(schalter.get((knoten, name)), rang >= wiederfinden_rang(ab))
-               for knoten, name, ab in WIEDERFINDEN_SCHALTER):
+               for knoten, name, ab in stufenschalter(stufe)
+               if knoten not in WIEDERFINDEN_KNOTEN or (knoten, name) in schalter):
             return stufe
     return None
 
@@ -3127,11 +3374,14 @@ LAGEPRUEFUNG_KOPF = {
     'pruefen': 'Lageprüfung (Stufe pruefen, Freigabebedingung des Wächters): ',
     'suchen': 'Lageprüfung (Stufe suchen, Freigabebedingung des Wächters): ',
     'umsehen': 'Lageprüfung (Stufe umsehen, Freigabebedingung des Wächters): ',
+    'selbst': 'Lageprüfung (Stufe selbst, Freigabebedingung des Wächters): ',
 }
 WAECHTER_KOPF = 'Wächter (Stufe pruefen): '
 WAECHTER_KOPF_SUCHEN = 'Wächter (Stufe suchen): '
 WAECHTER_KOPF_UMSEHEN = 'Wächter (Stufe umsehen): '
+WAECHTER_KOPF_SELBST = 'Wächter (Stufe selbst): '
 UMSEHEN_KOPF = 'Umsehen (Stufe umsehen): '
+UMSEHEN_KOPF_SELBST = 'Umsehen (Stufe selbst): '
 # Ohne --heck-bestaetigt legt der Umsehen-Knoten keinen Sender für
 # Fahrbefehle an und lehnt jedes Fenster mit diesem Grund ab (Wortlaut wie
 # localization_look_around.REASON_REAR_UNSEEN; ein Test hält beide gleich).
@@ -3141,6 +3391,8 @@ UMSEHEN_OHNE_HECK = ('ohne --heck-bestaetigt lehnt der Umsehen-Knoten jedes Fens
 UMSEHEN_MIT_HECK = ('mit --heck-bestaetigt dreht der Umsehen-Knoten im Fenster: '
                     'Beim Umsehen dreht Amadeus von selbst auf der Stelle; nach dem Absetzen '
                     'nicht direkt hinter ihm stehen bleiben (KONZEPT 10.18)')
+UMSEHEN_SELBST = ('Amadeus dreht dabei von selbst auf der Stelle oder fährt höchstens 0,30 m vor: '
+                  '1 m Abstand halten, nichts Niedriges um ihn (KONZEPT 10.42)')
 # Nach einem Verlust gibt mit pruefen nur ein neuer Suchauftrag frei, also ein
 # Neustart (oder Kartenwechsel); die neue Suche im Stand macht erst suchen.
 WAECHTER_VERLOREN_RAT = ('nur ein Neustart gibt wieder frei (ohne Stufe suchen): '
@@ -3157,6 +3409,14 @@ WAECHTER_SUCHEN_RAT = {
     'looking_around': 'Umsehen-Fenster offen (' + UMSEHEN_OHNE_HECK + '); ' + WARTEN_RAT,
 }
 WAECHTER_UMSEHEN_HECK_RAT = 'Umsehen-Fenster offen (' + UMSEHEN_MIT_HECK + ')'
+# Stufe selbst: dieselben Phasen, aber nie endgültig aufgegeben
+WAECHTER_SELBST_RAT = {
+    'lost': 'der Wächter sucht neu, sobald Amadeus steht (kein Neustart nötig)',
+    'searching': WARTEN_RAT,
+    'pausing': WIEDERFINDEN_SELBST_WEITER,
+    'needs_help': WIEDERFINDEN_SELBST_HILFE,
+    'looking_around': 'kurze Bewegung zur Standortsuche (' + UMSEHEN_SELBST + ')',
+}
 
 
 def _lagepruefung_zeile(b: dict, stufe: str = 'beobachten') -> str:
@@ -3199,8 +3459,8 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
     muss zu ``bewegung_scharf`` passen, sonst ein Grund.
     """
     suchen = wiederfinden_rang(stufe) >= wiederfinden_rang('suchen')
-    kopf = {'suchen': WAECHTER_KOPF_SUCHEN, 'umsehen': WAECHTER_KOPF_UMSEHEN}.get(
-        stufe, WAECHTER_KOPF)
+    kopf = {'suchen': WAECHTER_KOPF_SUCHEN, 'umsehen': WAECHTER_KOPF_UMSEHEN,
+            'selbst': WAECHTER_KOPF_SELBST}.get(stufe, WAECHTER_KOPF)
     status = b.get('lok_status')
     if not isinstance(status, dict):
         gruende.append(f'der Wächter meldet keinen Standortzustand der Stufe {stufe} '
@@ -3240,7 +3500,10 @@ def _waechter_zeile(b: dict, gruende: list, stufe: str = 'pruefen',
         fehler = ablauf.get('error')
         if isinstance(fehler, str) and fehler:
             teile.append(f'Ablauf nicht auswertbar: {kurz(fehler, 80)}')
-        if phase == 'looking_around' and stufe == 'umsehen' and heck:
+        if stufe == 'selbst':
+            if phase in WAECHTER_SELBST_RAT:
+                teile.append(WAECHTER_SELBST_RAT[phase])
+        elif phase == 'looking_around' and stufe == 'umsehen' and heck:
             teile.append(WAECHTER_UMSEHEN_HECK_RAT)
         elif phase in WAECHTER_SUCHEN_RAT and (phase != 'looking_around'
                                                or stufe == 'umsehen'):
@@ -3334,7 +3597,7 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
             abweichend.append('Schalter nicht abgefragt')
         schalter = None
     else:
-        for knoten, name, ab in WIEDERFINDEN_SCHALTER:
+        for knoten, name, ab in stufenschalter(stufe):
             an = rang >= wiederfinden_rang(ab)
             wert = schalter.get((knoten, name))
             if stufe == 'aus' and wert is not True and not _schalter_passt(wert, an):
@@ -3347,6 +3610,10 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
                 abweichend.append(f'{knoten} {name} {_schalter_text(wert)} statt {soll}'
                                   + (' (Stand vor dem Paket? neu bauen)'
                                      if an and wert is NICHT_DEKLARIERT else ''))
+        for knoten, name, soll, ab in WIEDERFINDEN_WERTE:
+            wert = schalter.get((knoten, name))
+            if rang >= wiederfinden_rang(ab) and not _wert_gleich(wert, soll):
+                abweichend.append(f'{knoten} {name} {_wert_text(wert)} statt {soll}')
     if abweichend:
         laufend = None if schalter is None else laufende_wiederfinden_stufe(schalter)
         zeilen.append('Wiederfinden-Stufe: NICHT wie verlangt – ' + '; '.join(abweichend))
@@ -3389,10 +3656,14 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
         if heck:
             gruende.append(HECK_GRUND)
         return
+    if stufe == 'selbst' and not heck:
+        gruende.append(SELBST_GRUND)
     if not abweichend:
         zeilen.append(f'Wiederfinden-Stufe: {stufe} wie verlangt ('
-                      + ', '.join(f'{k} {n} true' for k, n, ab in WIEDERFINDEN_SCHALTER
-                                  if rang >= wiederfinden_rang(ab))
+                      + ', '.join([f'{k} {n} true' for k, n, ab in WIEDERFINDEN_SCHALTER
+                                   if rang >= wiederfinden_rang(ab)]
+                                  + [f'{k} {n} {soll}' for k, n, soll, ab in WIEDERFINDEN_WERTE
+                                     if rang >= wiederfinden_rang(ab)])
                       + f'; {WIEDERFINDEN_WIRKUNG[stufe]})')
     _zusatz_bewegung_scharf(schalter, stufe, bewegung_scharf, zeilen, gruende, hinweise)
     if stufe not in HECK_STUFEN and heck:
@@ -3404,11 +3675,11 @@ def _wiederfinden_stufe(b: dict, stufe: str, zeilen: list, gruende: list,
     if rang >= wiederfinden_rang('suchen'):
         _waechter_zaehler(b, zeilen, hinweise)
     if rang >= wiederfinden_rang('umsehen'):
-        zeilen.append(_umsehen_zeile(b, gruende, heck))
+        zeilen.append(_umsehen_zeile(b, gruende, heck, stufe))
 
 
-def _umsehen_zeile(b: dict, gruende: list, heck: bool = False) -> str:
-    """Stufe umsehen: Block look_around im Status des Wächters (ohne Lage).
+def _umsehen_zeile(b: dict, gruende: list, heck: bool = False, stufe: str = 'umsehen') -> str:
+    """Ab Stufe umsehen: Block look_around im Status des Wächters (ohne Lage).
 
     Fenster-Nummer (0 = keins), Schritte in diesem Verlust und der Status des
     Umsehen-Knotens, wie ihn der Wächter liest (frisch, Zustand, letztes
@@ -3419,11 +3690,12 @@ def _umsehen_zeile(b: dict, gruende: list, heck: bool = False) -> str:
     Grund: Ohne --heck-bestaetigt (``heck``) ist das der Normalfall.
     """
     status = b.get('lok_status')
+    kopf = UMSEHEN_KOPF_SELBST if stufe == 'selbst' else UMSEHEN_KOPF
     block = status.get('look_around') if isinstance(status, dict) else None
     if not isinstance(block, dict):
-        gruende.append(f'der Wächter meldet keinen Block look_around der Stufe umsehen '
+        gruende.append(f'der Wächter meldet keinen Block look_around der Stufe {stufe} '
                        f'({WAECHTERSTATUS} ohne look_around)')
-        return UMSEHEN_KOPF + 'Status ohne Umsehen-Block'
+        return kopf + 'Status ohne Umsehen-Block'
     teile = []
     fenster = block.get('window')
     teile.append(f'Fenster {fenster}' if _ganzzahl(fenster) and fenster > 0 else 'kein Fenster')
@@ -3436,7 +3708,7 @@ def _umsehen_zeile(b: dict, gruende: list, heck: bool = False) -> str:
         fehler = knoten.get('error')
         gruende.append(f'der Umsehen-Knoten ({UMSEHEN_KNOTEN}) meldet sich beim Wächter nicht '
                        'frisch' + (f' ({kurz(fehler, 80)})' if isinstance(fehler, str) and fehler
-                                   else '') + ': mit Stufe umsehen öffnet der Wächter dann kein '
+                                   else '') + f': mit Stufe {stufe} öffnet der Wächter dann kein '
                        'Fenster')
         teile.append('Umsehen-Knoten meldet sich nicht')
     else:
@@ -3452,8 +3724,9 @@ def _umsehen_zeile(b: dict, gruende: list, heck: bool = False) -> str:
             teile.append(text + ')')
         if knoten.get('estop_latched') is True:
             teile.append('NOT-AUS in diesem Verlust gemerkt (kein Umsehen bis zur Freigabe)')
-    teile.append(UMSEHEN_MIT_HECK if heck else UMSEHEN_OHNE_HECK)
-    return UMSEHEN_KOPF + ', '.join(teile)
+    teile.append(UMSEHEN_OHNE_HECK if not heck else
+                 UMSEHEN_SELBST if stufe == 'selbst' else UMSEHEN_MIT_HECK)
+    return kopf + ', '.join(teile)
 
 
 def _zusatz_heck(schalter: Optional[dict], stufe: str, verlangt: bool, zeilen: list,
@@ -3501,6 +3774,57 @@ def _zusatz_heck(schalter: Optional[dict], stufe: str, verlangt: bool, zeilen: l
         zeilen.append('Wiederfinden-Zusatz heck_bestaetigt wie verlangt ('
                       + ', '.join(f'{k} {n} true' for k, n in paare)
                       + f'; {HECK_WIRKUNG})')
+
+
+def startschalter_paare(weiterfahren: bool, antrieb: bool) -> list:
+    """Einzeln gefragte Schalter aus KONZEPT 10.42: (Knoten, Name).
+
+    Die Schalter selbst immer (true ohne die Option ist ein Grund), den des
+    Antriebs nur, wenn base_hardware im Netz ist (``antrieb``; ein Knoten, der
+    nicht läuft, ließe die Prüfung bis zur Frist warten), die übrigen Werte des
+    Missionsdiensts nur mit --weiterfahren.
+    """
+    alle = list(SENSORHEILUNG_SCHALTER) + ([SENSORHEILUNG_ANTRIEB] if antrieb else [])
+    alle += list(WEITERFAHREN_SCHALTER) + (list(WEITERFAHREN_WERTE) if weiterfahren else [])
+    return [(knoten, name) for knoten, name, _soll in alle]
+
+
+def _startschalter(b: dict, name: str, soll_werte: Sequence, verlangt: bool, wirkung: str,
+                   option: str, zeilen: list, gruende: list, hinweise: list) -> None:
+    """Ein Startschalter (sensorheilung, weiterfahren) gegen das Verlangte.
+
+    ``b['startschalter']``: {(Knoten, Name): Wert, NICHT_DEKLARIERT oder None};
+    fehlt ein Paar, kam keine Antwort oder es wurde nicht gefragt. Verlangt: genau
+    die Werte, sonst ein Grund. Nicht verlangt: nicht deklariert oder false (true
+    ein Grund, nicht lesbar ein Hinweis, nicht gefragt keine Zeile).
+    """
+    werte = b.get('startschalter')
+    werte = werte if isinstance(werte, dict) else {}
+    abweichend = []
+    for knoten, parameter, soll in soll_werte:
+        paar = (knoten, parameter)
+        if verlangt:
+            if paar not in werte:
+                abweichend.append(f'{knoten} {parameter} nicht lesbar (keine Antwort)')
+            elif not _wert_gleich(werte[paar], soll):
+                abweichend.append(
+                    f'{knoten} {parameter} {_wert_text(werte[paar])} statt '
+                    + (str(soll).lower() if isinstance(soll, bool) else str(soll))
+                    + (' (Stand davor? neu bauen)' if werte[paar] is NICHT_DEKLARIERT else ''))
+        elif paar in werte and not _schalter_passt(werte[paar], False):
+            if werte[paar] is True:
+                abweichend.append(f'{knoten} {parameter} true statt nicht deklariert oder false')
+            else:
+                hinweise.append(f'HINWEIS: {name}: {knoten} {parameter} '
+                                f'{_schalter_text(werte[paar])} – ohne {option} kein Grund')
+    if abweichend:
+        zeilen.append(f'{name}: NICHT wie verlangt – ' + '; '.join(abweichend))
+        gruende.append((f'verlangt {option}, es läuft ohne: ' if verlangt else
+                        f'{name} läuft, verlangt ist {option} nicht: ') + '; '.join(abweichend))
+    elif verlangt:
+        zeilen.append(f'{name}: an wie verlangt ('
+                      + ', '.join(f'{k} {n} ' + (str(w).lower() if isinstance(w, bool) else str(w))
+                                  for k, n, w in soll_werte) + f'; {wirkung})')
 
 
 def _zusatz_bewegung_scharf(schalter: Optional[dict], stufe: str, verlangt: bool, zeilen: list,
@@ -4370,18 +4694,25 @@ def erwartete_empfaenger(thema: str, wiederfinden: str = 'aus',
 
 def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
                  wiederfinden: str = 'aus', heck: bool = False,
-                 freikommen: bool = False) -> None:
+                 freikommen: bool = False, weiterfahren: bool = False) -> None:
+    """Sender und Empfänger der Fahrbefehlskette.
+
+    Mit ``weiterfahren`` liest der Missionsdienst /cmd_vel mit (WEITERFAHREN_WERTE);
+    ohne ist er dort ein Grund wie jeder andere Empfänger.
+    """
     endpunkte = b.get('endpunkte') or {}
     sender, empfaenger = endpunkte.get('/cmd_vel', ([], []))
     echt = sorted(e for e in empfaenger if not ist_beobachter(e))
     zeilen.append(f'Fahrbefehle /cmd_vel: Sender {liste(sorted(sender))}; Empfänger '
                   f'{liste(echt)}')
     kette_gut = True
-    if antrieb is not None and echt != ([ANTRIEB_KNOTEN] if antrieb else []):
+    mit = [AUFTRAGSDIENST] if weiterfahren else []
+    if antrieb is not None and echt != ([ANTRIEB_KNOTEN] if antrieb else []) + mit:
         kette_gut = False
         gruende.append('/cmd_vel sollte ' + ('genau base_hardware' if antrieb else 'niemand')
+                       + (f' und {AUFTRAGSDIENST} (liest nur mit, Weiterfahren)' if mit else '')
                        + ' empfangen, empfangen: ' + liste(echt))
-    elif antrieb is None and echt not in ([], [ANTRIEB_KNOTEN]):
+    elif antrieb is None and echt not in (mit, [ANTRIEB_KNOTEN] + mit):
         kette_gut = False
         gruende.append('/cmd_vel empfangen: ' + liste(echt))
     for thema in sorted(set(endpunkte) | set(ERWARTETE_SENDER)
@@ -4433,8 +4764,11 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
         zeilen.append('Fahrbefehlskette: controller_server -> Fahrtor -> velocity_smoother -> '
                       'collision_monitor -> ' + ('base_hardware' if antrieb else 'niemand')
                       + ''.join(f' ({x} liest /cmd_vel_nav nur mit)' for x in leser)
-                      + (f'; {UMSEHEN_KNOTEN} -> Fahrtor über {SUCHEINGANG} (nur reines Drehen '
-                         'im Umsehen-Fenster, Zusatz heck_bestaetigt)' if heck else '')
+                      + ''.join(f' ({x} liest /cmd_vel nur mit)' for x in mit)
+                      + (f'; {UMSEHEN_KNOTEN} -> Fahrtor über {SUCHEINGANG} ('
+                         + ('nur Drehen auf der Stelle oder ein kurzes Stück vorwärts '
+                            if wiederfinden == 'selbst' else 'nur reines Drehen ')
+                         + 'im Umsehen-Fenster, Zusatz heck_bestaetigt)' if heck else '')
                       + (f'; {FREIKOMMEN_KNOTEN} -> Fahrtor über {FREIKOMMEN_EINGANG} (nur '
                          'gerade rückwärts auf der eigenen Spur, Freikommen)' if freikommen
                          else ''))
@@ -4621,7 +4955,37 @@ def _nav2(b: dict, zeilen: list, gruende: list) -> None:
                    'base_link ein): nicht aktiv ' + ', '.join(nicht) + beleg)
 
 
-def _mission(b: dict, gebunden: Optional[str], zeilen: list, gruende: list) -> None:
+def _weiterfahrt_zeile(m: dict, zeilen: list, gruende: list) -> None:
+    """Block weiterfahrt im Missionsstatus (nur mit --weiterfahren; KONZEPT 10.42).
+
+    Den Schlüssel sendet der Missionsdienst mit dem Schalter immer (ohne laufende
+    Raumfahrt null); fehlt er, läuft es ohne (ein Grund).
+    """
+    if 'weiterfahrt' not in m:
+        zeilen.append('Weiterfahren: der Missionsdienst meldet nichts dazu')
+        gruende.append('verlangt --weiterfahren, der Missionsstatus kennt keine weiterfahrt '
+                       '(Stand davor? neu bauen)')
+        return
+    stand = m['weiterfahrt']
+    if not isinstance(stand, dict):
+        zeilen.append('Weiterfahren: keine Raumfahrt läuft')
+        return
+
+    def wert(name, stellen=0) -> str:
+        roh = stand.get(name)
+        lesbar = isinstance(roh, (int, float)) and not isinstance(roh, bool) and math.isfinite(roh)
+        return zahl(float(roh), stellen) if lesbar else '?'
+    zeilen.append(
+        'Weiterfahren: '
+        + (f'Amadeus wartet seit {wert("wartet_seit_s")} s ({kurz(stand.get("grund") or "?", 40)})'
+           if stand.get('wartet') is True else 'die Raumfahrt läuft')
+        + f'; Versuch {wert("versuche")}, ohne Fortschritt {wert("ohne_fortschritt_s")} von '
+        f'höchstens {wert("hoechstens_s")} s, Standort in dieser Fahrt '
+        f'{wert("standort_verluste")}-mal verloren')
+
+
+def _mission(b: dict, gebunden: Optional[str], zeilen: list, gruende: list,
+             weiterfahren: bool = False) -> None:
     m, alter = b.get('mission'), b.get('mission_alter_s')
     if not isinstance(m, dict) or alter is None:
         zeilen.append(f'Mission ({MISSIONSSTATUS}): meldet nichts')
@@ -4645,6 +5009,8 @@ def _mission(b: dict, gebunden: Optional[str], zeilen: list, gruende: list) -> N
         zeilen.append('Raumkarte im mission_manager: die gebundene Karte')
     if m.get('state') == 'running':
         zeilen.append('Hinweis: Gerade läuft eine Mission.')
+    if weiterfahren:
+        _weiterfahrt_zeile(m, zeilen, gruende)
 
 
 def _freikommen(b: dict, mit_antrieb: bool, zeilen: list, gruende: list) -> None:
@@ -4699,7 +5065,9 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
                     heck: bool = False,
                     freikommen: bool = False,
                     einparken: bool = False,
-                    annaeherung: bool = False) -> tuple[bool, list[str]]:
+                    annaeherung: bool = False,
+                    sensorheilung: bool = False,
+                    weiterfahren: bool = False) -> tuple[bool, list[str]]:
     """Beobachtung -> (bereit, Zeilen ohne Koordinaten); letzte Zeile BEREIT/NICHT BEREIT.
 
     ``b`` (aus beobachte): sekunden, knoten, knoten_angaben und
@@ -4728,6 +5096,8 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     ``freikommen``: Schalter des Pakets Freikommen verlangt (Vorgabe nein:
     alle Zeilen wie vorher, Sender, Empfänger und Kunden des Pakets sind ein
     Grund; _freikommen).
+    ``sensorheilung``, ``weiterfahren``: Startschalter aus KONZEPT 10.42
+    verlangt (Vorgabe nein; startschalter in ``b``, _startschalter).
     Hinweise (ohne Antrieb: unbekannte Knoten, nicht lesbare Ausgabe des
     Starts) stehen vor der letzten Zeile. Ist das Wiederfinden nicht
     bestätigt, steht sein Grund (mit der Ursache aus der Ausgabe des
@@ -4743,7 +5113,17 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise, wiederfinden, freikommen,
                    einparken)
     _odometrie(b, zeilen, gruende)
-    _hwt(b, antrieb, zeilen, gruende)
+    _hwt(b, antrieb, zeilen, gruende, sensorheilung)
+    _startschalter(b, 'Selbstheilung der Sensoren',
+                   SENSORHEILUNG_SCHALTER + ((SENSORHEILUNG_ANTRIEB,) if antrieb else ()),
+                   sensorheilung, SENSORHEILUNG_HINWEIS, '--sensorheilung', zeilen, gruende,
+                   hinweise)
+    _startschalter(b, 'Von selbst weiterfahren',
+                   WEITERFAHREN_SCHALTER + (WEITERFAHREN_WERTE if weiterfahren else ()),
+                   weiterfahren, WEITERFAHREN_HINWEIS, '--weiterfahren', zeilen, gruende,
+                   hinweise)
+    if weiterfahren:
+        gruende.extend(weiterfahren_gruende(wiederfinden, sensorheilung))
     _wiederfinden(b, zeilen, gruende, wiederfinden)
     _wiederfinden_stufe(b, wiederfinden, zeilen, gruende, hinweise,
                         mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []),
@@ -4776,13 +5156,13 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _anfahrverhalten(b, mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []), zeilen,
                      gruende)
     _laser(b, polygon, grenze, zeilen, gruende, annaeherung)
-    _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden, heck, freikommen)
+    _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden, heck, freikommen, weiterfahren)
     _tor(b, antrieb, zeilen, gruende, freikommen)
     _simzeit(b, zeilen, gruende, freikommen)
     _nav2(b, zeilen, gruende)
     _umfahren(b, zeilen, gruende, freikommen, einparken)
     _regler(b, zeilen, gruende)
-    _mission(b, gebunden, zeilen, gruende)
+    _mission(b, gebunden, zeilen, gruende, weiterfahren)
     if freikommen:
         _freikommen(b, mit_antrieb, zeilen, gruende)
     _einparken(b, einparken, zeilen, gruende)
@@ -5072,16 +5452,20 @@ def schalter_paare(wiederfinden: str = 'aus') -> list:
     des Zusatzes bewegung_scharf nur mit den Stufen, mit denen er gilt, den
     des Zusatzes heck_bestaetigt am Fahrtor immer (ein Tor mit dem Schalter
     ohne den Zusatz ist ein Grund) und am Umsehen-Knoten mit umsehen (nur
-    dann läuft er).
+    dann läuft er); dessen Schalter der Stufe selbst ebenso erst ab umsehen
+    (stufenschalter). Mit selbst dazu die Werte aus WIEDERFINDEN_WERTE.
     """
-    return ([(k, n) for k, n, _ab in WIEDERFINDEN_SCHALTER]
+    rang = wiederfinden_rang(wiederfinden)
+    return ([(k, n) for k, n, _ab in stufenschalter(wiederfinden)]
+            + [(k, n) for k, n, _soll, ab in WIEDERFINDEN_WERTE if rang >= wiederfinden_rang(ab)]
             + ([BEWEGUNG_SCHARF_SCHALTER] if wiederfinden in BEWEGUNG_SCHARF_STUFEN else [])
             + [HECK_SCHALTER_TOR]
             + ([HECK_SCHALTER_KNOTEN] if wiederfinden in HECK_STUFEN else []))
 
 
 def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus',
-              freikommen: bool = False, annaeherung: bool = False) -> dict:
+              freikommen: bool = False, annaeherung: bool = False,
+              weiterfahren: bool = False) -> dict:
     """Ein ROS-Knoten sammelt alles für bewerte_zustand.
 
     Die Lage von Amadeus (/robot_map_manager/robot_pose) wird nur im Speicher
@@ -5105,7 +5489,9 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     (EINPARKEN_AKTIONEN) liest es immer. Paket Annäherung: mit dem Schalter die
     Einstellung und die Schalter des Kollisionsmonitors mit Annäherung
     (ANNAEHERUNG_MONITOR_PARAMETER, ANNAEHERUNG_MONITOR_SCHALTER) statt der mit
-    StopVorne.
+    StopVorne. Die Startschalter aus KONZEPT 10.42 liest es immer
+    (startschalter_paare), mit ``weiterfahren`` dazu die übrigen Werte des
+    Missionsdiensts.
     """
     # Schalter, die einzeln gefragt werden: die der Stufen immer, der Zusatz
     # bewegung_scharf nur mit den Stufen, mit denen er gilt.
@@ -5298,6 +5684,16 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                 wf_namen.depth = ListParameters.Request.DEPTH_RECURSIVE
                 anfragen[('wf_namen', name_knoten, name)] = (
                     ListParameters, f'/{name_knoten}/list_parameters', wf_namen)
+            # KONZEPT 10.42: Startschalter, ebenso einzeln und gegengeprüft
+            start_paare = startschalter_paare(weiterfahren, ANTRIEB_KNOTEN in alle_knoten)
+            for name_knoten, name in start_paare:
+                anfragen[('start_schalter', name_knoten, name)] = (
+                    GetParameters, f'/{name_knoten}/get_parameters', parameter_anfrage([name]))
+                start_namen = ListParameters.Request()
+                start_namen.prefixes = [name]
+                start_namen.depth = ListParameters.Request.DEPTH_RECURSIVE
+                anfragen[('start_namen', name_knoten, name)] = (
+                    ListParameters, f'/{name_knoten}/list_parameters', start_namen)
             antworten = _dienste(rclpy, knoten, anfragen, DIENST_FRIST_S)
 
             jetzt = time.monotonic()
@@ -5376,6 +5772,12 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                         None if ('wf_namen', k, n) not in antworten
                         else set(antworten[('wf_namen', k, n)].result.names))
                     for k, n in wf_paare if ('wf_schalter', k, n) in antworten},
+                'startschalter': {
+                    (k, n): einzelparameter_auswerten(
+                        n, antworten[('start_schalter', k, n)],
+                        None if ('start_namen', k, n) not in antworten
+                        else set(antworten[('start_namen', k, n)].result.names))
+                    for k, n in start_paare if ('start_schalter', k, n) in antworten},
                 'lagepruefung': wert('lagepruefung'),
                 'lagepruefung_alter_s': alter('lagepruefung'),
                 'freikommen_tor_stand': wert('freikommen_tor_stand'),
@@ -5482,23 +5884,25 @@ def main(argv=None) -> int:
                    metavar='STUFE',
                    help='verlangte Stufe des Pakets Wiederfinden (wie start_raumfahrt.sh '
                         '--wiederfinden): aus (Vorgabe), beobachten, pruefen (nur ohne '
-                        'Antrieb), suchen oder umsehen (beide auch mit Antrieb); vor dem '
+                        'Antrieb), suchen, umsehen oder selbst (alle drei auch mit Antrieb, '
+                        'selbst nur mit --heck-bestaetigt); vor dem '
                         'Start und im Zustand muss genau sie laufen')
     p.add_argument('--bewegung-scharf', action='store_true',
                    help='verlangter Zusatz des Pakets Wiederfinden (wie start_raumfahrt.sh '
-                        '--bewegung-scharf), nur mit --wiederfinden pruefen, suchen oder '
-                        'umsehen: '
+                        '--bewegung-scharf), nur mit --wiederfinden pruefen, suchen, '
+                        'umsehen oder selbst: '
                         'Bewegung ohne Fahrbefehl entzieht die Standortfreigabe des Wächters '
                         '(unbidden_motion_loss true); gerades Schieben ohne Drehung bemerkt er '
                         'nicht')
     p.add_argument('--heck-bestaetigt', action='store_true',
                    help='verlangter Zusatz des Pakets Wiederfinden (wie start_raumfahrt.sh '
-                        '--heck-bestaetigt), nur mit --wiederfinden umsehen: '
-                        + HECK_HINWEIS + '; Fahrtor allow_look_around_unseen_rear und '
+                        '--heck-bestaetigt), nur mit --wiederfinden umsehen oder selbst (dort '
+                        'Pflicht): ' + HECK_HINWEIS + '; Fahrtor allow_look_around_unseen_rear und '
                         'Umsehen-Knoten rear_unseen_confirmed true')
     p.add_argument('--freikommen', action='store_true',
                    help='verlangter Schalter des Pakets Freikommen (wie start_raumfahrt.sh '
-                        '--freikommen), nur mit --wiederfinden pruefen, suchen oder umsehen: '
+                        '--freikommen), nur mit --wiederfinden pruefen, suchen, umsehen oder '
+                        'selbst: '
                         + FREIKOMMEN_HINWEIS + '; Knoten freikommen, Fahrtor allow_freikommen, '
                         'Glätter rückwärts bis 0,05 m/s, Baum mit Freikommen')
     p.add_argument('--einparken', action='store_true',
@@ -5513,6 +5917,15 @@ def main(argv=None) -> int:
                         + ANNAEHERUNG_HINWEIS + '; Kollisionsmonitor mit Annaeherung und '
                         'StopKontur, Laserpunkte in der gepolsterten Kontur höchstens '
                         f'{ANNAEHERUNG_HALT_AB - 1}. Ohne die Option gilt StopVorne.')
+    p.add_argument('--sensorheilung', action='store_true',
+                   help='Selbstheilung der Sensoren verlangt (Startargument sensorheilung:=true, '
+                        'start_raumfahrt.sh --sensorheilung; KONZEPT 10.42): '
+                        + SENSORHEILUNG_HINWEIS)
+    p.add_argument('--weiterfahren', action='store_true',
+                   help='von selbst weiterfahren verlangt (Startargument weiterfahren:=true, '
+                        'start_raumfahrt.sh --weiterfahren; KONZEPT 10.42), nur mit '
+                        '--sensorheilung und --wiederfinden pruefen, suchen, umsehen oder '
+                        'selbst: ' + WEITERFAHREN_HINWEIS)
     p.add_argument('--kartenspeicher', type=Path, default=pruefen.KARTENSPEICHER)
     p.add_argument('--proc', type=Path, default=Path('/proc'), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
@@ -5524,6 +5937,12 @@ def main(argv=None) -> int:
         p.error(FREIKOMMEN_GRUND)
     if a.annaeherung and not a.einparken:
         p.error(ANNAEHERUNG_GRUND)
+    if a.wiederfinden == 'selbst' and not a.heck_bestaetigt:
+        p.error(SELBST_GRUND)
+    if a.weiterfahren:
+        fehlt = weiterfahren_gruende(a.wiederfinden, a.sensorheilung)
+        if fehlt:
+            p.error('; '.join(fehlt))
 
     if a.neueste_fassung:
         wurzel = a.kartenspeicher.expanduser()
@@ -5538,13 +5957,15 @@ def main(argv=None) -> int:
                                  sekunden=a.sekunden, wiederfinden=a.wiederfinden,
                                  bewegung_scharf=a.bewegung_scharf, heck=a.heck_bestaetigt,
                                  freikommen=a.freikommen, einparken=a.einparken,
-                                 annaeherung=a.annaeherung)
+                                 annaeherung=a.annaeherung, sensorheilung=a.sensorheilung,
+                                 weiterfahren=a.weiterfahren)
         print('\n'.join(zeilen))
         return code
     erwartet = True if a.antrieb else (False if a.ohne_antrieb else None)
     try:
         beobachtung = beobachte(a.timeout, wiederfinden=a.wiederfinden,
-                                freikommen=a.freikommen, annaeherung=a.annaeherung)
+                                freikommen=a.freikommen, annaeherung=a.annaeherung,
+                                weiterfahren=a.weiterfahren)
     except ImportError as fehler:
         print(f'NICHT BEREIT: ROS-Umgebung nicht geladen ({kurz(fehler, 100)})')
         return NICHT_BEREIT
@@ -5554,7 +5975,8 @@ def main(argv=None) -> int:
         print(zeile)
     bereit, zeilen = bewerte_zustand(beobachtung, erwartet, a.wiederfinden,
                                      a.bewegung_scharf, a.heck_bestaetigt, a.freikommen,
-                                     a.einparken, a.annaeherung)
+                                     a.einparken, a.annaeherung, a.sensorheilung,
+                                     a.weiterfahren)
     print('\n'.join(zeilen))
     return BEREIT if bereit else NICHT_BEREIT
 

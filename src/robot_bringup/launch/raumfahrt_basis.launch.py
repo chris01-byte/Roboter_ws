@@ -8,8 +8,8 @@
 #
 #  Startet dieselben Teile wie slam_lidar_hwt601.launch.py (Kartiersitzung,
 #  am 07.12.2026 mit der ganzen Wohnung belegt), mit denselben Parametern
-#  (zwei gewollte Abweichungen: die Verzoegerung unten und seit K-6j die
-#  Bremszeit des Antriebs, BREMSEN_MS):
+#  (drei gewollte Abweichungen: die Verzoegerung unten, seit K-6j die
+#  Bremszeit des Antriebs, BREMSEN_MS, und encoder_selbstheilung, unten):
 #    - Laser STL-27L (stl27l.launch.py, unveraendert) mit seiner gemessenen
 #      Montagepose base_link -> laser_frame (publish_static_tf:=true) und
 #      der Maske fuer den Mast (crop:=true);
@@ -29,7 +29,16 @@
 #  Die Parameter von base_hardware und encoder_shadow_reader sind aus
 #  slam_lidar_hwt601.launch.py abgeschrieben; der Test
 #  test_raumfahrt_launch_contract.py vergleicht beide Auswertungen (alles
-#  ausser der Verzoegerung und der Bremszeit, die er getrennt prueft).
+#  ausser diesen drei Abweichungen, die er getrennt prueft).
+#
+#  sensorheilung (true/false, Vorgabe false; KONZEPT 10.42): gibt
+#  base_hardware encoder_selbstheilung. Jeder Fehler der Radsensoren haelt
+#  weiter sofort an; mit true macht der Treiber danach selbst weiter (Stopp
+#  bestaetigen lassen, Verbindung neu pruefen, neue Zaehlerbasis), statt bis
+#  zum Neustart zu sperren. Fahrtor und mission_manager bekommen ihren Teil
+#  im Kern. Mit antrieb:=false ohne Wirkung (der Leser kennt den Schalter
+#  nicht). Mit true prueft der Start, dass das installierte base_hardware
+#  den Schalter kennt.
 #
 #  WARUM 24 s statt 15 s wie in slam_lidar_hwt601.launch.py: Dort startet neben der Basis nur slam_toolbox.
 #  Hier startet raumfahrt_kern.launch.py daneben gestaffelt AMCL (4 s),
@@ -55,6 +64,7 @@
 #  (docs/handkartierung/AUFTRAG.md); LAB-1 deckt sie nicht. Gestartet wird
 #  ueber tools/kartierung/start_raumfahrt.sh (raumfahrt.launch.py).
 # =====================================================================
+import importlib.util
 import math
 import os
 import re
@@ -97,6 +107,9 @@ BREMSEN_MS = 100
 # Start der Radsensoren bzw. des Antriebs [s] nach dem Startstoss des Kerns
 # (Kopf); slam_lidar_hwt601.launch.py nimmt dafuer 15 s.
 VERZOEGERUNG_S = '24.0'
+# Selbstheilung der Radsensoren (Kopf): Modul und Name, den es kennen muss
+SENSORHEILUNG_VORGABE = 'false'
+STAND_SENSORHEILUNG = ('base_hardware.base_hardware_node', 'encoder_selbstheilung')
 # Darunter bricht der Start ab [s]: Der Startstoss des Kerns (bis 12 s)
 # soll vorbei sein, bevor das Paarfenster der Radsensoren zaehlt.
 MIN_VERZOEGERUNG_S = 20.0
@@ -122,6 +135,27 @@ def _dateien():
         'encoder_params': os.path.join(bus, 'config', 'encoder_shadow.yaml'),
         'hwt_ekf_params': os.path.join(zustand, 'config', 'ekf_hwt601_mapping.yaml'),
     }
+
+
+def _stand_sensorheilung_pruefen():
+    """Das installierte base_hardware kennt encoder_selbstheilung (Quelltext).
+
+    rclpy uebergeht unbekannte Parameter still; ein aelterer Treiber sperrte
+    dann weiter bis zum Neustart.
+    """
+    modul, name = STAND_SENSORHEILUNG
+    try:
+        datei = getattr(importlib.util.find_spec(modul), 'origin', None)
+        with open(datei, encoding='utf-8', errors='replace') as quelle:
+            text = quelle.read()
+    except Exception as fehler:  # noqa: BLE001 - jeder Fehler: nicht starten
+        raise RuntimeError(f'base_hardware ist nicht importierbar ({modul}: {fehler}); '
+                           'nichts gestartet.') from fehler
+    if name not in text:
+        raise RuntimeError(
+            f'base_hardware ist zu alt für sensorheilung:=true: zuerst neu bauen; nichts '
+            f'gestartet. {datei} kennt {name} nicht (bauen: colcon build --packages-select '
+            'base_hardware).')
 
 
 def _pruefen(context):
@@ -155,11 +189,19 @@ def _pruefen(context):
             f'encoder_start_verzoegerung_s:= muss eine Zahl ab {MIN_VERZOEGERUNG_S:g} sein '
             '(Radsensoren bzw. Antrieb erst nach dem Startstoß des Kerns), nicht '
             f'„{text}“; nichts gestartet.')
+    # Mit Vorgabe wie die Verzoegerung
+    heilung = LaunchConfiguration('sensorheilung',
+                                  default=SENSORHEILUNG_VORGABE).perform(context)
+    if heilung not in ('true', 'false'):
+        raise RuntimeError(f'sensorheilung:= muss true oder false sein, nicht „{heilung}“; '
+                           'nichts gestartet.')
     # Eine fehlende Einstellung faellt sonst erst nach dem Start des Lasers
     # auf (oder, bei den Radsensoren, erst nach 24 s).
     for datei in _dateien().values():
         if not os.path.isfile(datei):
             raise RuntimeError(f'Datei fehlt: {datei}; nichts gestartet.')
+    if heilung == 'true' and antrieb == 'true':
+        _stand_sensorheilung_pruefen()
     return []
 
 
@@ -196,6 +238,11 @@ def generate_launch_description():
             description='Radsensoren bzw. Antrieb starten erst nach dem Startstoss des '
                         'Kerns [s], mindestens 20 (Kopf; slam_lidar_hwt601.launch.py: '
                         'encoder_shadow_start_delay_s 15). raumfahrt.launch.py gibt 24 fest vor.'),
+        DeclareLaunchArgument(
+            'sensorheilung', default_value=SENSORHEILUNG_VORGABE,
+            description='true/false (Vorgabe false): Nach einem Fehler der Radsensoren macht '
+                        'base_hardware selbst weiter, statt bis zum Neustart zu sperren '
+                        '(encoder_selbstheilung, KONZEPT 10.42); nur mit Antrieb.'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(condition=IfCondition(antrieb),
@@ -230,7 +277,7 @@ def generate_launch_description():
 
         # Einzige Verbindung zum Antrieb, nur mit antrieb:=true. Parameter
         # aus slam_lidar_hwt601.launch.py, bis auf decel_ms (BREMSEN_MS,
-        # oben): kein /odom, kein TF
+        # oben) und encoder_selbstheilung (Kopf): kein /odom, kein TF
         # (das macht der EKF), Radsensoren auf /fusion/hwt601/wheel_odom_raw.
         TimerAction(period=verzoegerung, condition=IfCondition(antrieb), actions=[Node(
             package='base_hardware', executable='base_hardware',
@@ -249,6 +296,9 @@ def generate_launch_description():
                 'feedback_output_cpu_affinity': [-1],
                 'encoder_stale_timeout_s': .18,
                 'encoder_max_recovery_gap_s': .18,
+                'encoder_selbstheilung': ParameterValue(
+                    PythonExpression(["'", LaunchConfiguration('sensorheilung'),
+                                      "' == 'true'"]), value_type=bool),
             }])]),
 
         # Motorlos: echte Radsensoren (FC03) statt gespielter Odometrie;

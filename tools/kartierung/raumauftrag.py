@@ -28,7 +28,9 @@ Betriebsarten (genau eine):
     dieselbe Karte kennt; genau ein mission_manager Aufträge empfängt und
     verbunden ist. Mit ``--ohne-antrieb`` zusätzlich: kein Antrieb
     (base_hardware), der Leser der Radsensoren läuft, niemand empfängt
-    /cmd_vel. Sonst ABGELEHNT, nichts gesendet.
+    /cmd_vel (nur mitlesen dürfen Werkzeuge und der mission_manager; er
+    merkt mit weiterfahren:=true daran, dass die Räder trotz Befehl stehen,
+    KONZEPT 10.42). Sonst ABGELEHNT, nichts gesendet.
     Dann genau einmal auf /mission_manager/command_json
     ``{"type":"go_to_room","room":<Name>,"room_id":<ID>}`` (Name und ID wie
     im Raumspeicher) und beobachten wie ``--beobachten`` (Vorgabe 60 s), bis
@@ -138,6 +140,9 @@ EIGENER_PRAEFIX = 'raumauftrag_'
 # raumfahrt_messung_: Aufzeichner der Messfahrten (K-6i: liest /cmd_vel* mit)
 BEOBACHTER = (EIGENER_PRAEFIX, 'raumfahrt_pruefen_', 'kartiersitzung_', '_ros2cli_',
               'raumfahrt_messung_')
+# Knoten der Raumfahrt, die /cmd_vel nur mitlesen, also keine Räder bewegen: der
+# mission_manager mit weiterfahren:=true (antriebsbefehl_topic, KONZEPT 10.42).
+MITLESER = (MISSION_KNOTEN,)
 GO_TO_ROOM_ECHT = 'nav2_explicit_opt_in'      # mission_manager.execution_policy
 
 # Zeiten [s]
@@ -215,7 +220,8 @@ def fremdtext(text: Any, laenge: int = 160) -> str:
 
 
 def ist_beobachter(name: str) -> bool:
-    return str(name).startswith(BEOBACHTER)
+    """Liest den Fahrbefehl nur mit (Werkzeug oder MITLESER), bewegt also nichts."""
+    return str(name).startswith(BEOBACHTER) or name in MITLESER
 
 
 def ist_nicht_null(twist: Any, grenze: float = NICHT_NULL_AB) -> bool:
@@ -248,8 +254,8 @@ def missionszeile(status: dict) -> str:
 
 
 def empfaenger_text(namen: Sequence[str]) -> str:
-    """Empfänger der Fahrbefehle; nur mitlesende Werkzeuge (BEOBACHTER, etwa
-    der Aufzeichner der Messfahrt) stehen getrennt dahinter und zählen nicht."""
+    """Empfänger der Fahrbefehle; wer nur mitliest (BEOBACHTER, etwa der
+    Aufzeichner der Messfahrt, und MITLESER), steht getrennt dahinter und zählt nicht."""
     namen = list(namen)
     fahrend = [n for n in namen if not ist_beobachter(n)]
     mit = sorted({n for n in namen if ist_beobachter(n)})

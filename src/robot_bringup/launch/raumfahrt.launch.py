@@ -51,24 +51,31 @@
 #  Kollisionsmonitor laufen trotzdem, so wird die ganze Kette ohne Bewegung
 #  geprueft.
 #
+#  AMADEUS BEWEGT SICH VON SELBST, ohne Raumauftrag, nur mit antrieb:=true
+#  UND wiederfinden umsehen oder selbst MIT wiederfinden_heck_bestaetigt.
+#  Mit selbst auch gleich nach dem Start (KONZEPT 10.42).
+#
 #  wiederfinden (Vorgabe aus): Schalter des Pakets Wiederfinden, an den Kern
 #  durchgereicht (Stufen und Wirkung: Kopf von raumfahrt_kern.launch.py). In
 #  diesem Stand startbar: aus (wie vor dem Paket), beobachten (laufende
 #  Lagepruefung nur als Status, niemand handelt danach), pruefen (die
 #  Lagepruefung ist Freigabebedingung des Waechters) NUR OHNE Antrieb und
 #  suchen (dazu sucht der Waechter nach einem Verlust im Stand von selbst
-#  neu), auch mit Antrieb, und umsehen (dazu Umsehen-Fenster des Waechters
-#  und der Umsehen-Knoten localization_look_around), auch mit Antrieb. Ohne
+#  neu), auch mit Antrieb, umsehen (dazu Umsehen-Fenster des Waechters
+#  und der Umsehen-Knoten localization_look_around), auch mit Antrieb, und
+#  selbst (dazu sucht Amadeus seinen Standort mit kurzen Bewegungen, auch
+#  gleich nach dem Start; verlangt wiederfinden_heck_bestaetigt:=true;
+#  KONZEPT 10.42), auch mit Antrieb. Ohne
 #  den Zusatz wiederfinden_heck_bestaetigt dreht Amadeus mit umsehen nicht:
 #  Der Knoten legt keinen Sender fuer Fahrbefehle an und lehnt jedes
 #  Fenster ab (Bereich hinter Amadeus nicht einsehbar). Der Zusatz
 #  wiederfinden_heck_bestaetigt (true/false, Vorgabe false, an den Kern
-#  durchgereicht) gilt nur mit umsehen; mit true dreht Amadeus beim
+#  durchgereicht) gilt nur mit umsehen und selbst; mit true dreht Amadeus beim
 #  Umsehen von selbst auf der Stelle (Wirkung und Zustimmung des
 #  Projektinhabers: Kopf des Kerns, KONZEPT 10.18); nach dem Absetzen nicht
 #  direkt hinter ihm stehen bleiben. Gebaut ist auch der Zusatz
 #  wiederfinden_bewegung_scharf (true/false, Vorgabe false, an den Kern
-#  durchgereicht): nur mit wiederfinden pruefen, suchen oder umsehen; mit
+#  durchgereicht): nur mit wiederfinden pruefen, suchen, umsehen oder selbst; mit
 #  true entzieht Bewegung ohne Fahrbefehl die Standortfreigabe (Wirkung:
 #  Kopf des Kerns). pruefen mit antrieb:=true bricht
 #  ebenso ab: Entscheidung des Integrators 3.8 (KONZEPT 10.16), pruefen geht
@@ -83,7 +90,7 @@
 #  gerade, hoechstens 0,40 m, nur auf der eben vorwaerts gefahrenen Spur,
 #  nur mit bestaetigter Lage. Nach hinten sieht er nichts (Mastschatten):
 #  hinter ihm nichts abstellen, solange er an einer Engstelle steht. Nur mit
-#  wiederfinden pruefen, suchen oder umsehen; mit antrieb:=true erst nach
+#  wiederfinden pruefen, suchen, umsehen oder selbst; mit antrieb:=true erst nach
 #  der Antriebsprobe rueckwaerts (freikommen_spur.RUECKWAERTS_PROBE belegt,
 #  Entscheidung des Integrators 4.10); sonst bricht der Kern vor dem Start
 #  ab. Mit false oder ohne das Argument: derselbe Lauf wie vor dem Paket.
@@ -102,6 +109,18 @@
 #  Planer und Einparken rechnen mit der echten Kontur. Mit false oder ohne
 #  das Argument: derselbe Lauf wie vorher.
 #
+#  sensorheilung: Selbstheilung der Sensoren (KONZEPT 10.42; true/false,
+#  Vorgabe false, an Kern und Basis durchgereicht; Wirkung: Kopf von Kern
+#  und Basis). Mit true sperrt eine Unterbrechung von Kreisel oder
+#  Radsensoren nicht mehr bis zum Neustart: Amadeus haelt an, die Sensoren
+#  werden neu geprueft, und die laufende Raumfahrt geht weiter.
+#
+#  weiterfahren: Von selbst weiterfahren (KONZEPT 10.42; true/false, Vorgabe
+#  false, an den Kern durchgereicht; nur mit sensorheilung:=true und
+#  wiederfinden pruefen, suchen, umsehen oder selbst; Wirkung: Kopf des
+#  Kerns). Mit true behaelt Amadeus seinen Auftrag, wenn ihn eine Person
+#  oder ein Hindernis anhaelt, und faehrt von selbst weiter, sobald es geht.
+#
 #  Gestartet wird ueber
 #      bash tools/kartierung/start_raumfahrt.sh --steht-still [--antrieb]
 #                                               [--fassung ID]
@@ -111,6 +130,8 @@
 #                                               [--freikommen]
 #                                               [--einparken]
 #                                               [--annaeherung]
+#                                               [--sensorheilung]
+#                                               [--weiterfahren]
 #  Das Skript prueft vorher (tools/kartierung/raumfahrt_pruefen.py
 #  --vor-start), waehlt die Fassung wie start_karte_ansehen.sh und startet
 #  diese Datei ueber ihren Pfad, ohne Neubau. Der Kreisel misst nach dem
@@ -129,7 +150,8 @@
 #      wiederfinden, wiederfinden_bewegung_scharf,
 #      wiederfinden_heck_bestaetigt). Seit dem Paket Freikommen gehoert auch
 #      freikommen dazu, seit dem Einparken auch einparken, seit dem Paket
-#      Annaeherung auch annaeherung: zwoelf Argumente.
+#      Annaeherung auch annaeherung, seit KONZEPT 10.42 auch sensorheilung
+#      und weiterfahren: vierzehn Argumente.
 #      ros2 launch setzt jedes NAME:=WERT der Kommandozeile als
 #      Launch-Konfiguration, bevor diese Datei laeuft (auch --launch-prefix
 #      als launch-prefix), und Launch-Konfigurationen gelten global: in
@@ -161,11 +183,15 @@
 #      (in diesem Stand keiner); geprueft vor der Erlaubnisliste, damit der
 #      Grund „noch nicht gebaut“ heisst. wiederfinden_bewegung_scharf und
 #      wiederfinden_heck_bestaetigt prueft der Kern (true/false, true nur
-#      mit den Stufen, fuer die der Zusatz gilt).
+#      mit den Stufen, fuer die der Zusatz gilt; selbst verlangt
+#      heck_bestaetigt).
 #    - freikommen prueft der Kern (true/false; true nur mit wiederfinden
-#      pruefen, suchen oder umsehen, mit Antrieb nur nach der Antriebsprobe
-#      rueckwaerts, Stand der Knoten).
+#      pruefen, suchen, umsehen oder selbst, mit Antrieb nur nach der
+#      Antriebsprobe rueckwaerts, Stand der Knoten).
 #    - einparken prueft der Kern (true/false, Dateien, Stand der Knoten).
+#    - sensorheilung pruefen Kern und Basis (true/false, Stand der Knoten),
+#      weiterfahren der Kern (true/false; true nur mit sensorheilung:=true
+#      und den Stufen ab pruefen, Stand der Knoten).
 # =====================================================================
 import importlib.util
 import os
@@ -195,7 +221,8 @@ APP_PORT = '9090'
 # Startdateien (Laser, Kreisel, Kern, App-Dienste).
 ARGUMENTE = ('karte', 'antrieb', 'stillstand_bestaetigt', 'hwt601_accel_ms', 'app_dienste',
              'rosbridge', 'wiederfinden', 'wiederfinden_bewegung_scharf',
-             'wiederfinden_heck_bestaetigt', 'freikommen', 'einparken', 'annaeherung')
+             'wiederfinden_heck_bestaetigt', 'freikommen', 'einparken', 'annaeherung',
+             'sensorheilung', 'weiterfahren')
 # Paket Wiederfinden, Entscheidung des Integrators 3.8 (KONZEPT 10.16): Die
 # Stufen in WIEDERFINDEN_NUR_OHNE_ANTRIEB des Kerns (nur pruefen) startet die
 # Raumfahrt nur ohne Antrieb; mit Antrieb gilt dafuer suchen. Grund je Stufe
@@ -280,12 +307,14 @@ def _pruefen(context):
     # mission_manager und Fahrtor (ab wiederfinden:=beobachten auch des
     # Lokalisierers, ab pruefen auch von Waechter und mission_manager, ab
     # suchen auch des Wiederfinden-Ablaufs, ab umsehen auch von
-    # Umsehen-Knoten und Drehbereich, mit
+    # Umsehen-Knoten und Drehbereich, mit selbst auch der Regeln fuer
+    # mehrere Ansichten und Nachruecken, mit
     # wiederfinden_bewegung_scharf:=true auch von Waechter,
     # Lokalisierungsvertrag und Missionsregeln, mit
     # wiederfinden_heck_bestaetigt:=true auch von Fahrtor und Umsehen-Knoten).
+    # Mit sensorheilung und weiterfahren der Stand ihrer Knoten.
     # Basis: antrieb, stillstand_bestaetigt, hwt601_accel_ms,
-    # encoder_start_verzoegerung_s, Dateien.
+    # encoder_start_verzoegerung_s, sensorheilung, Dateien.
     kern._pruefen(context)
     _pruefung_aus(BASIS, 'raumfahrt_basis_pruefung')(context)
 
@@ -344,27 +373,31 @@ def generate_launch_description():
                         '(laufende Lageprüfung nur als Status, niemand handelt danach), pruefen '
                         '(Lageprüfung ist Freigabebedingung des Wächters; nur ohne Antrieb), '
                         'suchen (dazu neue Suche im Stand nach einem Verlust; mit Antrieb statt '
-                        'pruefen) oder umsehen (dazu Umsehen-Fenster und Umsehen-Knoten; ohne '
-                        'Zusatz heck_bestaetigt dreht Amadeus nicht).'),
+                        'pruefen), umsehen (dazu Umsehen-Fenster und Umsehen-Knoten; ohne '
+                        'Zusatz heck_bestaetigt dreht Amadeus nicht) oder selbst (nur mit '
+                        'heck_bestaetigt: sucht den Standort mit kurzen Bewegungen, auch gleich '
+                        'nach dem Start, und gibt nicht auf).'),
         DeclareLaunchArgument(
             'wiederfinden_bewegung_scharf', default_value='false',
             description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
-                        'wiederfinden pruefen, suchen oder umsehen: Bewegung ohne Fahrbefehl '
-                        'entzieht die Standortfreigabe des Wächters; gerades Schieben ohne '
-                        'Drehung bemerkt er nicht.'),
+                        'wiederfinden pruefen, suchen, umsehen oder selbst: Bewegung ohne '
+                        'Fahrbefehl entzieht die Standortfreigabe des Wächters; gerades '
+                        'Schieben ohne Drehung bemerkt er nicht.'),
         DeclareLaunchArgument(
             'wiederfinden_heck_bestaetigt', default_value='false',
             description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
-                        'wiederfinden umsehen: Amadeus dreht beim Umsehen von selbst auf der '
-                        'Stelle, obwohl der Laser den Bereich direkt hinter ihm nicht sieht '
+                        'wiederfinden umsehen oder selbst (dort Pflicht): Amadeus dreht beim '
+                        'Umsehen von selbst auf der Stelle, obwohl der Laser den Bereich direkt '
+                        'hinter ihm nicht sieht '
                         '(KONZEPT 10.18); nach dem Absetzen nicht direkt hinter ihm stehen '
                         'bleiben.'),
         DeclareLaunchArgument(
             'freikommen', default_value='false',
             description='Paket Freikommen (true/false, Vorgabe false): an einer Engstelle setzt '
                         'Amadeus selbst kurz zurück (gerade, höchstens 0,40 m, nur auf der eben '
-                        'gefahrenen Spur). Nur mit wiederfinden pruefen, suchen oder umsehen; mit '
-                        'Antrieb erst nach der Antriebsprobe rückwärts. Nach hinten sieht er '
+                        'gefahrenen Spur). Nur mit wiederfinden pruefen, suchen, umsehen oder '
+                        'selbst; mit Antrieb erst nach der Antriebsprobe rückwärts. Nach hinten '
+                        'sieht er '
                         'nichts: hinter ihm nichts abstellen, solange er an einer Engstelle '
                         'steht.'),
         DeclareLaunchArgument(
@@ -379,7 +412,18 @@ def generate_launch_description():
                         'Der Kollisionsmonitor bremst an der gepolsterten Kontur statt 12 cm '
                         'davor jede Bewegung anzuhalten; Planer und Einparken rechnen mit der '
                         'echten Kontur (KONZEPT 10.40).'),
-        # Genau diese zwoelf Argumente (ARGUMENTE); jedes andere von der
+        DeclareLaunchArgument(
+            'sensorheilung', default_value='false',
+            description='Selbstheilung der Sensoren (true/false, Vorgabe false): Nach einer '
+                        'Unterbrechung von Kreisel oder Radsensoren hält Amadeus an und fährt '
+                        'von selbst weiter, statt bis zum Neustart zu sperren (KONZEPT 10.42).'),
+        DeclareLaunchArgument(
+            'weiterfahren', default_value='false',
+            description='Von selbst weiterfahren (true/false, Vorgabe false), nur mit '
+                        'sensorheilung:=true und wiederfinden pruefen, suchen, umsehen oder '
+                        'selbst: Hält eine Person oder ein Hindernis Amadeus an, wartet er und '
+                        'fährt dieselbe Raumfahrt weiter, sobald es geht (KONZEPT 10.42).'),
+        # Genau diese vierzehn Argumente (ARGUMENTE); jedes andere von der
         # Kommandozeile, auch zusatz_parameter und
         # encoder_start_verzoegerung_s, bricht die Vorpruefung ab (Kopf).
         OpaqueFunction(function=_pruefen),
@@ -399,6 +443,8 @@ def generate_launch_description():
                 'hwt601_accel_ms': LaunchConfiguration('hwt601_accel_ms'),
                 # Fest, nicht von der Kommandozeile (Kopf der Basis)
                 'encoder_start_verzoegerung_s': ENCODER_START_S,
+                # Selbstheilung der Radsensoren (Kopf der Basis)
+                'sensorheilung': LaunchConfiguration('sensorheilung'),
             }.items()),
 
         IncludeLaunchDescription(
@@ -420,6 +466,9 @@ def generate_launch_description():
                 'einparken': LaunchConfiguration('einparken'),
                 # Paket Annaeherung; der Kern prueft Wert, Einparken, Dateien und Stand
                 'annaeherung': LaunchConfiguration('annaeherung'),
+                # Selbstheilung und Weiterfahren; der Kern prueft Werte und Stand
+                'sensorheilung': LaunchConfiguration('sensorheilung'),
+                'weiterfahren': LaunchConfiguration('weiterfahren'),
                 # Fest leer: Parameterdateien nur in der Simulation des Kerns
                 'zusatz_parameter': '',
             }.items()),

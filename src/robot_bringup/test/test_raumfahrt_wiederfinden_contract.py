@@ -2,9 +2,10 @@
 
 Schalter des Pakets Wiederfinden (docs/handkartierung/KONZEPT.md 2.22, 2.23,
 10.15): raumfahrt.launch.py und raumfahrt_kern.launch.py nehmen
-``wiederfinden`` mit den Stufen aus, beobachten, pruefen, suchen, umsehen an.
-In diesem Stand startbar sind alle fünf: aus, beobachten, pruefen (am Roboter
-nur ohne Antrieb), suchen und umsehen (am Roboter auch mit Antrieb).
+``wiederfinden`` mit den Stufen aus, beobachten, pruefen, suchen, umsehen,
+selbst an. In diesem Stand startbar sind alle sechs: aus, beobachten, pruefen
+(am Roboter nur ohne Antrieb), suchen, umsehen und selbst (am Roboter auch mit
+Antrieb; selbst nur mit dem Zusatz heck_bestaetigt).
 
 - ``aus`` (Vorgabe) ist ausdrücklich dasselbe wie ohne Argument: derselbe
   Lauf (Knoten, Parameter, Umbenennungen, Zeitstaffel, Meldungen), auch auf
@@ -34,10 +35,11 @@ nur ohne Antrieb), suchen und umsehen (am Roboter auch mit Antrieb).
   keinen Sender für Fahrbefehle an). Fahrtor, Lokalisierer, mission_manager
   und alle übrigen Knoten bleiben wie mit suchen. Der Start prüft dazu den
   Stand von Wächter, Umsehen-Knoten und Drehbereich. Auch mit Antrieb.
+- ``selbst`` (KONZEPT 10.42) steht in test_raumfahrt_selbst_contract.py.
 - Jede andere Stufe bricht ab, bevor etwas startet (auch der Laser), als
   unbekannte Stufe.
 - Zusatz ``wiederfinden_heck_bestaetigt`` (true/false, Vorgabe false), nur
-  mit umsehen: Ohne Argument und mit false derselbe Lauf wie heute (das
+  mit umsehen und selbst: Ohne Argument und mit false derselbe Lauf wie heute (das
   Fahrtor mit genau denselben Schaltern, der Umsehen-Knoten ohne Parameter);
   mit true bekommt das Fahrtor genau einen Schlüssel mehr
   (``allow_look_around_unseen_rear``) und der Umsehen-Knoten
@@ -45,7 +47,7 @@ nur ohne Antrieb), suchen und umsehen (am Roboter auch mit Antrieb).
   mehr. In keiner anderen Verbindung ist der Schalter des Fahrtors gesetzt.
   Der Start prüft dann auch den Stand von Fahrtor und Umsehen-Knoten.
 - Zusatz ``wiederfinden_bewegung_scharf`` (true/false, Vorgabe false), nur
-  mit pruefen, suchen oder umsehen: Ohne Argument und mit false derselbe Lauf wie
+  mit pruefen, suchen, umsehen oder selbst: Ohne Argument und mit false derselbe Lauf wie
   heute; mit true bekommt nur der Wächter genau einen Schlüssel mehr
   (``unbidden_motion_loss``, echter Wahrheitswert) und der Start eine
   Meldung mehr. Der Start prüft dann auch den Stand von Wächter,
@@ -71,8 +73,10 @@ from test_raumfahrt_launch_contract import (  # noqa: E402
     ALT_MISSION, ALT_TOR, KERN, KERN_NAMEN, Lauf, NEU_MISSION, RAUMFAHRT, SRC, ZEITEN,
     _auswerten, _modul, _raumfahrt, _stand_vorgeben, _text, braucht_pakete)
 
-STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
+STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen', 'selbst')
+GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen', 'selbst')
+# ohne den Zusatz heck_bestaetigt startbar (selbst verlangt ihn)
+OHNE_HECK = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
 NICHT_GEBAUT = ()
 ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_bestaetigt')
 SCHARF = 'wiederfinden_bewegung_scharf'
@@ -139,7 +143,8 @@ def _quelle(name, ordner=NAVIGATION):
 
 def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter=ECHT,
            missionsdienst=ECHT, ablauf=ECHT, vertrag=ECHT, missionsregeln=ECHT,
-           umsehen=ECHT, drehbereich=ECHT, tor=ECHT):
+           umsehen=ECHT, drehbereich=ECHT, tor=ECHT, suchbeleg=ECHT, ansichten=ECHT,
+           nachruecken=ECHT):
     """Gespielte robot_navigation und mission_manager vor allen anderen auf sys.path.
 
     In robot_navigation das Fahrtor dieses Stands (STAND_K6B) und
@@ -149,7 +154,9 @@ def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter
     Unabhängig davon, welcher Stand in der geladenen Umgebung installiert
     ist. Dazu Lokalisierungsvertrag und Missionsregeln (execution_policy)
     für den Zusatz bewegung_scharf, Umsehen-Knoten (localization_look_around)
-    und Drehbereich (turn_area) für die Stufe umsehen. -> Pfade (Lokalisierer,
+    und Drehbereich (turn_area) für die Stufe umsehen, Regeln der gemeinsamen
+    Suche (search_proof, multi_view_match) und Nachrücken (pose_settle) für
+    die Stufe selbst. -> Pfade (Lokalisierer,
     Lageprüfung, Wächter, mission_manager, Wiederfinden-Ablauf,
     Lokalisierungsvertrag, Missionsregeln, Umsehen-Knoten, Drehbereich).
     """
@@ -187,6 +194,12 @@ def _stand(tmp_path, monkeypatch, lokalisierer=ECHT, lagepruefung=ECHT, waechter
         if text is not None:
             pfad.write_text(_quelle(name) if text is ECHT else text, encoding='utf-8')
         pfade.append(pfad)
+    # Stufe selbst (STAND_WIEDERFINDEN): nicht in den Pfaden, sie liegen daneben
+    for name, text in (('search_proof.py', suchbeleg), ('multi_view_match.py', ansichten),
+                       ('pose_settle.py', nachruecken)):
+        if text is not None:
+            (tor.parent / name).write_text(_quelle(name) if text is ECHT else text,
+                                           encoding='utf-8')
     return tuple(pfade)
 
 
@@ -210,8 +223,10 @@ def test_stufen_vorgabe_und_argumente():
     # heck_bestaetigt noch nicht gebaut (nicht deklariert, nicht in den Argumenten)
     assert kern.WIEDERFINDEN_ZUSAETZE == ZUSAETZE
     assert kern.WIEDERFINDEN_ZUSAETZE_GEBAUT == {
-        SCHARF: (('pruefen', 'suchen', 'umsehen'), WAECHTER, 'unbidden_motion_loss'),
-        HECK: (('umsehen',), 'cmd_vel_mission_gate', 'allow_look_around_unseen_rear')}
+        SCHARF: (('pruefen', 'suchen', 'umsehen', 'selbst'), WAECHTER, 'unbidden_motion_loss'),
+        HECK: (('umsehen', 'selbst'), 'cmd_vel_mission_gate', 'allow_look_around_unseen_rear')}
+    # selbst ohne den Zusatz: Amadeus bewegte sich entgegen dem Namen der Stufe nicht
+    assert kern.WIEDERFINDEN_VERLANGT == {'selbst': HECK}
     assert kern.WIEDERFINDEN_ZUSATZ_WEITERE == {HECK: ((UMSEHEN, 'rear_unseen_confirmed'),)}
     # umsehen schließt suchen ein und geht wie suchen auch mit Antrieb
     assert 'umsehen' not in kern.WIEDERFINDEN_NUR_OHNE_ANTRIEB
@@ -238,6 +253,7 @@ def test_stufen_vorgabe_und_argumente():
     assert "'Wiederfinden: Stufe pruefen – laufende Lageprüfung ist Freigabebedingung " in text
     assert "'Wiederfinden: Stufe suchen – wie pruefen, dazu sucht der Wächter nach einem '" in text
     assert "'umsehen': ('Wiederfinden: Stufe umsehen – wie suchen, dazu darf der Wächter " in text
+    assert "'selbst': ('Wiederfinden: Stufe selbst – kennt Amadeus seinen Standort nicht, " in text
     for meldung in kern.WIEDERFINDEN_MELDUNGEN.values():
         assert not [z for z in ZAEHLZEILEN if z in meldung], meldung
     for modul in (kern, raumfahrt):
@@ -262,7 +278,7 @@ def test_kern_behaelt_den_alten_zweig_des_lokalisierers():
     alt = ("            Node(package='robot_navigation', executable='global_scan_localizer',\n"
            "                 name='global_scan_localizer', output='screen',\n"
            "                 parameters=parameter()),\n")
-    neu = alt.replace('parameter()', "parameter({'continuous_pose_check': True})")
+    neu = alt.replace('parameter()', "parameter(schalter('global_scan_localizer'))")
     assert text.count(alt) == 1 and text.count(neu) == 1
     assert text.index("    if stufe == 'aus':\n") < text.index(alt) < text.index(neu)
 
@@ -399,12 +415,20 @@ def test_schalter_der_tabelle_sind_die_parameter_der_knoten():
         ('pruefen', MISSION, 'report_localization_state'),
         ('suchen', WAECHTER, 'auto_relocalization'),
         ('umsehen', WAECHTER, 'allow_look_around'),
+        ('selbst', LOKALISIERER, 'several_views'),
+        ('selbst', LOKALISIERER, 'settle_pose'),
+        ('selbst', WAECHTER, 'several_views'),
+        ('selbst', WAECHTER, 'persistent_search'),
+        ('selbst', UMSEHEN, 'forward_step'),
+        ('selbst', 'cmd_vel_mission_gate', 'allow_look_around_step'),
     )
     quellen = {LOKALISIERER: _quelle('global_scan_localizer.py'),
                WAECHTER: _quelle('localization_guard.py'),
                MISSION: _quelle('mission_manager_node.py', MISSIONSDIENST)}
     for ab, knoten, name in kern.WIEDERFINDEN_SCHALTER:
         assert ab in GEBAUT and ab != 'aus'
+        if ab == 'selbst':
+            continue                       # test_raumfahrt_selbst_contract.py, am echten Knoten
         assert f"self.declare_parameter('{name}', False)" in quellen[knoten], (knoten, name)
     # Wächter: der Schatten verlangt die Lageprüfung; mission_manager: die Meldung verlangt
     # die Pflicht zur Lokalisierungsfreigabe (beides prüfen die Knoten beim Start)
@@ -674,9 +698,10 @@ def test_alle_zusaetze_gebaut():
 
 # --- falsche Stufe: nichts startet ----------------------------------------------------
 FALSCH = [(stufe, 'noch nicht gebaut') for stufe in NICHT_GEBAUT] + [
-    (stufe, 'wiederfinden:= muss eine der Stufen aus, beobachten, pruefen, suchen, umsehen sein')
+    (stufe, 'wiederfinden:= muss eine der Stufen aus, beobachten, pruefen, suchen, umsehen, '
+            'selbst sein')
     for stufe in ('', 'Beobachten', 'AUS', 'an', 'true', '1', ' aus', 'beobachten ',
-                  'beobachten,pruefen')]
+                  'beobachten,pruefen', 'Selbst', 'selbst ')]
 
 
 @braucht_pakete
@@ -783,6 +808,22 @@ def test_stand_wiederfinden_nennt_die_namen_der_knoten():
         ('umsehen', 'robot_navigation', 'robot_navigation.localization_look_around',
          ('LookAroundStep', 'rear_unseen_confirmed')),
         ('umsehen', 'robot_navigation', 'robot_navigation.turn_area', ('ring_points',)),
+        ('selbst', 'robot_navigation', 'robot_navigation.global_scan_localizer',
+         ('several_views', 'settle_pose')),
+        ('selbst', 'robot_navigation', 'robot_navigation.search_proof', ('proof_holds',)),
+        ('selbst', 'robot_navigation', 'robot_navigation.multi_view_match', ('ViewMemory',)),
+        ('selbst', 'robot_navigation', 'robot_navigation.pose_settle', ('PoseSettle',)),
+        ('selbst', 'robot_navigation', 'robot_navigation.localization_guard',
+         ('persistent_search', 'several_views')),
+        ('selbst', 'robot_navigation', 'robot_navigation.relocalization_policy',
+         ('PERSISTENT_STEPS', 'step_follows')),
+        ('selbst', 'robot_navigation', 'robot_navigation.localization_look_around',
+         ('forward_step', 'drive_status_topic')),
+        ('selbst', 'robot_navigation', 'robot_navigation.turn_area', ('free_ahead',)),
+        ('selbst', 'robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+         ('allow_look_around_step',)),
+        ('selbst', 'mission_manager', 'mission_manager.execution_policy',
+         ('LOCALIZATION_TEXT_STEP_FOLLOWS',)),
     )
     for ab, paket, modul, namen in kern.STAND_WIEDERFINDEN:
         assert ab in GEBAUT and ab != 'aus'
@@ -800,7 +841,8 @@ def test_stand_wiederfinden_nennt_die_namen_der_knoten():
     for name in ('pose_basis_agrees', 'window_offsets'):
         assert f'def {name}(' in lagepruefung, name
     # Der Kern setzt den Schalter
-    assert "{'continuous_pose_check': True}" in KERN.read_text(encoding='utf-8')
+    assert "('beobachten', 'global_scan_localizer', 'continuous_pose_check')," in KERN.read_text(
+        encoding='utf-8')
     # Stufe suchen: Schalter mit Vorgabe aus, der Dienst der Kostenkarte als Wert, der
     # Ablauf als Klasse; der Wächter lädt ihn aus demselben Paket
     waechter = _quelle('localization_guard.py')
@@ -827,7 +869,7 @@ def test_koepfe_erklaeren_den_schalter():
     for satz in ('wiederfinden', 'aus, beobachten, pruefen, suchen, umsehen', 'Vorgabe aus',
                  'Beide Zusaetze', '/localization/pose_check_json', 'Niemand handelt danach',
                  'STAND_WIEDERFINDEN', 'erst messen',
-                 'startbar sind alle fuenf Stufen', 'allow_look_around',
+                 'startbar sind alle sechs Stufen', 'allow_look_around',
                  'localization_look_around',
                  'report_localization_state', 'unbidden_motion_watch', 'auto_relocalization',
                  'Entscheidung des Integrators 3.8', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB',
@@ -837,9 +879,9 @@ def test_koepfe_erklaeren_den_schalter():
         assert satz in kern, satz
     for satz in ('wiederfinden_bewegung_scharf (true/false, Vorgabe false)',
                  'unbidden_motion_loss', 'WIEDERFINDEN_ZUSAETZE_GEBAUT', 'STAND_ZUSAETZE',
-                 'Gerades Schieben ohne Drehung', 'pruefen, suchen oder umsehen',
+                 'Gerades Schieben ohne Drehung', 'pruefen, suchen, umsehen oder selbst',
                  # Stufe umsehen: ohne den Zusatz dreht Amadeus nicht
-                 'Amadeus dreht nicht', 'umsehen schliesst suchen ein'):
+                 'Amadeus dreht nicht', 'umsehen und selbst schliessen suchen ein'):
         assert ' '.join(satz.split()) in ' '.join(kern.split()), satz
     # Gegenprüfung bau/scharf (Befund 5): beim Erststart wertet nichts eine Bewegung von
     # Hand. Sätze über mehrere Kommentarzeilen: ohne die Zeichen # verglichen
@@ -850,7 +892,7 @@ def test_koepfe_erklaeren_den_schalter():
                  'legt der Knoten keinen Sender fuer Fahrbefehle an und lehnt jedes Fenster ab',
                  # Zusatz heck_bestaetigt (KONZEPT 10.18)
                  'wiederfinden_heck_bestaetigt (true/false, Vorgabe false): nur mit '
-                 'wiederfinden umsehen',
+                 'wiederfinden umsehen oder selbst',
                  'Mit true bekommt das Fahrtor allow_look_around_unseen_rear true und der '
                  'Umsehen-Knoten rear_unseen_confirmed true',
                  'obwohl der Laser den Bereich direkt hinter ihm nie sieht',
@@ -865,11 +907,11 @@ def test_koepfe_erklaeren_den_schalter():
                  'WIEDERFINDEN_ZUSAETZE', 'wiederfinden:=suchen', '[--bewegung-scharf]',
                  'wiederfinden_bewegung_scharf'):
         assert satz in raumfahrt, satz
-    for satz in ('und umsehen (dazu Umsehen-Fenster des Waechters',
+    for satz in ('umsehen (dazu Umsehen-Fenster des Waechters',
                  'dreht Amadeus mit umsehen nicht', 'Bereich hinter Amadeus nicht einsehbar',
-                 'nur mit wiederfinden pruefen, suchen oder umsehen',
+                 'nur mit wiederfinden pruefen, suchen, umsehen oder selbst',
                  'wiederfinden_heck_bestaetigt (true/false, Vorgabe false, an den Kern '
-                 'durchgereicht) gilt nur mit umsehen',
+                 'durchgereicht) gilt nur mit umsehen und selbst',
                  'nach dem Absetzen nicht direkt hinter ihm stehen bleiben'):
         assert ' '.join(satz.split()) in ' '.join(
             w for w in raumfahrt.split() if w != '#'), satz
@@ -978,10 +1020,10 @@ def test_scharf_zusatzparameter_zuletzt(karte, monkeypatch, tmp_path, zusatz):
 
 @braucht_pakete
 @pytest.mark.parametrize('stufe, meldung', [
-    ('aus', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen, suchen oder umsehen '
+    ('aus', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen, suchen, umsehen oder selbst '
             '(es läuft wiederfinden:=aus); nichts gestartet.'),
-    ('beobachten', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen, suchen oder umsehen '
-                   '(es läuft wiederfinden:=beobachten); nichts gestartet.'),
+    ('beobachten', f'{SCHARF}:=true gilt nur mit wiederfinden:=pruefen, suchen, umsehen oder '
+                   'selbst (es läuft wiederfinden:=beobachten); nichts gestartet.'),
 ])
 def test_scharf_nur_mit_pruefen_oder_suchen(karte, monkeypatch, tmp_path, stufe, meldung):
     """true mit einer anderen Stufe als pruefen, suchen oder umsehen bricht ab, bevor
@@ -1099,9 +1141,9 @@ def test_stand_zusaetze_nennt_die_namen_der_knoten():
     assert knoten == WAECHTER and set(stufen) <= set(GEBAUT) - {'aus', 'beobachten'}
     assert f"self.declare_parameter('{parameter}', False)" in waechter
     # heck_bestaetigt: Schalter des Fahrtors (nur beim Start setzbar, Vorgabe false) und des
-    # Umsehen-Knotens (Vorgabe false); nur mit umsehen
+    # Umsehen-Knotens (Vorgabe false); nur mit umsehen und selbst
     stufen, knoten, parameter = kern.WIEDERFINDEN_ZUSAETZE_GEBAUT[HECK]
-    assert stufen == ('umsehen',)
+    assert stufen == ('umsehen', 'selbst')
     tor = _quelle('cmd_vel_mission_gate.py')
     assert (f"            '{parameter}', False,\n"
             "            descriptor=ParameterDescriptor(read_only=True))") in tor
@@ -1138,8 +1180,8 @@ def _umsehen_knoten_pruefen(knoten, parameter):
 
 @braucht_pakete
 def test_knotensatz_je_stufe_nur_umsehen_fuegt_einen_knoten_hinzu(karte, monkeypatch, tmp_path):
-    """Ohne Argument wie heute; aus bis suchen derselbe Knotensatz; nur umsehen genau einen
-    Knoten mehr (localization_look_around bei 12 s)."""
+    """Ohne Argument wie heute; aus bis suchen derselbe Knotensatz; umsehen und selbst genau
+    einen Knoten mehr (localization_look_around bei 12 s)."""
     _stand(tmp_path, monkeypatch)
     for antrieb in ('false', 'true'):
         for start in ('raumfahrt', 'kern'):
@@ -1152,8 +1194,9 @@ def test_knotensatz_je_stufe_nur_umsehen_fuegt_einen_knoten_hinzu(karte, monkeyp
             for stufe in GEBAUT:
                 if start == 'raumfahrt' and antrieb == 'true' and stufe == 'pruefen':
                     continue                              # Entscheidung 3.8
-                mit = lauf(wiederfinden=stufe)
-                if stufe == 'umsehen':
+                mit = lauf(wiederfinden=stufe,
+                           **({HECK: 'true'} if stufe == 'selbst' else {}))
+                if stufe in ('umsehen', 'selbst'):
                     assert mit.satz() - ohne.satz() == {(UMSEHEN, 'robot_navigation', UMSEHEN)}
                     assert ohne.satz() <= mit.satz()
                     assert len(mit.knoten) == len(ohne.knoten) + 1
@@ -1358,7 +1401,7 @@ def _starts_umsehen(karte):
 
 
 @braucht_pakete
-@pytest.mark.parametrize('stufe', GEBAUT)
+@pytest.mark.parametrize('stufe', OHNE_HECK)
 def test_heck_ohne_argument_und_false_wie_heute(karte, monkeypatch, tmp_path, stufe):
     """Ohne Argument und mit false: derselbe Lauf (Knoten, Parameter, Umbenennungen,
     Zeitstaffel, Meldungen); das Fahrtor mit genau den heutigen Schaltern, der
@@ -1421,9 +1464,9 @@ def test_heck_schalter_des_tors_nur_mit_dem_zusatz(karte, monkeypatch, tmp_path)
     allow_look_around_unseen_rear oder rear_unseen_confirmed gesetzt."""
     _stand(tmp_path, monkeypatch)
     for stufe in GEBAUT:
-        scharf_werte = ('false', 'true') if stufe in ('pruefen', 'suchen', 'umsehen') \
+        scharf_werte = ('false', 'true') if stufe in ('pruefen', 'suchen', 'umsehen', 'selbst') \
             else ('false',)
-        heck_werte = ('false', 'true') if stufe == 'umsehen' else ('false',)
+        heck_werte = {'umsehen': ('false', 'true'), 'selbst': ('true',)}.get(stufe, ('false',))
         for scharf in scharf_werte:
             for heck in heck_werte:
                 for antrieb in ('false', 'true'):
@@ -1432,7 +1475,7 @@ def test_heck_schalter_des_tors_nur_mit_dem_zusatz(karte, monkeypatch, tmp_path)
                     gesetzt = 'allow_look_around_unseen_rear' in lauf.eins(
                         'cmd_vel_mission_gate').werte
                     assert gesetzt == (heck == 'true'), (stufe, scharf, heck, antrieb)
-                    if stufe == 'umsehen':
+                    if stufe in ('umsehen', 'selbst'):
                         bestaetigt = lauf.eins(UMSEHEN).werte.get('rear_unseen_confirmed')
                         assert bestaetigt is (True if heck == 'true' else None)
                     if scharf == 'true':
@@ -1455,7 +1498,7 @@ def test_heck_nur_mit_umsehen(karte, monkeypatch, tmp_path, stufe):
     """true mit einer anderen Stufe bricht ab, bevor etwas startet (auch der Laser), im Kern
     und in raumfahrt.launch.py; mit false startet dieselbe Stufe."""
     _stand(tmp_path, monkeypatch)
-    meldung = (f'{HECK}:=true gilt nur mit wiederfinden:=umsehen (es läuft '
+    meldung = (f'{HECK}:=true gilt nur mit wiederfinden:=umsehen oder selbst (es läuft '
                f'wiederfinden:={stufe}); nichts gestartet.')
     for datei, argumente in ((RAUMFAHRT, {'karte': karte, 'stillstand_bestaetigt': 'true'}),
                              (KERN, {'karte': karte})):

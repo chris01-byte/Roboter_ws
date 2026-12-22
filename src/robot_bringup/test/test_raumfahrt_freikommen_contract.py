@@ -101,7 +101,7 @@ NAVIGATION = SRC / 'robot_navigation' / 'robot_navigation'
 MISSIONSDIENST = SRC / 'mission_manager' / 'mission_manager'
 FK = 'freikommen'
 FK_KNOTEN = ('freikommen', 'robot_navigation', 'freikommen')
-STUFEN_MIT = ('pruefen', 'suchen', 'umsehen')
+STUFEN_MIT = ('pruefen', 'suchen', 'umsehen')        # dazu selbst (nur mit heck_bestaetigt)
 STUFEN_OHNE = ('aus', 'beobachten')
 MELDUNG_FK = ('Freikommen: an einer Engstelle setzt Amadeus selbst kurz zurück (gerade, '
               'höchstens 0,40 m, nur auf der eben gefahrenen Spur, nur mit bestätigter Lage). '
@@ -161,7 +161,7 @@ def test_freikommen_konstanten_des_kerns():
     assert kern.FREIKOMMEN == FK
     assert kern.FREIKOMMEN_VORGABE == 'false'
     assert kern.FREIKOMMEN_KNOTEN == 'freikommen'
-    assert kern.FREIKOMMEN_STUFEN == STUFEN_MIT
+    assert kern.FREIKOMMEN_STUFEN == STUFEN_MIT + ('selbst',)
     assert set(kern.FREIKOMMEN_STUFEN) <= set(kern.WIEDERFINDEN_GEBAUT)
     assert kern.FREIKOMMEN_MISSION == {'report_freikommen': True, 'freikommen_abbruch': True}
     assert all(type(w) is bool for w in kern.FREIKOMMEN_MISSION.values())
@@ -174,7 +174,8 @@ def test_freikommen_konstanten_des_kerns():
     assert deklariert[FK].default_value[0].text == 'false'
     # woertliche Gruende (grep im Auftrag)
     text = KERN.read_text(encoding='utf-8')
-    assert "'freikommen:=true nur mit wiederfinden:=pruefen, suchen oder umsehen " in text
+    assert ("'freikommen:=true nur mit wiederfinden:=pruefen, suchen, umsehen oder selbst "
+            in text)
     assert "'freikommen:=true mit antrieb:=true erst nach der Antriebsprobe rückwärts '" in text
 
 
@@ -205,7 +206,7 @@ def test_freikommen_nur_mit_laufender_lagepruefung(karte, tmp_path, monkeypatch,
         (NAVIGATION / 'freikommen_spur.py').read_text(encoding='utf-8') + PROBE_BELEGT)})
     lauf = Lauf()
     with pytest.raises(RuntimeError, match=re.escape(
-            'freikommen:=true nur mit wiederfinden:=pruefen, suchen oder umsehen')):
+            'freikommen:=true nur mit wiederfinden:=pruefen, suchen, umsehen oder selbst')):
         _kern(karte, lauf, antrieb=antrieb, wiederfinden=stufe, freikommen='true')
     assert lauf.knoten == [] and lauf.meldungen == []
 
@@ -486,7 +487,7 @@ def test_kopfsaetze_nennen_die_argumente():
         'ros2 launch setzt', 1)[0]
     for name in raumfahrt.ARGUMENTE:
         assert re.search(rf'\b{name}\b', satz), name
-    zahl = {9: 'neun', 10: 'zehn', 11: 'elf', 12: 'zwoelf'}[len(raumfahrt.ARGUMENTE)]
+    zahl = {12: 'zwoelf', 13: 'dreizehn', 14: 'vierzehn'}[len(raumfahrt.ARGUMENTE)]
     assert f'{zahl} Argumente' in satz
     assert f'# Genau diese {zahl} Argumente (ARGUMENTE)' in text
     assert '[--freikommen]' in kopf
@@ -529,7 +530,7 @@ def test_raumfahrt_freikommen_ohne_lagepruefung_startet_nichts(karte, tmp_path, 
     _stand_fk(tmp_path, monkeypatch)
     lauf = Lauf()
     with pytest.raises(RuntimeError, match=re.escape(
-            'freikommen:=true nur mit wiederfinden:=pruefen, suchen oder umsehen')):
+            'freikommen:=true nur mit wiederfinden:=pruefen, suchen, umsehen oder selbst')):
         _raumfahrt(karte, lauf, wiederfinden=stufe, freikommen='true')
     assert lauf.knoten == [] and lauf.meldungen == []           # auch der Laser nicht
 

@@ -144,8 +144,8 @@ class FreikommenStartskriptTest(unittest.TestCase):
                     self.assertNotIn('--freikommen', lauf.stdout)
 
     def test_freikommen_ohne_passende_stufe_startet_nichts(self):
-        grund = ('ABBRUCH: --freikommen nur mit --wiederfinden pruefen, suchen oder umsehen\n'
-                 '(Paket Freikommen: Rückwärtsfahren nur mit laufender Lageprüfung, '
+        grund = ('ABBRUCH: --freikommen nur mit --wiederfinden pruefen, suchen, umsehen oder '
+                 'selbst\n(Paket Freikommen: Rückwärtsfahren nur mit laufender Lageprüfung, '
                  'Entscheidung\ndes Integrators 4.4); nichts gestartet.')
         for mehr in ((), ('--antrieb',), ('--wiederfinden', 'aus'),
                      ('--wiederfinden', 'beobachten'),
@@ -189,7 +189,7 @@ class FreikommenStartskriptTest(unittest.TestCase):
         for satz in ('--freikommen: Schalter des Pakets Freikommen',
                      'Nach hinten sieht er nichts: hinter ihm nichts abstellen, solange er an '
                      'einer Engstelle steht.',
-                     'Nur mit --wiederfinden pruefen, suchen oder umsehen',
+                     'Nur mit --wiederfinden pruefen, suchen, umsehen oder selbst',
                      'RUECKWAERTS_PROBE'):
             self.assertIn(satz, fliesstext)
         hilfe = subprocess.run(['bash', str(HIER / 'start_raumfahrt.sh'), '--hilfe'],

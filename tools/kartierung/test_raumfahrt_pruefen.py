@@ -899,7 +899,10 @@ class VorgabenTest(unittest.TestCase):
                            ('minimum_score_ratio', 1.15)):
             self.assertIn(f"self.declare_parameter('{name}', {wert})", quelle)
         self.assertIn("'Globaler Vollscan-Treffer abgelehnt: ' + self._reason", quelle)
-        self.assertIn("self._reason = '; '.join(reasons)", quelle)
+        self.assertIn("self._reason = '; '.join([*reasons, *further_reasons])", quelle)
+        # Stufe selbst: Gründe der gemeinsamen Suche dahinter, „N Ansichten: …“
+        self.assertIn('{} Ansichten: {}', lokalisierer)
+        self.assertEqual(rp.VOLLSCAN_ANSICHTEN.match('3 Ansichten: Widerspruch').group(1), '3')
         # K-6c (F1): Versuche je Auftrag (Vorgabe aus declare_parameter, die Startdatei ändert
         # sie nicht), danach gibt er auf; jeder Versuch endet mit genau einer Zeile, weil
         # schon der zweite passende Treffer angenommen wird
@@ -916,9 +919,12 @@ class VorgabenTest(unittest.TestCase):
         self.assertIn('Kein eindeutiger Treffer nach {} Versuchen', lokalisierer)
         kern = (REPO / 'src' / 'robot_bringup' / 'launch'
                 / 'raumfahrt_kern.launch.py').read_text(encoding='utf-8')
-        for name in ('maximum_attempts_per_reset', 'required_consistent_matches',
-                     'retry_interval_s'):
+        for name in ('required_consistent_matches', 'retry_interval_s'):
             self.assertNotIn(name, kern)
+        # die Versuche nur für die Stufe selbst (KONZEPT 10.42; eine Stelle in der Tabelle)
+        self.assertEqual(kern.count("'maximum_attempts_per_reset'"), 1)
+        self.assertIn("('selbst', 'global_scan_localizer', 'maximum_attempts_per_reset', "
+                      f"{rp.VOLLSCAN_VERSUCHE_SELBST})", ' '.join(kern.split()))
         # ein neuer Auftrag (localization_guard) setzt die Versuche zurück
         self.assertTrue(any(rp.VOLLSCAN_NEU in s for s in self.texte_im_quelltext(
             ordner / 'localization_guard.py')))
@@ -4796,8 +4802,11 @@ FEHLT = object()
 def schalter_fuer(stufe, darunter=False):
     """Alle Schalter so, wie sie zur Stufe passen (darunter: Wert unterhalb ihrer Stufe)."""
     rang = rp.wiederfinden_rang(stufe)
-    return {(k, n): (True if rang >= rp.wiederfinden_rang(ab) else darunter)
-            for k, n, ab in rp.WIEDERFINDEN_SCHALTER}
+    schalter = {(k, n): (True if rang >= rp.wiederfinden_rang(ab) else darunter)
+                for k, n, ab in rp.stufenschalter(stufe)}
+    schalter.update({(k, n): soll for k, n, soll, ab in rp.WIEDERFINDEN_WERTE
+                     if rang >= rp.wiederfinden_rang(ab)})
+    return schalter
 
 
 def mit_schalter(stufe, paar, wert):
@@ -4902,8 +4911,9 @@ class WiederfindenStufeTest(unittest.TestCase):
         # Stufen, gebaute Stufen, Schalter und „nur ohne Antrieb“ wie im Kern
         self.assertEqual((rp.WIEDERFINDEN_STUFEN, rp.WIEDERFINDEN_GEBAUT),
                          StartskriptTest.kern_stufen())
-        kern_schalter, nur_ohne, kern_knoten = kern_konstanten(
-            'WIEDERFINDEN_SCHALTER', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB', 'UMSEHEN_KNOTEN')
+        kern_schalter, nur_ohne, kern_knoten, kern_werte = kern_konstanten(
+            'WIEDERFINDEN_SCHALTER', 'WIEDERFINDEN_NUR_OHNE_ANTRIEB', 'UMSEHEN_KNOTEN',
+            'WIEDERFINDEN_WERTE')
         self.assertEqual(rp.WIEDERFINDEN_NUR_OHNE_ANTRIEB, nur_ohne)
         self.assertEqual(rp.WIEDERFINDEN_NUR_OHNE_ANTRIEB, ('pruefen',))
         self.assertEqual(rp.WIEDERFINDEN_SCHALTER,
@@ -4914,22 +4924,41 @@ class WiederfindenStufeTest(unittest.TestCase):
             ('localization_guard', 'unbidden_motion_watch', 'pruefen'),
             ('mission_manager', 'report_localization_state', 'pruefen'),
             ('localization_guard', 'auto_relocalization', 'suchen'),
-            ('localization_guard', 'allow_look_around', 'umsehen')))
+            ('localization_guard', 'allow_look_around', 'umsehen'),
+            ('global_scan_localizer', 'several_views', 'selbst'),
+            ('global_scan_localizer', 'settle_pose', 'selbst'),
+            ('localization_guard', 'several_views', 'selbst'),
+            ('localization_guard', 'persistent_search', 'selbst'),
+            ('localization_look_around', 'forward_step', 'selbst'),
+            ('cmd_vel_mission_gate', 'allow_look_around_step', 'selbst')))
+        # Werte der Stufe selbst: wie der Kern, je mit ihrer Art
+        self.assertEqual(rp.WIEDERFINDEN_WERTE,
+                         tuple((k, n, wert, ab) for ab, k, n, wert in kern_werte))
+        self.assertEqual(rp.WIEDERFINDEN_WERTE, (
+            ('global_scan_localizer', 'maximum_attempts_per_reset', 3, 'selbst'),
+            ('localization_look_around', 'drive_status_topic', '/fusion/hwt601/status_json',
+             'selbst')))
+        self.assertEqual(rp.VOLLSCAN_VERSUCHE_SELBST, 3)
         # Knoten, die das Paket anlegt: wie der Kern (UMSEHEN_KNOTEN ab umsehen)
         self.assertEqual(rp.WIEDERFINDEN_KNOTEN, {kern_knoten: 'umsehen'})
         self.assertEqual(rp.UMSEHEN_KNOTEN, 'localization_look_around')
         self.assertEqual(set(rp.WIEDERFINDEN_WIRKUNG), set(rp.WIEDERFINDEN_GEBAUT) - {'aus'})
-        self.assertEqual(set(rp.WIEDERFINDEN_BELEG), {k for k, _n, _ab in rp.WIEDERFINDEN_SCHALTER})
+        # (der Umsehen-Knoten läuft mit aus nicht und wird dort nicht gefragt)
+        self.assertEqual(set(rp.WIEDERFINDEN_BELEG), {k for k, _n, _ab in rp.WIEDERFINDEN_SCHALTER}
+                         - set(rp.WIEDERFINDEN_KNOTEN))
         self.assertEqual(set(rp.LAGEPRUEFUNG_KOPF), set(rp.WIEDERFINDEN_GEBAUT) - {'aus'})
         # Schalter und Themen stehen so in den Knoten dieses Stands
         navigation = REPO / 'src' / 'robot_navigation' / 'robot_navigation'
         quellen = {'global_scan_localizer': navigation / 'global_scan_localizer.py',
                    'localization_guard': navigation / 'localization_guard.py',
+                   'localization_look_around': navigation / 'localization_look_around.py',
+                   'cmd_vel_mission_gate': navigation / 'cmd_vel_mission_gate.py',
                    'mission_manager': (REPO / 'src' / 'mission_manager' / 'mission_manager'
                                        / 'mission_manager_node.py')}
         texte = {k: p.read_text(encoding='utf-8') for k, p in quellen.items()}
         for knoten, name, _ab in rp.WIEDERFINDEN_SCHALTER:
-            self.assertIn(f"self.declare_parameter('{name}', False)", texte[knoten])
+            self.assertRegex(texte[knoten],
+                             rf"(declare_parameter\(|parameter\()\s*'{name}', False[,)]")
         self.assertIn(f"'pose_check_status_topic', '{rp.LAGEPRUEFUNG}')",
                       texte['global_scan_localizer'])
         self.assertIn(f"'continuity_topic', '{rp.STETIGKEIT}')", texte['localization_guard'])
@@ -4964,7 +4993,7 @@ class WiederfindenStufeTest(unittest.TestCase):
                          ('velocity_smoother', 'localization_guard'))
         kern = (REPO / 'src' / 'robot_bringup' / 'launch' / 'raumfahrt_kern.launch.py').read_text(
             encoding='utf-8')
-        self.assertIn("parameters=parameter({'continuous_pose_check': True})", kern)
+        self.assertIn("parameters=parameter(schalter('global_scan_localizer'))", kern)
         for _name, paket, muster, eigen, ab in rp.WIEDERFINDEN_VERGLEICHE:
             self.assertTrue((REPO / eigen).is_file(), eigen)
             self.assertTrue(muster.startswith(f'*/{paket}/'), muster)
@@ -4982,7 +5011,10 @@ class WiederfindenStufeTest(unittest.TestCase):
                          {'Wächter': 'pruefen', 'Lokalisierungsvertrag': 'pruefen',
                           'Lageprüfung': 'pruefen', 'Lokalisierer': 'pruefen',
                           'Missionsregeln': 'pruefen', 'Wiederfinden-Ablauf': 'suchen',
-                          'Drehbereich': 'umsehen', 'Umsehen-Knoten': 'umsehen'})
+                          'Drehbereich': 'umsehen', 'Umsehen-Knoten': 'umsehen',
+                          # KONZEPT 10.42: welche Lage an AMCL geht
+                          'Vollscan-Abgleich': 'selbst', 'Mehrere Ansichten': 'selbst',
+                          'Suchbeleg': 'selbst', 'Nachrücken': 'selbst'})
         # jede Datei des Pakets ist ab pruefen Pflicht, nur der Ablauf erst ab suchen
         self.assertEqual({name for name, *_ in rp.WIEDERFINDEN_VERGLEICHE},
                          set(rp.WIEDERFINDEN_PFLICHT) - {'Wächter'})
@@ -5083,7 +5115,23 @@ class WiederfindenStufeTest(unittest.TestCase):
                 '/localization/continuity_epoch, Empfänger von /cmd_vel_nav)',
                 'HINWEIS: Wiederfinden-Schalter localization_guard allow_look_around '
                 'nicht lesbar – mit Stufe aus kein Grund (geprüft: Sender von '
-                '/localization/continuity_epoch, Empfänger von /cmd_vel_nav)'])
+                '/localization/continuity_epoch, Empfänger von /cmd_vel_nav)',
+                # Stufe selbst (KONZEPT 10.42); den Umsehen-Knoten fragt es erst ab umsehen
+                'HINWEIS: Wiederfinden-Schalter global_scan_localizer several_views '
+                'nicht lesbar – mit Stufe aus kein Grund (geprüft: Sender von '
+                '/localization/pose_check_json)',
+                'HINWEIS: Wiederfinden-Schalter global_scan_localizer settle_pose '
+                'nicht lesbar – mit Stufe aus kein Grund (geprüft: Sender von '
+                '/localization/pose_check_json)',
+                'HINWEIS: Wiederfinden-Schalter localization_guard several_views '
+                'nicht lesbar – mit Stufe aus kein Grund (geprüft: Sender von '
+                '/localization/continuity_epoch, Empfänger von /cmd_vel_nav)',
+                'HINWEIS: Wiederfinden-Schalter localization_guard persistent_search '
+                'nicht lesbar – mit Stufe aus kein Grund (geprüft: Sender von '
+                '/localization/continuity_epoch, Empfänger von /cmd_vel_nav)',
+                'HINWEIS: Wiederfinden-Schalter cmd_vel_mission_gate allow_look_around_step '
+                'nicht lesbar – mit Stufe aus kein Grund (geprüft: Sender von '
+                '/cmd_vel_localization_raw)'])
             self.assertEqual([z for z in zeilen if z not in hinweise], vorher[1])
         # Läuft dabei doch eine höhere Stufe, zeigen sie Sender und Empfänger (je ein Grund).
         b = wiederfinden_beobachtung('aus', sender=['global_scan_localizer'], schalter={})
@@ -5233,7 +5281,7 @@ class WiederfindenStufeTest(unittest.TestCase):
     def test_argument_nur_gebaute_stufen(self):
         for stufe in rp.WIEDERFINDEN_GEBAUT:
             self.assertEqual(rp._wiederfinden_stufe_argument(stufe), stufe)
-        # alle fünf Stufen sind gebaut (seit Wiederfinden Commit 30 auch umsehen)
+        # alle sechs Stufen sind gebaut (KONZEPT 10.42: auch selbst)
         self.assertEqual(rp.WIEDERFINDEN_GEBAUT, rp.WIEDERFINDEN_STUFEN)
         for stufe in ():
             with self.subTest(stufe=stufe), mock.patch('sys.stderr') as fehler:
@@ -5248,7 +5296,7 @@ class WiederfindenStufeTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     rp.main(['--vor-start', '--wiederfinden', stufe])
                 text = ''.join(str(a[0][0]) for a in fehler.write.call_args_list)
-                self.assertIn('Stufe aus, beobachten, pruefen, suchen oder umsehen', text)
+                self.assertIn('Stufe aus, beobachten, pruefen, suchen, umsehen oder selbst', text)
 
     def test_argument_geht_an_vorpruefung_und_zustand(self):
         with mock.patch.object(rp, 'vor_start', return_value=(rp.FREI, ['VOR DEM START: frei'])) \
@@ -5950,7 +5998,7 @@ class BewegungScharfTest(unittest.TestCase):
         self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER, (knoten, parameter))
         self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER, SCHALTER_SCHARF)
         self.assertEqual(rp.BEWEGUNG_SCHARF_STUFEN, stufen)
-        self.assertEqual(rp.BEWEGUNG_SCHARF_STUFEN, ('pruefen', 'suchen', 'umsehen'))
+        self.assertEqual(rp.BEWEGUNG_SCHARF_STUFEN, ('pruefen', 'suchen', 'umsehen', 'selbst'))
         self.assertNotIn(SCHALTER_SCHARF, [(k, n) for k, n, _ in rp.WIEDERFINDEN_SCHALTER])
         waechter = (REPO / 'src' / 'robot_navigation' / 'robot_navigation'
                     / 'localization_guard.py').read_text(encoding='utf-8')
@@ -6126,11 +6174,12 @@ def umsehen_block(fenster=0, schritte=0, frisch=True, ergebnis=None, grund=None,
 
 
 def umsehen_beobachtung(antrieb=False, knoten=True, fenster_sender=STANDARD,
-                        status_sender=STANDARD, block=STANDARD):
+                        status_sender=STANDARD, block=STANDARD, stufe='umsehen'):
     """wiederfinden_beobachtung('umsehen') mit allem, was die Stufe dazu anlegt: Knoten
     localization_look_around, Sender der Fenster-Nummer (Wächter) und des Status (Knoten),
-    Block look_around im Status des Wächters (Abweichungen einzeln)."""
-    b = wiederfinden_beobachtung('umsehen', antrieb)
+    Block look_around im Status des Wächters (Abweichungen einzeln). ``stufe``: auch
+    selbst, die umsehen einschließt."""
+    b = wiederfinden_beobachtung(stufe, antrieb)
     if knoten:
         b['knoten'] = list(b['knoten']) + [rp.UMSEHEN_KNOTEN]
     for thema, sender, soll in ((rp.UMSEHEN_FENSTER, fenster_sender, ['localization_guard']),
@@ -6387,11 +6436,11 @@ class UmsehenStufeTest(unittest.TestCase):
         self.assertIs(vs.call_args.kwargs['bewegung_scharf'], True)
 
 
-def heck_beobachtung(antrieb=False, tor=True, knoten=True, sender=STANDARD):
+def heck_beobachtung(antrieb=False, tor=True, knoten=True, sender=STANDARD, stufe='umsehen'):
     """umsehen_beobachtung mit dem Zusatz heck_bestaetigt: Schalter des Fahrtors und des
     Umsehen-Knotens (einzeln gefragt; FEHLT: nicht abgefragt) und der Sender des Knotens
     auf /cmd_vel_localization_raw (Empfänger das Fahrtor, Sucheingang)."""
-    b = umsehen_beobachtung(antrieb)
+    b = umsehen_beobachtung(antrieb, stufe=stufe)
     for paar, wert in ((rp.HECK_SCHALTER_TOR, tor), (rp.HECK_SCHALTER_KNOTEN, knoten)):
         if wert is not FEHLT:
             b['wiederfinden_schalter'][paar] = wert
@@ -6512,14 +6561,23 @@ class HeckBestaetigtTest(unittest.TestCase):
                 self.assertIn(rp.HECK_GRUND, zeilen[-1])
 
     def test_schalter_paare_fragt_das_fahrtor_immer(self):
-        stufen = [k for k, n, _ab in rp.WIEDERFINDEN_SCHALTER]
         for stufe in rp.WIEDERFINDEN_STUFEN:
             with self.subTest(stufe=stufe):
                 paare = rp.schalter_paare(stufe)
-                self.assertEqual(paare[:len(stufen)],
-                                 [(k, n) for k, n, _ab in rp.WIEDERFINDEN_SCHALTER])
+                umsehen = stufe in ('umsehen', 'selbst')
+                # alle Schalter der Stufen; die des Umsehen-Knotens nur, wo er läuft
+                schalter = [(k, n) for k, n, _ab in rp.WIEDERFINDEN_SCHALTER
+                            if k != rp.UMSEHEN_KNOTEN or umsehen]
+                self.assertEqual(paare[:len(schalter)], schalter)
+                self.assertEqual((rp.UMSEHEN_KNOTEN, 'forward_step') in paare, umsehen)
+                self.assertIn(('cmd_vel_mission_gate', 'allow_look_around_step'), paare)
+                self.assertEqual([p for p in paare if p in
+                                  [(k, n) for k, n, *_ in rp.WIEDERFINDEN_WERTE]],
+                                 [(k, n) for k, n, *_ in rp.WIEDERFINDEN_WERTE]
+                                 if stufe == 'selbst' else [])
+                self.assertEqual(len(paare), len(set(paare)))
                 self.assertIn(rp.HECK_SCHALTER_TOR, paare)
-                self.assertEqual(rp.HECK_SCHALTER_KNOTEN in paare, stufe == 'umsehen')
+                self.assertEqual(rp.HECK_SCHALTER_KNOTEN in paare, umsehen)
                 self.assertEqual(rp.BEWEGUNG_SCHARF_SCHALTER in paare,
                                  stufe in rp.BEWEGUNG_SCHARF_STUFEN)
         self.assertIn('wf_paare = schalter_paare(wiederfinden)',
@@ -7159,9 +7217,11 @@ class StartskriptTest(unittest.TestCase):
         nur ohne Antrieb (test_pruefen_nur_ohne_antrieb), suchen und umsehen auch mit
         Antrieb."""
         stufen, gebaut = self.kern_stufen()
-        self.assertEqual(gebaut, ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'))
+        self.assertEqual(gebaut, ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen',
+                                  'selbst'))
         log = self.tmp / 'raumfahrt.log'
-        for stufe in gebaut:
+        # selbst startet nur mit --heck-bestaetigt (test_selbst_start.py)
+        for stufe in gebaut[:-1]:
             for mit_log in (False, True):
                 for antrieb in ((), ('--antrieb',)) if stufe != 'pruefen' else ((),):
                     with self.subTest(stufe=stufe, mit_log=mit_log, antrieb=antrieb):
@@ -7246,7 +7306,8 @@ class StartskriptTest(unittest.TestCase):
 
     def test_nicht_gebaute_oder_falsche_stufe_startet_nichts(self):
         stufen, gebaut = self.kern_stufen()
-        self.assertEqual(stufen, ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen'))
+        self.assertEqual(stufen, ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen',
+                                  'selbst'))
         for stufe in [s for s in stufen if s not in gebaut]:
             for antrieb in ((), ('--antrieb',)):
                 with self.subTest(stufe=stufe, antrieb=antrieb):
@@ -7280,14 +7341,15 @@ class StartskriptTest(unittest.TestCase):
         for teil in ('--wiederfinden STUFE', 'beobachten', 'pruefen',
                      'nur ohne --antrieb', 'suchen', 'mit --antrieb statt pruefen',
                      '--bewegung-scharf   Zusatz des Pakets Wiederfinden, nur mit '
-                     '--wiederfinden\n                      pruefen, suchen oder umsehen',
+                     '--wiederfinden\n                      pruefen, suchen, umsehen oder selbst',
                      'ohne Drehung bemerkt er nicht',
                      'umsehen (dazu\n                      Umsehen-Fenster des Wächters',
                      'lehnt der Umsehen-Knoten jedes Fenster ab',
                      '--heck-bestaetigt   Zusatz des Pakets Wiederfinden, nur mit --wiederfinden\n'
-                     '                      umsehen: Beim Umsehen dreht Amadeus von selbst auf der\n'
-                     '                      Stelle; nach dem Absetzen nicht direkt hinter ihm\n'
-                     '                      stehen bleiben (KONZEPT 10.18).'):
+                     '                      umsehen oder selbst (dort Pflicht): Beim Umsehen\n'
+                     '                      dreht Amadeus von selbst auf der Stelle; nach dem\n'
+                     '                      Absetzen nicht direkt hinter ihm stehen bleiben\n'
+                     '                      (KONZEPT 10.18).'):
             self.assertIn(teil, lauf.stdout)
         self.assertNotIn('umsehen: noch', lauf.stdout)
         self.assertNotIn('heck-bestaetigt   Zusatz des Pakets Wiederfinden: noch', lauf.stdout)
@@ -7317,7 +7379,7 @@ class StartskriptTest(unittest.TestCase):
         Vorprüfung und in die Zeile zum Zustand; vor der PID-Zeile steht der Hinweis
         (KONZEPT 10.18)."""
         (gebaut,) = kern_konstanten('WIEDERFINDEN_ZUSAETZE_GEBAUT')
-        self.assertEqual(gebaut['wiederfinden_heck_bestaetigt'][0], ('umsehen',))
+        self.assertEqual(gebaut['wiederfinden_heck_bestaetigt'][0], ('umsehen', 'selbst'))
         log = self.tmp / 'raumfahrt.log'
         for antrieb in ((), ('--antrieb',)):
             for mit_log in (False, True):
@@ -7376,9 +7438,9 @@ class StartskriptTest(unittest.TestCase):
         """--heck-bestaetigt ohne --wiederfinden umsehen bricht ab (Rückgabe 3), bevor
         Kartenprüfung oder Vorprüfung laufen, mit jeder anderen Stufe und mit und ohne Antrieb;
         zweimal die Option ist ein Aufruffehler."""
-        grund = ('ABBRUCH: --heck-bestaetigt nur mit --wiederfinden umsehen (Zusatz des Pakets\n'
-                 'Wiederfinden: Amadeus dreht beim Umsehen von selbst auf der Stelle); nichts\n'
-                 'gestartet.')
+        grund = ('ABBRUCH: --heck-bestaetigt nur mit --wiederfinden umsehen oder selbst (Zusatz '
+                 'des Pakets\nWiederfinden: Amadeus dreht beim Umsehen von selbst auf der '
+                 'Stelle); nichts\ngestartet.')
         for mehr in ((), ('--antrieb',), ('--wiederfinden', 'aus'),
                      ('--wiederfinden', 'beobachten'), ('--wiederfinden', 'pruefen'),
                      ('--wiederfinden', 'suchen'), ('--wiederfinden', 'suchen', '--antrieb'),
@@ -7405,7 +7467,7 @@ class StartskriptTest(unittest.TestCase):
         self.assertEqual(set(gebaut), {'wiederfinden_bewegung_scharf',
                                        'wiederfinden_heck_bestaetigt'})
         self.assertEqual(gebaut['wiederfinden_bewegung_scharf'][0],
-                         ('pruefen', 'suchen', 'umsehen'))
+                         ('pruefen', 'suchen', 'umsehen', 'selbst'))
         log = self.tmp / 'raumfahrt.log'
         for stufe, antrieb in (('pruefen', ()), ('suchen', ()), ('suchen', ('--antrieb',)),
                                ('umsehen', ()), ('umsehen', ('--antrieb',))):
@@ -7456,7 +7518,8 @@ class StartskriptTest(unittest.TestCase):
         (Rückgabe 3), bevor Kartenprüfung oder Vorprüfung laufen; mit pruefen und --antrieb
         gilt die Regel „pruefen nur ohne --antrieb“. Zweimal die Option ist ein
         Aufruffehler. Mit umsehen startet der Zusatz (test_bewegung_scharf_geht_nur_mit…)."""
-        grund = ('ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen, suchen oder umsehen\n'
+        grund = ('ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen, suchen, umsehen '
+                 'oder selbst\n'
                  '(Zusatz des Pakets Wiederfinden: Bewegung ohne Fahrbefehl entzieht die\n'
                  'Standortfreigabe der laufenden Lageprüfung); nichts gestartet.')
         for mehr in ((), ('--wiederfinden', 'aus'), ('--wiederfinden', 'beobachten'),
@@ -7539,13 +7602,14 @@ class StartskriptTest(unittest.TestCase):
 GESPIELTER_START = r"""
 import json, math, sys, time
 import rclpy
-from rclpy.action import ActionClient
+from rclpy.action import ActionClient, ActionServer
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, TransformStamped, Twist
 from lifecycle_msgs.srv import GetState
-from nav2_msgs.action import NavigateToPose
+from nav2_msgs.action import ComputePathToPose, NavigateToPose
+from nav2_msgs.srv import IsPathValid
 from nav_msgs.msg import OccupancyGrid, Odometry
 from rcl_interfaces.msg import SetParametersResult
 from rclpy.parameter import Parameter
@@ -7563,7 +7627,8 @@ rclpy.init()
 alle = []
 def neu(name, **parameter):
     n = Node(name)
-    for k, v in parameter.items():
+    # d['startschalter']: Schalter aus KONZEPT 10.42 je Knoten (ohne: nicht deklariert)
+    for k, v in dict(parameter, **d['startschalter'].get(name, {})).items():
         n.declare_parameter(k, v)
     alle.append(n)
     return n
@@ -7680,9 +7745,12 @@ mission = neu('mission_manager', go_to_room_behavior_tree=BAUM,
 if 'pruefen' in d:
     mission.create_subscription(String, '/localization/status_json', nichts, fest)
 periodisch(mission, String, '/mission_manager/status_json', lambda: String(data=json.dumps(
-    {'state': 'idle', 'phase': 'bereit', 'message': 'Bereit',
-     'go_to_room_execution': 'nav2_explicit_opt_in',
-     'semantic_map': {'available': True, 'map_fingerprint': d['fp']}})), 5, fest)
+    dict({'state': 'idle', 'phase': 'bereit', 'message': 'Bereit',
+          'go_to_room_execution': 'nav2_explicit_opt_in',
+          'semantic_map': {'available': True, 'map_fingerprint': d['fp']}},
+         **d['mission_mehr']))), 5, fest)
+if d['startschalter'].get('mission_manager', {}).get('weiterfahren'):
+    mission.create_subscription(Twist, '/cmd_vel', nichts, 10)      # liest nur mit
 mission.create_subscription(Bool, '/safety/estop', nichts, fest)
 # Kunden der Aktion wie Nav2 Humble (bt_navigator: self_client_) und mission_manager;
 # bt_navigator abonniert /goal_pose, AMCL /initialpose, global_scan_localizer sendet sie.
@@ -7711,7 +7779,11 @@ monitor.create_subscription(Twist, '/cmd_vel_smoothed', nichts, 10)
 amcl = neu('amcl')
 lebenszyklus(amcl, warten=1.0)
 amcl.create_subscription(PoseWithCovarianceStamped, '/initialpose', nichts, 10)
-lebenszyklus(neu('planner_server'))
+planer = neu('planner_server')
+lebenszyklus(planer)
+# ohne Einparken (KONZEPT 10.31) bietet der planner_server beides selbst an
+bieten = [ActionServer(planer, ComputePathToPose, '/compute_path_to_pose', nichts),
+          planer.create_service(IsPathValid, '/is_path_valid', lambda _a, r: r)]
 navigator = neu('bt_navigator', default_nav_to_pose_bt_xml=BAUM)
 lebenszyklus(navigator)
 global_kosten = Node('global_costmap', namespace='global_costmap')
@@ -7924,7 +7996,8 @@ class MitRosTest(unittest.TestCase):
     def starte_gespielt(self, antrieb=False, notaus=False, hindernis=0, unbestaetigt=False,
                         schalter=None, glaetter=None, wiederfinden=True, nav2=None,
                         ausgabe=(), simzeit=(), anfahren_ms=100, alter_stand=False,
-                        bremsen_ms=100, lagepruefung=None, pruefen=None, suchen=False):
+                        bremsen_ms=100, lagepruefung=None, pruefen=None, suchen=False,
+                        startschalter=None, hwt_mehr=None, mission_mehr=None):
         bereit = self.tmp / f'bereit_{time.monotonic_ns()}'
         s = scan(hindernis_punkte=hindernis)
         s['ranges'] = [None if math.isnan(r) else r for r in s['ranges']]
@@ -7937,7 +8010,10 @@ class MitRosTest(unittest.TestCase):
                  'raumstatus': raumstatus(fingerprint=fp, beobachtet=fp),
                  'raumstatus_offen': raumstatus_unbestaetigt(beobachtet=fp),
                  'unbestaetigt': unbestaetigt, 'fp': fp, 'karte': dict(k, fingerprint=None),
-                 'hwt': json.dumps(hwt_status(antrieb)), 'protokoll': str(self.protokoll_datei),
+                 'hwt': json.dumps(hwt_status(antrieb, **(hwt_mehr or {}))),
+                 'startschalter': dict(startschalter or {}),
+                 'mission_mehr': dict(mission_mehr or {}),
+                 'protokoll': str(self.protokoll_datei),
                  'scan': s, 'laser_tf': LASER_TF,
                  'app_parameter': gute_beobachtung()['app_parameter'],
                  'monitor_schalter': (dict(rp.MONITOR_SCHALTER) if schalter is None
@@ -8441,6 +8517,73 @@ class MitRosTest(unittest.TestCase):
                      'localization_guard auto_relocalization nicht deklariert statt true',
                      'der Wächter meldet keinen Wiederfinden-Ablauf der Stufe suchen'):
             self.assertIn(teil, letzte)
+        self.stoppe_gespielt()
+
+    def test_startschalter_live(self):
+        """KONZEPT 10.42 live, mit Antrieb: --sensorheilung und --weiterfahren gegen die
+        Knoten (get_parameters, gegengeprüft mit list_parameters), die Meldungen des Fahrtors
+        und des Missionsdiensts und dessen Mitlesen auf /cmd_vel; ohne die Optionen je ein
+        Grund."""
+        bloecke = {k: v for k, v in waechter_status_suchen().items()
+                   if k in ('phase', 'loss', 'pose_check', 'continuity', 'unbidden_motion',
+                            'relocalization')}
+        an = {'cmd_vel_mission_gate': {'hwt_selbstheilung': True},
+              'mission_manager': {'status_sparsam': True, 'weiterfahren': True,
+                                  'antriebsbefehl_topic': '/cmd_vel',
+                                  'weiterfahren_sensorpruefung': True},
+              'base_hardware': {'encoder_selbstheilung': True}}
+        self.starte_gespielt(
+            antrieb=True, lagepruefung=probe(), pruefen=bloecke, suchen=True, startschalter=an,
+            hwt_mehr={'selbstheilung': {'aktiv': True, 'halte_im_fenster': 0, 'fenster_s': 60.0,
+                                        'pruefzeit_s': 0.5, 'heilungen': 3,
+                                        'letzter_halt_s': 0.4, 'laengster_halt_s': 0.9,
+                                        'neuer_auftrag_noetig': False}},
+            mission_mehr={'weiterfahrt': None})
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb', '--wiederfinden',
+                             'suchen', '--sensorheilung', '--weiterfahren')
+        zeilen = lauf.stdout.splitlines()
+        self.assertEqual(zeilen[-1], 'BEREIT (mit Antrieb)', lauf.stdout + lauf.stderr)
+        for anfang in ('Selbstheilung der Sensoren: an wie verlangt (cmd_vel_mission_gate '
+                       'hwt_selbstheilung true, mission_manager status_sparsam true, '
+                       'base_hardware encoder_selbstheilung true',
+                       'Von selbst weiterfahren: an wie verlangt (mission_manager weiterfahren '
+                       'true, mission_manager antriebsbefehl_topic /cmd_vel, mission_manager '
+                       'weiterfahren_sensorpruefung true',
+                       'Selbstheilung der Sensoren: seit dem Start 3-mal von selbst erholt',
+                       'Weiterfahren: keine Raumfahrt läuft'):
+            self.assertTrue(any(z.startswith(anfang) for z in zeilen), (anfang, lauf.stdout))
+        self.assertIn('Fahrbefehle /cmd_vel: Sender collision_monitor; Empfänger base_hardware, '
+                      'mission_manager', zeilen)
+        # dieselbe Einstellung, aber nicht verlangt: je ein Grund
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb', '--wiederfinden',
+                             'suchen')
+        letzte = lauf.stdout.splitlines()[-1]
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        for teil in ('Selbstheilung der Sensoren läuft, verlangt ist --sensorheilung nicht: '
+                     'cmd_vel_mission_gate hwt_selbstheilung true',
+                     'Von selbst weiterfahren läuft, verlangt ist --weiterfahren nicht: '
+                     'mission_manager weiterfahren true',
+                     '/cmd_vel sollte genau base_hardware empfangen'):
+            self.assertIn(teil, letzte)
+        self.stoppe_gespielt()
+        # ein Stand davor (nichts deklariert): verlangt ist es je ein Grund, sonst wie vorher
+        self.starte_gespielt(antrieb=True, lagepruefung=probe(), pruefen=bloecke, suchen=True)
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb', '--wiederfinden',
+                             'suchen', '--sensorheilung', '--weiterfahren')
+        letzte = lauf.stdout.splitlines()[-1]
+        self.assertEqual(lauf.returncode, rp.NICHT_BEREIT, lauf.stdout + lauf.stderr)
+        for knoten, parameter in an.items():
+            for name in parameter:
+                self.assertIn(f'{knoten} {name} nicht deklariert', letzte)
+        for teil in ('die HWT-Prüfung des Fahrtors meldet keine Selbstheilung',
+                     'der Missionsstatus kennt keine weiterfahrt'):
+            self.assertIn(teil, letzte)
+        lauf = self.werkzeug('--zustand', '--timeout', '1.5', '--antrieb', '--wiederfinden',
+                             'suchen')
+        self.assertEqual(lauf.stdout.splitlines()[-1], 'BEREIT (mit Antrieb)',
+                         lauf.stdout + lauf.stderr)
+        self.assertNotIn('Selbstheilung', lauf.stdout)
+        self.assertNotIn('eiterfahren', lauf.stdout)
         self.stoppe_gespielt()
 
 

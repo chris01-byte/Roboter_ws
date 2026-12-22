@@ -50,8 +50,10 @@ def knoten_stand(**mehr):
 
 
 def freikommen_beobachtung(stufe='suchen', antrieb=False):
-    """Beobachtung eines laufenden Starts mit freikommen:=true (alles wie verlangt)."""
+    """Beobachtung eines laufenden Starts mit freikommen:=true (alles wie verlangt;
+    selbst nur zusammen mit dem Zusatz heck_bestaetigt)."""
     b = (basis.umsehen_beobachtung(antrieb) if stufe == 'umsehen'
+         else basis.heck_beobachtung(antrieb, stufe=stufe) if stufe == 'selbst'
          else basis.wiederfinden_beobachtung(stufe, antrieb))
     b['knoten'] = list(b['knoten']) + [rp.FREIKOMMEN_KNOTEN]
     ep = b['endpunkte']
@@ -80,7 +82,7 @@ def freikommen_beobachtung(stufe='suchen', antrieb=False):
 
 
 def bewerte(b, stufe='suchen', freikommen=True, antrieb=None):
-    return rp.bewerte_zustand(b, antrieb, stufe, False, False, freikommen)
+    return rp.bewerte_zustand(b, antrieb, stufe, False, stufe == 'selbst', freikommen)
 
 
 def kern():

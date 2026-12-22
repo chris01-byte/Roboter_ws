@@ -279,7 +279,10 @@ def test_alter_stand_bricht_ab(karte, tmp_path, monkeypatch, datei, namen):
 
 def test_raumfahrt_nimmt_annaeherung_an():
     raumfahrt = _modul(RAUMFAHRT)
-    assert raumfahrt.ARGUMENTE[-1] == AN and raumfahrt.ARGUMENTE.count(AN) == 1
+    # danach nur noch die Schalter aus KONZEPT 10.42 (eigener Vertragstest)
+    assert raumfahrt.ARGUMENTE.count(AN) == 1
+    assert raumfahrt.ARGUMENTE[raumfahrt.ARGUMENTE.index(AN) + 1:] == (
+        'sensorheilung', 'weiterfahren')
     deklariert = {e.name: e for e in raumfahrt.generate_launch_description().entities
                   if isinstance(e, DeclareLaunchArgument)}
     assert set(deklariert) == set(raumfahrt.ARGUMENTE)

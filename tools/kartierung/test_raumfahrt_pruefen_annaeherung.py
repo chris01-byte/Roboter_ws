@@ -271,7 +271,7 @@ class AufrufTest(unittest.TestCase):
         text = (HIER / 'raumfahrt_pruefen.py').read_text(encoding='utf-8')
         self.assertIn("p.add_argument('--annaeherung', action='store_true'", text)
         self.assertIn('annaeherung=a.annaeherung', text)
-        self.assertIn('a.einparken, a.annaeherung)', text)
+        self.assertIn('a.einparken, a.annaeherung, a.sensorheilung,', text)
 
 
 if __name__ == '__main__':

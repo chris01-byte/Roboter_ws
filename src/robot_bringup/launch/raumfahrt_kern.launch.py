@@ -59,13 +59,13 @@
 #  und bricht ab, wenn einer dieser Namen fehlt:
 #  „… ist zu alt (vor K-6b gebaut): zuerst neu bauen“.
 #
-#  Nach einem HOLD des Kreisels (HWT601-Waechter im Fahrtor, z. B. Quelle
-#  kurz ausgefallen) bleiben Raumfahrten GESPERRT, bis der ganze Start neu
-#  laeuft: Das Fahrtor gibt nach einem HOLD nur ueber /explore/status_json
-#  wieder frei (HOLD/RESUME des Erkunders), und das sendet hier niemand -
-#  kein Erkunder, und die App darf es nicht senden. Neustart: genau ein
-#  SIGINT an den Start, Amadeus steht still, dann erneut
-#  tools/kartierung/start_raumfahrt.sh --steht-still.
+#  Nach einem HOLD (Kreisel oder Radsensoren kurz unterbrochen, HWT601-
+#  Waechter im Fahrtor) steht Amadeus. Ohne sensorheilung gibt das Fahrtor
+#  erst wieder frei, wenn kein Auftrag mehr laeuft und Amadeus 1 s stillsteht
+#  (hwt_release_without_explorer, KONZEPT 10.22); die laufende Raumfahrt
+#  scheitert, und nach dem dritten HOLD bleibt alles bis zum Neustart
+#  gesperrt (K-6v: etwa 13 von 31 Fahrten). Mit sensorheilung:=true heilt
+#  die Sperre von selbst, siehe unten.
 #
 #  Wiederfinden braucht die Bindung von Kartenspeicher und Raumspeicher an
 #  die veroeffentlichte Fassung (localization_guard: derselbe Fingerabdruck
@@ -106,14 +106,15 @@
 #  tools/kartierung/start_raumfahrt.sh gibt ihn nie an.
 #
 #  wiederfinden: Schalter des Pakets Wiederfinden (KONZEPT 2.22, 2.23,
-#  10.15), Stufen aus, beobachten, pruefen, suchen, umsehen; jede schliesst
-#  die vorige ein. Vorgabe aus: Knotensatz, Parameter, Themen und Verhalten
-#  wie vor dem Paket (der Lokalisierer steht woertlich im alten Zweig). In
-#  diesem Stand startbar sind alle fuenf Stufen. Beide Zusaetze
+#  10.15), Stufen aus, beobachten, pruefen, suchen, umsehen, selbst; jede
+#  schliesst die vorige ein. Vorgabe aus: Knotensatz, Parameter, Themen und
+#  Verhalten wie vor dem Paket (der Lokalisierer steht woertlich im alten
+#  Zweig). In diesem Stand startbar sind alle sechs Stufen. Beide Zusaetze
 #  (WIEDERFINDEN_ZUSAETZE) sind gebaut (WIEDERFINDEN_ZUSAETZE_GEBAUT, unten):
 #  wiederfinden_bewegung_scharf und wiederfinden_heck_bestaetigt.
 #  wiederfinden_heck_bestaetigt (true/false, Vorgabe false): nur mit
-#  wiederfinden umsehen (sonst Abbruch vor dem Start). Mit true bekommt das
+#  wiederfinden umsehen oder selbst (sonst Abbruch vor dem Start; selbst
+#  verlangt ihn). Mit true bekommt das
 #  Fahrtor allow_look_around_unseen_rear true und der Umsehen-Knoten
 #  rear_unseen_confirmed true (je echter Wahrheitswert,
 #  WIEDERFINDEN_ZUSATZ_WEITERE): Im Fenster des Waechters dreht Amadeus dann
@@ -128,7 +129,7 @@
 #  umsehen lehnt der Knoten dann jedes Fenster ab). Der Start prueft mit
 #  true auch den Stand des Fahrtors (STAND_ZUSAETZE).
 #  wiederfinden_bewegung_scharf (true/false, Vorgabe false): nur mit
-#  wiederfinden pruefen, suchen oder umsehen (sonst Abbruch vor dem
+#  wiederfinden pruefen, suchen, umsehen oder selbst (sonst Abbruch vor dem
 #  Start). Mit true bekommt nur der localization_guard unbidden_motion_loss
 #  true (echter Wahrheitswert): Bewegung ohne Fahrbefehl (Kreisel und
 #  Radsensoren, waehrend das Fahrtor null ausgibt) entzieht die Freigabe
@@ -189,11 +190,36 @@
 #  Lokalisierer, mission_manager, Fahrtor, Kollisionsmonitor, Zeitstaffel und
 #  Umbenennungen bleiben wie mit suchen. Ab umsehen prueft der Start auch den
 #  Stand von Waechter, Umsehen-Knoten und Drehbereich (turn_area).
+#  selbst (KONZEPT 10.42, 21.12.2026; Projektinhaber: Amadeus muss „bei
+#  verlust seines standortes nicht um hilfe fragen sonden ihn durch kurze
+#  fahrtwege versuchen selbstständig zu ermitteln“): wie umsehen, nur mit
+#  wiederfinden_heck_bestaetigt:=true (sonst Abbruch vor dem Start). Dazu:
+#    - Lokalisierer und Waechter mit several_views: Die Suche rechnet mehrere
+#      Ansichten zusammen und nutzt den letzten bestaetigten Ort; gesucht
+#      wird auch an schmalen Stellen, an denen nur der Umriss Platz hat;
+#    - Lokalisierer mit settle_pose: Solange nichts faehrt, rueckt er den
+#      Standort nach (eine genauere Lage an AMCL, nie ein Fahrbefehl);
+#    - Lokalisierer mit drei statt fuenf Versuchen je Suchauftrag: Im Stand
+#      aendert sich das Bild kaum, eine Bewegung hilft mehr;
+#    - Waechter mit persistent_search: Er wechselt Suchen im Stand und kurze
+#      Bewegungen ab, auch vor der ersten Freigabe nach dem Start, und gibt
+#      nie endgueltig auf;
+#    - Umsehen-Knoten mit forward_step: ausser Drehungen (je 90 Grad) auch
+#      Stuecke von 0,15 bis 0,30 m gerade vorwaerts mit 0,05 m/s, nur wo der
+#      Laser vorn frei sieht; je Verlust hoechstens drei von jeder Art. Er
+#      liest den Zustand der Sensoren mit (drive_status_topic);
+#    - Fahrtor mit allow_look_around_step: laesst genau diese Stuecke durch
+#      (eigene Grenzen 0,35 m, 10 Grad, 10 s) und Umsehen auch vor der ersten
+#      Freigabe und waehrend eine Raumfahrt wartet.
+#  AMADEUS BEWEGT SICH DANN VON SELBST, auch gleich nach dem Start und ohne
+#  Raumauftrag. Der Laser sieht nur eine Ebene etwa 75 cm ueber dem Boden:
+#  Beim Start darf nichts Niedriges und niemand dicht um ihn sein, und kein
+#  Ladekabel darf stecken.
 #  Entscheidung des Integrators 3.8 (KONZEPT 10.16): pruefen geht nicht
 #  allein, sondern nur zusammen mit suchen mit Antrieb an den Roboter. Mit
 #  Antrieb ist von pruefen und suchen deshalb nur suchen startbar (suchen
-#  schliesst pruefen ein; umsehen schliesst suchen ein und geht wie suchen
-#  auch mit Antrieb); raumfahrt.launch.py (der Start am Roboter) lehnt
+#  schliesst pruefen ein; umsehen und selbst schliessen suchen ein und gehen
+#  wie suchen auch mit Antrieb); raumfahrt.launch.py (der Start am Roboter) lehnt
 #  pruefen mit antrieb:=true ab (WIEDERFINDEN_NUR_OHNE_ANTRIEB), ebenso
 #  tools/kartierung/start_raumfahrt.sh. Dieser Kern allein startet pruefen
 #  auch mit antrieb:=true: Ihn startet so nur die Simulation (mit
@@ -256,6 +282,31 @@
 #    Durchfahrt zur gebundenen Karte faehrt immer FollowPath).
 #  Der Knoten sendet keinen Fahrbefehl; Regler, Fahrtor und
 #  Kollisionsmonitor pruefen jede Etappe wie jede andere Fahrt.
+#
+#  sensorheilung: Schalter Selbstheilung der Sensoren (KONZEPT 10.42,
+#  true/false, Vorgabe false). Projektinhaber nach K-6v: „das sich die
+#  sensoren selbstheilen und nicht den roboter komplett sperren“. Mit true:
+#  Das Fahrtor bekommt hwt_selbstheilung (jede Unterbrechung haelt weiter
+#  sofort an, danach Pruefung ueber wachsende Zeit statt Sperre bis zum
+#  Neustart; die laufende Raumfahrt geht weiter), die Basis gibt
+#  base_hardware encoder_selbstheilung (raumfahrt_basis.launch.py), und der
+#  mission_manager sendet seinen Status sparsam (status_sparsam; vorher bis
+#  100-mal je Sekunde, was den Jetson mit belastete). Grenzen der Sensoren
+#  bleiben unveraendert. Schwiegen die Motoren laenger als 3 s (NOT-AUS am
+#  Geraet), faehrt weiter nur ein neuer Auftrag. Mit false: wie vorher.
+#
+#  weiterfahren: Schalter Von selbst weiterfahren (KONZEPT 10.42,
+#  true/false, Vorgabe false; nur mit sensorheilung:=true und wiederfinden
+#  pruefen, suchen, umsehen oder selbst). Projektinhaber nach K-6v: „eine
+#  person ist vor amadeus gelaufen, der roboter ist angehalten, soweit so
+#  gut, jedoch ist er danach nicht wieder losgefahren als die person weg
+#  war“. Mit true behaelt der mission_manager den Auftrag, wenn Nav2 aufgibt:
+#  Er wartet im Stand (das Fahrtor laesst dann keinen Fahrbefehl durch) und
+#  schickt dasselbe Ziel wieder los, sobald Sensoren, Standort und Nav2
+#  bereit sind. NOT-AUS, „Fahrt abbrechen“, eine geaenderte Karte und
+#  Raeder, die trotz Befehl stehen, beenden die Raumfahrt weiter endgueltig.
+#  Er liest dafuer /cmd_vel nur mit (antriebsbefehl_topic). Mit false: wie
+#  vorher.
 # =====================================================================
 import importlib.util
 import os
@@ -303,8 +354,8 @@ STAND_K6B = (
 )
 # Paket Wiederfinden: Stufen des Startarguments wiederfinden (Kopf); jede
 # schliesst die vorige ein. Startbar sind in diesem Stand nur die gebauten.
-WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
-WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen')
+WIEDERFINDEN_STUFEN = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen', 'selbst')
+WIEDERFINDEN_GEBAUT = ('aus', 'beobachten', 'pruefen', 'suchen', 'umsehen', 'selbst')
 WIEDERFINDEN_VORGABE = 'aus'
 # Entscheidung des Integrators 3.8: pruefen geht nur zusammen mit suchen mit
 # Antrieb an den Roboter. raumfahrt.launch.py lehnt diese Stufen mit
@@ -322,15 +373,18 @@ WIEDERFINDEN_ZUSAETZE = ('wiederfinden_bewegung_scharf', 'wiederfinden_heck_best
 # WIEDERFINDEN_ZUSATZ_WEITERE; false und ohne Angabe nichts.
 WIEDERFINDEN_ZUSAETZE_GEBAUT = {
     # Bewegung ohne Befehl entzieht die Freigabe (Waechter Commit 21); auch
-    # mit umsehen (schliesst suchen ein).
-    'wiederfinden_bewegung_scharf': (('pruefen', 'suchen', 'umsehen'), 'localization_guard',
-                                     'unbidden_motion_loss'),
+    # mit umsehen und selbst (schliessen suchen ein).
+    'wiederfinden_bewegung_scharf': (('pruefen', 'suchen', 'umsehen', 'selbst'),
+                                     'localization_guard', 'unbidden_motion_loss'),
     # Drehen trotz nie einsehbarem Heckabschnitt (KONZEPT 10.18): das Fahrtor
     # laesst reines Drehen durch (Commit 26); der Name traegt die bestaetigte
-    # Bedingung. Nur mit umsehen.
-    'wiederfinden_heck_bestaetigt': (('umsehen',), 'cmd_vel_mission_gate',
+    # Bedingung. Nur mit umsehen und selbst.
+    'wiederfinden_heck_bestaetigt': (('umsehen', 'selbst'), 'cmd_vel_mission_gate',
                                      'allow_look_around_unseen_rear'),
 }
+# Stufe selbst nur mit diesem Zusatz: Ohne ihn lehnte der Umsehen-Knoten jede
+# Bewegung ab, und Amadeus suchte entgegen dem Namen der Stufe nur im Stand.
+WIEDERFINDEN_VERLANGT = {'selbst': 'wiederfinden_heck_bestaetigt'}
 # Weitere Schalter, die derselbe Zusatz mit true setzt: Zusatz -> ((Knoten,
 # Parameter), ...). heck_bestaetigt schaltet auch den Umsehen-Knoten: erst
 # mit rear_unseen_confirmed legt er einen Sender fuer Fahrbefehle an (nur
@@ -350,6 +404,21 @@ WIEDERFINDEN_SCHALTER = (
     ('pruefen', 'mission_manager', 'report_localization_state'),
     ('suchen', 'localization_guard', 'auto_relocalization'),
     ('umsehen', 'localization_guard', 'allow_look_around'),
+    ('selbst', 'global_scan_localizer', 'several_views'),
+    ('selbst', 'global_scan_localizer', 'settle_pose'),
+    ('selbst', 'localization_guard', 'several_views'),
+    ('selbst', 'localization_guard', 'persistent_search'),
+    ('selbst', 'localization_look_around', 'forward_step'),
+    ('selbst', 'cmd_vel_mission_gate', 'allow_look_around_step'),
+)
+# Weitere Werte je Stufe: (ab Stufe, Knoten, Parameter, Wert)
+WIEDERFINDEN_WERTE = (
+    # Im Stand aendert sich das Laserbild kaum; nach drei Versuchen hilft eine
+    # Bewegung mehr als ein vierter und fuenfter (KONZEPT 10.42).
+    ('selbst', 'global_scan_localizer', 'maximum_attempts_per_reset', 3),
+    # Der Umsehen-Knoten lehnt ab, solange das Fahrtor wegen der Sensoren
+    # sperrt, statt gegen das geschlossene Tor zu fahren.
+    ('selbst', 'localization_look_around', 'drive_status_topic', '/fusion/hwt601/status_json'),
 )
 # Stufe umsehen: ein Knoten mehr, mit der Schutzkette (SCHUTZ_S). Ohne den
 # Zusatz wiederfinden_heck_bestaetigt ohne Parameter (rear_unseen_confirmed
@@ -371,6 +440,11 @@ WIEDERFINDEN_MELDUNGEN = {
                 'Suchaufträgen ein Umsehen-Fenster öffnen; ohne Zusatz heck_bestaetigt legt der '
                 'Umsehen-Knoten keinen Sender für Fahrbefehle an und lehnt jedes Fenster ab '
                 '(Bereich hinter Amadeus nicht einsehbar): Amadeus dreht nicht.'),
+    'selbst': ('Wiederfinden: Stufe selbst – kennt Amadeus seinen Standort nicht, sucht er ihn '
+               'mit kurzen Bewegungen: Er dreht auf der Stelle oder fährt bis zu 30 cm vor, '
+               'auch gleich nach dem Start und ohne Raumauftrag, und gibt nicht auf; im Stand '
+               'rückt er den Standort nach. Der Laser sieht nur etwa 75 cm über dem Boden: '
+               'nichts Niedriges und niemand dicht um ihn, Ladekabel abgezogen (KONZEPT 10.42).'),
 }
 # Meldung je gebautem Zusatz mit true (woertlich, damit Auftraege sie finden)
 WIEDERFINDEN_ZUSATZ_MELDUNGEN = {
@@ -417,6 +491,28 @@ STAND_WIEDERFINDEN = (
       'rear_unseen_confirmed')),         # ohne Bestaetigung kein Sender fuer Fahrbefehle
     ('umsehen', 'robot_navigation', 'robot_navigation.turn_area',
      ('ring_points',)),                  # Drehbereich frei (Commit 25)
+    # Stufe selbst (KONZEPT 10.42): Ein aelterer Stand uebergaebe die Schalter
+    # still und suchte nur im Stand, oder das Fahrtor hielte jeden Schritt an.
+    ('selbst', 'robot_navigation', 'robot_navigation.global_scan_localizer',
+     ('several_views', 'settle_pose')),  # mehrere Ansichten, Nachruecken im Stand
+    ('selbst', 'robot_navigation', 'robot_navigation.search_proof',
+     ('proof_holds',)),                  # Regeln der gemeinsamen Suche
+    ('selbst', 'robot_navigation', 'robot_navigation.multi_view_match',
+     ('ViewMemory',)),
+    ('selbst', 'robot_navigation', 'robot_navigation.pose_settle',
+     ('PoseSettle',)),
+    ('selbst', 'robot_navigation', 'robot_navigation.localization_guard',
+     ('persistent_search', 'several_views')),
+    ('selbst', 'robot_navigation', 'robot_navigation.relocalization_policy',
+     ('PERSISTENT_STEPS', 'step_follows')),
+    ('selbst', 'robot_navigation', 'robot_navigation.localization_look_around',
+     ('forward_step', 'drive_status_topic')),
+    ('selbst', 'robot_navigation', 'robot_navigation.turn_area',
+     ('free_ahead',)),                   # freier Weg vor der Kontur
+    ('selbst', 'robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+     ('allow_look_around_step',)),       # laesst die Schritte durch
+    ('selbst', 'mission_manager', 'mission_manager.execution_policy',
+     ('LOCALIZATION_TEXT_STEP_FOLLOWS',)),   # sagt die Bewegung an
 )
 # Stand der Knoten je gebautem Zusatz mit true: (Paket, Modul, Namen). Ein
 # Waechter vor Commit 21 uebergaebe unbidden_motion_loss still (Bewegung ohne
@@ -451,7 +547,7 @@ FREIKOMMEN_VORGABE = 'false'
 FREIKOMMEN_KNOTEN = 'freikommen'
 # Nur mit laufender Lagepruefung (Entscheidung 4.4): die Stetigkeitskennung
 # des Waechters gibt es ab pruefen.
-FREIKOMMEN_STUFEN = ('pruefen', 'suchen', 'umsehen')
+FREIKOMMEN_STUFEN = ('pruefen', 'suchen', 'umsehen', 'selbst')
 NAV2_FREIKOMMEN = os.path.join(CONFIG, 'nav2_freikommen.yaml')
 FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen.xml'
 # Schalter des mission_manager mit freikommen:=true (echte Wahrheitswerte)
@@ -461,7 +557,7 @@ FREIKOMMEN_MISSION = {'report_freikommen': True, 'freikommen_abbruch': True}
 FREIKOMMEN_TOR = {'allow_freikommen': True}
 # Woertlich, damit Auftraege die Gruende mit grep finden
 FREIKOMMEN_STUFE_GRUND = (
-    'freikommen:=true nur mit wiederfinden:=pruefen, suchen oder umsehen (Rückwärtsfahren '
+    'freikommen:=true nur mit wiederfinden:=pruefen, suchen, umsehen oder selbst (Rückwärtsfahren '
     'nur mit laufender Lageprüfung, Entscheidung des Integrators 4.4; es läuft '
     'wiederfinden:={stufe}); nichts gestartet.')
 FREIKOMMEN_PROBE_GRUND = (
@@ -653,6 +749,11 @@ def _zusatz_werte(context, stufe):
                 f'{name}:=true gilt nur mit wiederfinden:=' + _oder(stufen)
                 + f' (es läuft wiederfinden:={stufe}); nichts gestartet.')
         werte[name] = wert == 'true'
+    verlangt = WIEDERFINDEN_VERLANGT.get(stufe)
+    if verlangt and not werte[verlangt]:
+        raise RuntimeError(
+            f'wiederfinden:={stufe} nur mit {verlangt}:=true: Amadeus bewegt sich dann von '
+            'selbst, auch gleich nach dem Start (KONZEPT 10.42); nichts gestartet.')
     return werte
 
 
@@ -720,6 +821,80 @@ STAND_ANNAEHERUNG = (
     ('robot_navigation', 'robot_navigation.tuerweg_planer',
      ('REGLER_GERADE', 'gerade_ende')),                           # Knoten
 )
+
+
+# Selbstheilung der Sensoren und Von selbst weiterfahren (Kopf, KONZEPT 10.42).
+# Vorgabe false: dieselben Knoten und Parameter wie vorher.
+SENSORHEILUNG = 'sensorheilung'
+SENSORHEILUNG_VORGABE = 'false'
+SENSORHEILUNG_TOR = {'hwt_selbstheilung': True}
+SENSORHEILUNG_MISSION = {'status_sparsam': True}
+SENSORHEILUNG_MELDUNG = (
+    'Selbstheilung der Sensoren (sensorheilung:=true): Setzen Kreisel oder Radsensoren aus, '
+    'hält Amadeus wie bisher sofort an; sind sie wieder gesund, geht die laufende Raumfahrt '
+    'von selbst weiter, ohne Neustart. Nach einem NOT-AUS am Gerät fährt nur ein neuer Auftrag.')
+STAND_SENSORHEILUNG = (
+    ('robot_state_estimation', 'robot_state_estimation.hwt601_fusion_health',
+     ('self_healing',)),                                         # Pruefung der Quellen
+    ('robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+     ('hwt_selbstheilung', 'neuer_auftrag_noetig')),             # Fahrtor
+    ('mission_manager', 'mission_manager.mission_manager_node',
+     ('status_sparsam',)),                                       # weniger Rechenzeit
+)
+WEITERFAHREN = 'weiterfahren'
+WEITERFAHREN_VORGABE = 'false'
+WEITERFAHREN_STUFEN = ('pruefen', 'suchen', 'umsehen', 'selbst')
+# antriebsbefehl_topic: Der mission_manager liest nur mit, ob die Raeder trotz
+# Befehl stehen; dann faehrt er nicht noch einmal gegen dieselbe Stelle.
+WEITERFAHREN_MISSION = {'weiterfahren': True, 'antriebsbefehl_topic': '/cmd_vel'}
+WEITERFAHREN_MELDUNG = (
+    'Von selbst weiterfahren (weiterfahren:=true): Hält ein Hindernis, eine Person oder ein '
+    'Sensor Amadeus an, wartet er und fährt dieselbe Raumfahrt von selbst weiter, sobald es '
+    'geht. NOT-AUS und „Fahrt abbrechen“ beenden sie endgültig.')
+WEITERFAHREN_GRUND_SENSORHEILUNG = (
+    'weiterfahren:=true nur zusammen mit sensorheilung:=true (sonst bleibt das Fahrtor nach '
+    'einem Sensorhalt zu, solange die Raumfahrt wartet); nichts gestartet.')
+WEITERFAHREN_GRUND_STUFE = (
+    'weiterfahren:=true nur mit wiederfinden:=pruefen, suchen, umsehen oder selbst (es fährt '
+    'nur mit streng bestätigtem Standort weiter; es läuft wiederfinden:={stufe}); nichts '
+    'gestartet.')
+STAND_WEITERFAHREN = (
+    ('mission_manager', 'mission_manager.mission_manager_node',
+     ('weiterfahren', 'antriebsbefehl_topic')),
+    ('mission_manager', 'mission_manager.weiterfahrt',
+     ('PHASE_WARTET', 'sensorstand_lesen')),                     # Regeln
+    ('robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+     ('room_trip_waiting',)),                                    # Sperre im Warten loesbar
+)
+
+
+def _wahr_oder_falsch(context, name, vorgabe):
+    """Startargument ``name`` -> True/False (mit Vorgabe gelesen), sonst Abbruch."""
+    wert = LaunchConfiguration(name, default=vorgabe).perform(context)
+    if wert not in ('true', 'false'):
+        raise RuntimeError(f'{name}:= muss true oder false sein, nicht „{wert}“; '
+                           'nichts gestartet.')
+    return wert == 'true'
+
+
+def _stand_des_schalters_pruefen(name, tabelle):
+    """Mit ``name``:=true: Die Knoten kennen den Schalter (Quelltext)."""
+    for paket, modul, namen in tabelle:
+        datei, text = _quelltext(paket, modul)
+        fehlt = [wort for wort in namen if wort not in text]
+        if fehlt:
+            raise RuntimeError(
+                f'{paket} ist zu alt für {name}:=true: zuerst neu bauen; nichts gestartet. '
+                f'{datei} kennt {", ".join(fehlt)} nicht (rclpy übergeht unbekannte Parameter '
+                f'still; bauen: colcon build --packages-select {paket}).')
+
+
+def _weiterfahren_pruefen(sensorheilung, stufe):
+    """Mit weiterfahren:=true: nur mit Selbstheilung und laufender Lagepruefung."""
+    if not sensorheilung:
+        raise RuntimeError(WEITERFAHREN_GRUND_SENSORHEILUNG)
+    if stufe not in WEITERFAHREN_STUFEN:
+        raise RuntimeError(WEITERFAHREN_GRUND_STUFE.format(stufe=stufe))
 
 
 def _annaeherung_wert(context):
@@ -860,6 +1035,10 @@ def _pruefen(context):
     freikommen = _freikommen_wert(context)
     einparken = _einparken_wert(context)
     annaeherung = _annaeherung_wert(context)
+    sensorheilung = _wahr_oder_falsch(context, SENSORHEILUNG, SENSORHEILUNG_VORGABE)
+    weiterfahren = _wahr_oder_falsch(context, WEITERFAHREN, WEITERFAHREN_VORGABE)
+    if weiterfahren:
+        _weiterfahren_pruefen(sensorheilung, stufe)
     # Mit Vorgabe: raumfahrt.launch.py ruft diese Pruefung auf, ohne
     # zusatz_parameter zu deklarieren (dort lehnt es jeden Wert ab).
     zusatz = LaunchConfiguration('zusatz_parameter', default='').perform(context)
@@ -887,6 +1066,10 @@ def _pruefen(context):
         _einparken_pruefen(freikommen)
     if annaeherung:
         _annaeherung_pruefen(einparken)
+    if sensorheilung:
+        _stand_des_schalters_pruefen(SENSORHEILUNG, STAND_SENSORHEILUNG)
+    if weiterfahren:
+        _stand_des_schalters_pruefen(WEITERFAHREN, STAND_WEITERFAHREN)
     return []
 
 
@@ -923,12 +1106,19 @@ def _knoten(context):
     annaeherung = _annaeherung_wert(context)
     if annaeherung and not einparken:
         raise RuntimeError(ANNAEHERUNG_GRUND_EINPARKEN)
+    # Selbstheilung und Weiterfahren (Kopf); _pruefen hat Werte und Stand geprueft.
+    sensorheilung = _wahr_oder_falsch(context, SENSORHEILUNG, SENSORHEILUNG_VORGABE)
+    weiterfahren = _wahr_oder_falsch(context, WEITERFAHREN, WEITERFAHREN_VORGABE)
+    if weiterfahren:
+        _weiterfahren_pruefen(sensorheilung, stufe)
 
     def schalter(knoten):
-        """Schalter der Stufe und der Zusaetze mit true fuer diesen Knoten (true);
-        mit aus, darunter und ohne Zusatz leer."""
+        """Schalter und Werte der Stufe und Schalter der Zusaetze mit true fuer
+        diesen Knoten; mit aus, darunter und ohne Zusatz leer."""
         werte = {name: True for ab, wer, name in WIEDERFINDEN_SCHALTER
                  if wer == knoten and rang >= WIEDERFINDEN_STUFEN.index(ab)}
+        werte.update({name: wert for ab, wer, name, wert in WIEDERFINDEN_WERTE
+                      if wer == knoten and rang >= WIEDERFINDEN_STUFEN.index(ab)})
         for zusatz_name, an in zusaetze.items():
             _stufen, wer, name = WIEDERFINDEN_ZUSAETZE_GEBAUT[zusatz_name]
             weitere = WIEDERFINDEN_ZUSATZ_WEITERE.get(zusatz_name, ())
@@ -954,6 +1144,10 @@ def _knoten(context):
     auftrag.update(schalter('mission_manager'))
     if freikommen:
         auftrag.update(FREIKOMMEN_MISSION)
+    if sensorheilung:
+        auftrag.update(SENSORHEILUNG_MISSION)
+    if weiterfahren:
+        auftrag.update(WEITERFAHREN_MISSION)
     tor = {
         'require_localization': True,
         'allow_localization_search': False,
@@ -974,9 +1168,12 @@ def _knoten(context):
         # Paket Freikommen (Schutzbereich): genau ein Schluessel mehr; das Tor
         # prueft ihn beim Start (freikommen_checked) und startet sonst nicht.
         tor.update(FREIKOMMEN_TOR)
+    if sensorheilung:
+        tor.update(SENSORHEILUNG_TOR)
     # Lokalisierer: mit aus woertlich der Zweig von vor dem Paket (gleich wie
-    # nav_localized.launch.py); ab beobachten mit laufender Lagepruefung, die
-    # nur ihren Status sendet (niemand handelt danach).
+    # nav_localized.launch.py); ab beobachten mit laufender Lagepruefung
+    # (continuous_pose_check), mit selbst dazu mehrere Ansichten, Nachruecken
+    # im Stand und weniger Versuche je Suchauftrag. Fahrbefehle sendet er nie.
     if stufe == 'aus':
         lokalisierer = [
             Node(package='robot_navigation', executable='global_scan_localizer',
@@ -987,7 +1184,7 @@ def _knoten(context):
         lokalisierer = [
             Node(package='robot_navigation', executable='global_scan_localizer',
                  name='global_scan_localizer', output='screen',
-                 parameters=parameter({'continuous_pose_check': True})),
+                 parameters=parameter(schalter('global_scan_localizer'))),
         ]
 
     # Stufe umsehen: der Umsehen-Knoten mit der Schutzkette (12 s), ohne
@@ -1043,6 +1240,10 @@ def _knoten(context):
         eintraege.append(LogInfo(msg=EINPARKEN_MELDUNG))
     if annaeherung:
         eintraege.append(LogInfo(msg=ANNAEHERUNG_MELDUNG))
+    if sensorheilung:
+        eintraege.append(LogInfo(msg=SENSORHEILUNG_MELDUNG))
+    if weiterfahren:
+        eintraege.append(LogInfo(msg=WEITERFAHREN_MELDUNG))
     eintraege += [
         # Einziger Besitzer von map -> odom. Kein slam_toolbox, kein
         # statisches map -> odom.
@@ -1156,27 +1357,32 @@ def generate_launch_description():
                         '(laufende Lageprüfung nur als Status), pruefen (Lageprüfung ist '
                         'Freigabebedingung des Wächters; am Roboter nur ohne Antrieb), '
                         'suchen (dazu neue Suche im Stand nach einem Verlust; am Roboter mit '
-                        'Antrieb statt pruefen) oder umsehen (dazu Umsehen-Fenster des Wächters '
-                        'und Umsehen-Knoten; ohne Zusatz heck_bestaetigt dreht Amadeus nicht).'),
+                        'Antrieb statt pruefen), umsehen (dazu Umsehen-Fenster des Wächters '
+                        'und Umsehen-Knoten; ohne Zusatz heck_bestaetigt dreht Amadeus nicht) '
+                        'oder selbst (nur mit heck_bestaetigt: sucht den Standort mit kurzen '
+                        'Bewegungen, auch gleich nach dem Start, und gibt nicht auf).'),
         DeclareLaunchArgument(
             'wiederfinden_bewegung_scharf', default_value=WIEDERFINDEN_ZUSATZ_VORGABE,
             description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
-                        'wiederfinden pruefen, suchen oder umsehen: Bewegung ohne Fahrbefehl '
-                        'entzieht die Standortfreigabe des Wächters (unbidden_motion_loss); '
+                        'wiederfinden pruefen, suchen, umsehen oder selbst: Bewegung ohne '
+                        'Fahrbefehl entzieht die Standortfreigabe des Wächters '
+                        '(unbidden_motion_loss); '
                         'gerades Schieben ohne Drehung bemerkt er nicht.'),
         DeclareLaunchArgument(
             'wiederfinden_heck_bestaetigt', default_value=WIEDERFINDEN_ZUSATZ_VORGABE,
             description='Zusatz des Pakets Wiederfinden (true/false, Vorgabe false), nur mit '
-                        'wiederfinden umsehen: Amadeus dreht beim Umsehen von selbst auf der '
-                        'Stelle, obwohl der Laser den Bereich direkt hinter ihm nicht sieht '
+                        'wiederfinden umsehen oder selbst (dort Pflicht): Amadeus dreht beim '
+                        'Umsehen von selbst auf der Stelle, obwohl der Laser den Bereich direkt '
+                        'hinter ihm nicht sieht '
                         '(Fahrtor allow_look_around_unseen_rear, Umsehen-Knoten '
                         'rear_unseen_confirmed; KONZEPT 10.18).'),
         DeclareLaunchArgument(
             FREIKOMMEN, default_value=FREIKOMMEN_VORGABE,
             description='Paket Freikommen (true/false, Vorgabe false): an einer Engstelle '
                         'setzt Amadeus selbst kurz zurück (gerade, höchstens 0,40 m, nur auf '
-                        'der eben gefahrenen Spur). Nur mit wiederfinden pruefen, suchen oder '
-                        'umsehen; mit Antrieb erst nach der Antriebsprobe rückwärts. Nach '
+                        'der eben gefahrenen Spur). Nur mit wiederfinden pruefen, suchen, '
+                        'umsehen oder selbst; mit Antrieb erst nach der Antriebsprobe '
+                        'rückwärts. Nach '
                         'hinten sieht er nichts: hinter ihm nichts abstellen, solange er an '
                         'einer Engstelle steht.'),
         DeclareLaunchArgument(
@@ -1193,6 +1399,18 @@ def generate_launch_description():
                         'Stelle zur Tür und fährt gerade hindurch; ohne Platz zum Drehen oder '
                         'mit Hindernis bleibt der Weg des Planers. Ein Knoten mehr '
                         '(tuerweg_planer) vor dem Planer, Baum mit Etappen.'),
+        DeclareLaunchArgument(
+            SENSORHEILUNG, default_value=SENSORHEILUNG_VORGABE,
+            description='Selbstheilung der Sensoren (true/false, Vorgabe false): Nach einer '
+                        'Unterbrechung von Kreisel oder Radsensoren hält Amadeus an und fährt '
+                        'von selbst weiter, sobald sie wieder gesund sind, statt bis zum '
+                        'Neustart zu sperren (KONZEPT 10.42).'),
+        DeclareLaunchArgument(
+            WEITERFAHREN, default_value=WEITERFAHREN_VORGABE,
+            description='Von selbst weiterfahren (true/false, Vorgabe false), nur mit '
+                        'sensorheilung:=true und wiederfinden pruefen, suchen, umsehen oder '
+                        'selbst: Gibt Nav2 auf, wartet Amadeus im Stand und fährt dieselbe '
+                        'Raumfahrt weiter, sobald es geht (KONZEPT 10.42).'),
         OpaqueFunction(function=_pruefen),
 
         LogInfo(msg='Raumfahrt-Kern: Raumfahrten ohne Nahbereichssensoren und ohne Kamera. '
