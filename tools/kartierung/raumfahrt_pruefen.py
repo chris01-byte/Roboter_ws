@@ -3716,7 +3716,10 @@ def _umsehen_zeile(b: dict, gruende: list, heck: bool = False, stufe: str = 'ums
     teile.append(f'Fenster {fenster}' if _ganzzahl(fenster) and fenster > 0 else 'kein Fenster')
     schritte, hoechstens = block.get('steps_used'), block.get('steps_max')
     if _ganzzahl(schritte) and _ganzzahl(hoechstens):
-        teile.append(f'Schritte {schritte} von {hoechstens} in diesem Verlust')
+        # Mit selbst zählt das Kontingent über Verluste hinweg (STEPS_REFILL_S)
+        teile.append(f'Schritte {schritte} von {hoechstens} '
+                     + ('(neue erst nach 30 s mit bestätigtem Standort)' if stufe == 'selbst'
+                        else 'in diesem Verlust'))
     knoten = block.get('node')
     knoten = knoten if isinstance(knoten, dict) else {}
     if knoten.get('fresh') is not True:
@@ -3738,7 +3741,9 @@ def _umsehen_zeile(b: dict, gruende: list, heck: bool = False, stufe: str = 'ums
                 text += f': {kurz(grund, 80)}'
             teile.append(text + ')')
         if knoten.get('estop_latched') is True:
-            teile.append('NOT-AUS in diesem Verlust gemerkt (kein Umsehen bis zur Freigabe)')
+            teile.append('NOT-AUS gemerkt (kein Umsehen bis zum nächsten Raumauftrag)'
+                         if stufe == 'selbst' else
+                         'NOT-AUS in diesem Verlust gemerkt (kein Umsehen bis zur Freigabe)')
     teile.append(UMSEHEN_OHNE_HECK if not heck else
                  UMSEHEN_SELBST if stufe == 'selbst' else UMSEHEN_MIT_HECK)
     return kopf + ', '.join(teile)

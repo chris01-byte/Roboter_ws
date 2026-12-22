@@ -192,11 +192,20 @@ class SelbstStufeTest(Zustand):
                 self.assertIn('sucht Amadeus seinen Standort mit kurzen Bewegungen', stufe)
                 self.assertIn('Wächter (Stufe selbst): Phase localized', text)
                 self.assertIn('Lageprüfung (Stufe selbst, Freigabebedingung des Wächters): ', text)
-                self.assertIn('Umsehen (Stufe selbst): kein Fenster, Schritte 0 von 3', text)
+                self.assertIn('Umsehen (Stufe selbst): kein Fenster, Schritte 0 von 3 (neue erst '
+                              'nach 30 s mit bestätigtem Standort)', text)
                 self.assertIn('fährt höchstens 0,30 m vor: 1 m Abstand halten', text)
                 self.assertIn('nur Drehen auf der Stelle oder ein kurzes Stück vorwärts im '
                               'Umsehen-Fenster', text)
                 self.assertNotIn('Stufe umsehen', text)
+
+    def test_gemerkter_notaus_gilt_bis_zum_naechsten_raumauftrag(self):
+        """Mit selbst hebt ein bestätigter Standort die Sperre nicht auf (KONZEPT 10.42)."""
+        b = beobachtung('selbst', True)
+        b['lok_status']['look_around']['node']['estop_latched'] = True
+        text = '\n'.join(self.bereit(b, 'selbst', True))
+        self.assertIn('NOT-AUS gemerkt (kein Umsehen bis zum nächsten Raumauftrag)', text)
+        self.assertNotIn('bis zur Freigabe', text)
 
     def test_jeder_schalter_und_wert_zaehlt(self):
         for knoten, name, ab in rp.WIEDERFINDEN_SCHALTER:
