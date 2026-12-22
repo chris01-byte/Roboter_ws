@@ -80,8 +80,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
  </div>
  <div class="karte">
   <p class="klein"><b>Gerade ausrichten ist nicht nötig.</b> Je Standplatz zählt ein Maß:
-  auf dem Boden von der Mitte der Gehäusefront bis senkrecht unter die mittlere Marke an der Tischkante,
-  auf 1 cm genau. Die drei Marken liegen <span id="marken_abstand">30</span> cm auseinander.
+  auf dem Boden von der Mitte der Gehäusefront bis zur Bodenmarke senkrecht unter der mittleren Marke
+  an der Tischkante, auf 1 cm genau. <b>Im Bild nur diese eine Tasse:</b> andere Tassen, Becher und
+  Gläser wegräumen. Die drei Marken liegen <span id="marken_abstand">30</span> cm auseinander.
   Die Tasse steht mit der Vorderkante an der Tischkante, mittig auf der Marke.
   Wird Amadeus verschoben: „Standplatz neu beginnen“. Vor dem Messen aus dem Bild treten.</p>
  </div>
@@ -126,7 +127,7 @@ function zeichne() {
   if (fragtMass) {
     j.append(`Standplatz ${platz + 1} von ${zustand.plaetze.length}: etwa ${de(p.ungefaehr, 1)} m`);
     k.textContent = 'Amadeus etwa so weit vor die Tischkante schieben; gerade ausrichten ist nicht nötig. ' +
-      'Dann auf dem Boden messen: Mitte der Gehäusefront bis senkrecht unter die mittlere Marke. Maß eintippen.';
+      'Dann auf dem Boden messen: Mitte der Gehäusefront bis zur Bodenmarke unter der mittleren Marke. Maß eintippen.';
   } else {
     const m = p.marken.find(x => x.marke === marke);
     j.append(`Tasse auf die ${MARKEN_TEXT[marke]} Marke`);

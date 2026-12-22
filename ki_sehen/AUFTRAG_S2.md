@@ -212,10 +212,18 @@ Sag Christopher, wie es geht:
 - **Aufbau, einmal:** drei Marken an der Tischkante, links, Mitte, rechts,
   je 30 cm auseinander (auf dem Tisch messen). Die Tasse steht immer mit der
   Vorderkante an der Tischkante, mittig auf der Marke.
+- **Bodenmarke, einmal:** Das Maßband an der mittleren Marke über die
+  Tischkante hängen und bis zum Boden herunterlassen. Wo es den Boden
+  berührt, ein Stück Klebeband als Bodenmarke. Dazu ein kleines Stück
+  Klebeband unten an die Mitte der Gehäusefront (Gehäuse 46 cm breit, also
+  23 cm von jeder Seite).
+- **Im Bild nur diese eine Tasse:** andere Tassen, Becher und Gläser im
+  Blickfeld wegräumen. Der Sucher meldet sonst womöglich die falsche, und
+  ein Glas hält er für eine Tasse.
 - **Je Standplatz** (etwa 1,5, 2, 2,5 und 3 m; genau ist egal): Amadeus
-  hinschieben, dann ein Maß auf dem Boden nehmen: Mitte der Gehäusefront bis
-  senkrecht unter die mittlere Marke, auf 1 cm genau. Das Maß in die Seite
-  tippen.
+  hinschieben, Front ungefähr zur Mitte des Tisches. Dann auf dem Boden
+  messen: von der Marke unten an der Gehäusefront bis zur Bodenmarke, auf
+  1 cm genau. Das Maß in die Seite tippen.
 - **Messen:** Die Seite nennt die Marke. Tasse hinstellen, „Messen in 3 s“
   tippen, aus dem Bild gehen, kurz warten. Danach kommt die nächste Marke,
   nach drei Marken der nächste Standplatz.
