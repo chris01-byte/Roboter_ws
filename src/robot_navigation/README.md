@@ -342,9 +342,13 @@ Alle Schalter Vorgabe `false`; gesetzt nur vom Start mit
 - `cmd_vel_mission_gate`: `allow_look_around_step` lässt genau das durch
   (eigene Grenzen 0,35 m, 10°, 10 s, drei je Verlust), auch vor der ersten
   Freigabe und während eine Raumfahrt wartet. Rückwärts nie.
-- Nach einem NOT-AUS oder wenn die Motoren länger als 3 s schwiegen, bewegt
-  sich bis zur nächsten Freigabe des Standorts oder einem neuen Auftrag
-  nichts von selbst; gesucht wird dann nur im Stand.
+- Hat ein Mensch angehalten, bewegt sich **nichts von selbst, bis ein neuer
+  Auftrag läuft**; gesucht wird dann nur im Stand. Das gilt nach einem NOT-AUS
+  in der App, nach „Fahrt abbrechen“ und wenn die Motoren länger als 3 s
+  schwiegen (Not-Halt am Gerät), auch schon ab dem Start. Ein bestätigter
+  Standort hebt die Sperre nicht auf. Status des Tors: `umsehen_gesperrt` und
+  `umsehen_gesperrt_grund` (`notaus`, `abbruch`, `motoren_stumm`). Den neuen
+  Auftrag erkennt das Tor an `auftrag_nr` im Missionsstatus.
 
 ### Fahrtor: Selbstheilung der Sensorprüfung (`hwt_selbstheilung`)
 
@@ -354,6 +358,7 @@ ununterbrochen gesunder Quellen (ab dem dritten Halt in 60 s: 5 s) geht das
 Tor wieder auf, eine laufende Raumfahrt geht weiter. Ein Befehl aus der Zeit
 des Halts gilt danach nicht mehr. Schwieg die Radmessung länger als 3 s,
 fährt nur ein neuer Auftrag. Vor jeder Entscheidung holt das Tor die neueste
-Radmessung selbst ab. Bleibend gesperrt wird nur, was keine Pause heilt
+Radmessung selbst ab. Schweigen die Motoren schon beim Start, zählt die Zeit,
+die `base_hardware` meldet. Bleibend gesperrt wird nur, was keine Pause heilt
 (falsche Quelle, verlorene Kalibrierung). Status: Block `selbstheilung` auf
 `/fusion/hwt601/status_json`. Tests: `test/test_hwt_selbstheilung_tor.py`.

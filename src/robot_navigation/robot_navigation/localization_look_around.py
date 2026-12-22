@@ -62,8 +62,9 @@ Hoechstens drei Drehungen und drei Schritte je Verlust; das Fahrtor zaehlt
 unabhaengig mit (allow_look_around_step). Ein Schritt vorwaerts endet
 ausserdem, wenn vorn weniger als 0,15 m frei sind, Amadeus schief faehrt
 oder die Raeder nicht folgen. Meldet das Fahrtor einen Halt der Radsensoren
-(``drive_status_topic``), lehnt der Knoten ab, statt gegen das geschlossene
-Tor zu senden.
+oder die Sperre nach einem Halt durch einen Menschen (``drive_status_topic``,
+umsehen_gesperrt), lehnt der Knoten ab, statt gegen das geschlossene Tor zu
+senden.
 """
 
 import json
@@ -174,7 +175,7 @@ REASON_STALL = 'Drehen blockiert'
 REASON_DRIFT = 'Amadeus verschiebt sich beim Drehen'
 REASON_ESTOP = 'NOT-AUS gedrückt'
 REASON_ESTOP_STALE = 'NOT-AUS-Meldung fehlt oder veraltet'
-REASON_ESTOP_LATCHED = 'nach NOT-AUS kein Umsehen bis zur nächsten Freigabe'
+REASON_ESTOP_LATCHED = 'nach NOT-AUS keine eigene Bewegung bis zum nächsten Auftrag'
 REASON_READY = 'Standort freigegeben'
 REASON_READY_STALE = 'Standortmeldung fehlt oder veraltet'
 REASON_WINDOW_CLOSED = 'Fenster vom Wächter geschlossen'
@@ -192,8 +193,16 @@ REASON_SKEW = 'Amadeus fährt schief, hängt vielleicht an etwas'
 REASON_DRIVE = 'Radsensoren noch nicht bereit'
 REASON_DRIVE_STALE = 'Meldung der Sensorprüfung fehlt'
 REASON_DRIVE_SILENT = (
-    'nach einer Unterbrechung der Motoren keine eigene Bewegung bis zur '
-    'nächsten Freigabe')
+    'nach einer Unterbrechung der Motoren keine eigene Bewegung bis zum '
+    'nächsten Auftrag')
+REASON_DRIVE_CANCELED = (
+    'nach „Fahrt abbrechen“ keine eigene Bewegung bis zum nächsten Auftrag')
+# Warum das Fahrtor das Umsehen sperrt (umsehen_gesperrt_grund)
+DRIVE_LOCK_REASONS = {
+    'notaus': REASON_ESTOP_LATCHED,
+    'abbruch': REASON_DRIVE_CANCELED,
+    'motoren_stumm': REASON_DRIVE_SILENT,
+}
 SCAN_IMPLAUSIBLE = 'Laserscan nicht plausibel'
 LASER_POSE_UNKNOWN = 'Lage des Lasers unbekannt'
 RING_UNCOUNTABLE = 'Drehbereich nicht prüfbar'
@@ -243,9 +252,11 @@ def _wrap(angle):
 
 
 def drive_status(data):
-    """(bereit, Motoren haben geschwiegen) aus dem Sensorstand des Fahrtors.
+    """(bereit, Grund der Sperre oder '') aus dem Sensorstand des Fahrtors.
 
-    None bei jedem Formfehler: Der letzte gueltige Stand altert dann aus.
+    Gesperrt ist das Umsehen, nachdem ein Mensch angehalten hat (NOT-AUS,
+    Abbruch, Motoren stumm). None bei jedem Formfehler: Der letzte gueltige
+    Stand altert dann aus.
     """
     if not isinstance(data, str) or len(data) > DRIVE_STATUS_MAX_BYTES:
         return None
@@ -256,7 +267,11 @@ def drive_status(data):
     if not isinstance(payload, dict) or not isinstance(
             payload.get('hwt_motion_ready'), bool):
         return None
-    return payload['hwt_motion_ready'], payload.get('umsehen_gesperrt') is True
+    grund = ''
+    if payload.get('umsehen_gesperrt') is True:
+        grund = DRIVE_LOCK_REASONS.get(
+            str(payload.get('umsehen_gesperrt_grund')), REASON_DRIVE_SILENT)
+    return payload['hwt_motion_ready'], grund
 
 
 class LookAroundStep:
@@ -363,7 +378,7 @@ class LookAroundStep:
         self._length = 0.0
         self._drive_time = None
         self._drive_ready = False
-        self._drive_silent = False
+        self._drive_locked = ''
 
     # -- Zustand --------------------------------------------------------
     @property
@@ -456,11 +471,14 @@ class LookAroundStep:
             return self._abort(now, REASON_ESTOP)
         return False
 
-    def drive(self, now, motion_ready, silent=False):
-        """Sensorstand des Fahrtors: Kaeme ein Fahrbefehl gerade durch?"""
+    def drive(self, now, motion_ready, locked=''):
+        """Sensorstand des Fahrtors: Kaeme ein Fahrbefehl gerade durch?
+
+        ``locked``: Grund, aus dem das Tor das Umsehen sperrt, sonst leer.
+        """
         self._drive_time = now
         self._drive_ready = motion_ready is True
-        self._drive_silent = silent is not False
+        self._drive_locked = str(locked)
         if self.state in _MOVING and self._drive_problem(now) is not None:
             return self._abort(now, self._drive_problem(now))
         return False
@@ -598,8 +616,8 @@ class LookAroundStep:
             return None
         if not _fresh(self._drive_time, now, DRIVE_STATUS_TIMEOUT_S):
             return REASON_DRIVE_STALE
-        if self._drive_silent:
-            return REASON_DRIVE_SILENT
+        if self._drive_locked:
+            return self._drive_locked
         return None if self._drive_ready else REASON_DRIVE
 
     def _common_problem(self, now):

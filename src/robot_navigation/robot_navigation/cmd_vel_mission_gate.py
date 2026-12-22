@@ -457,6 +457,26 @@ def room_trip_waiting(status):
             and status.get('phase') == ROOM_WAITING_PHASE)
 
 
+# Nach einem Halt durch einen Menschen bewegt sich nichts von selbst, bis ein
+# neuer Auftrag laeuft (Gegenpruefung 22.12.2026): NOT-AUS, „Fahrt abbrechen“
+# (vom_nutzer_beendet im Missionsstatus) oder Motoren, die laenger geschwiegen
+# haben (Not-Halt am Geraet, _hwt_silence_tick). Eine Freigabe der Lage hebt
+# die Sperre nicht auf: Dass Amadeus weiss, wo er ist, heisst nicht, dass er
+# sich bewegen soll. Status: umsehen_gesperrt, umsehen_gesperrt_grund.
+LOOK_AROUND_LOCK_TEXTS = {
+    'notaus': 'NOT-AUS',
+    'abbruch': 'Fahrt abgebrochen',
+    'motoren_stumm': 'Motoren haben geschwiegen',
+}
+
+
+def order_number(status):
+    """Nummer des juengsten Auftrags im Missionsstatus (None: nicht gemeldet)."""
+    number = status.get('auftrag_nr') if isinstance(status, dict) else None
+    return (number if isinstance(number, int) and not isinstance(number, bool)
+            else None)
+
+
 def look_around_step_checked(value, look_around_enabled):
     """Schalter allow_look_around_step beim Start pruefen."""
     if not isinstance(value, bool):
@@ -991,13 +1011,20 @@ def hwt_release_without_explorer_ready(gate, now, health_status):
 #    faehrt (_hwt_neuer_auftrag, im Status selbstheilung.neuer_auftrag_noetig).
 #    3 s: Ein verspaetetes oder verlorenes Telegramm und ein neu geoeffneter
 #    Anschluss dauern kuerzer; druecken, wieder loesen und weggehen laenger.
-#    Aus demselben Grund ruht danach auch das Umsehen (_look_around_silent, im
-#    Status umsehen_gesperrt), bis die Lage wieder freigegeben ist oder ein
-#    neuer Auftrag faehrt.
+#    Aus demselben Grund ruht danach auch das Umsehen (LOOK_AROUND_LOCK_TEXTS).
+#    Das gilt auch, wenn die Motoren schon beim Start schweigen (Zustand
+#    STARTUP): Dann meldet base_hardware, wie lange er sie nicht erreicht.
 # 3. In einer wartenden Raumfahrt loest sich die Sperre wie ohne Auftrag
 #    (_hwt_waiting_trip).
 HWT_WEITERFAHRT_RUHE_S = 0.3
 HWT_WEITERFAHRT_RADLUECKE_S = 3.0
+
+
+def hwt_silent_too_long(health_status):
+    """Haben die Motoren laenger geschwiegen, als eine Fahrt es vertraegt?"""
+    luecke = health_status['selbstheilung'].get('radluecke_s')
+    return (isinstance(luecke, bool) or not isinstance(luecke, (int, float))
+            or not luecke <= HWT_WEITERFAHRT_RADLUECKE_S)
 
 
 def hwt_healing_checked(value, require_hwt, release_without_explorer):
@@ -1889,8 +1916,10 @@ class CmdVelMissionGate(Node):
         self._look_around_start = None
         self._look_around_steps_used = 0
         self._look_around_lane_clear_at = None
-        # Motoren haben zu lange geschwiegen (_hwt_silence_tick)
-        self._look_around_silent = False
+        # Ein Mensch hat angehalten (LOOK_AROUND_LOCK_TEXTS): Grund und Nummer
+        # des Auftrags, nach dem erst ein neuer die Sperre aufhebt
+        self._look_around_locked = None
+        self._look_around_locked_order = None
 
     def _look_around_on(self):
         return getattr(self, '_look_around_enabled', False) is True
@@ -1945,11 +1974,39 @@ class CmdVelMissionGate(Node):
         self._look_around_drift = 0.0
         self._look_around_reference = None
 
+    def _look_around_lock(self, now, reason):
+        """Ein Mensch hat angehalten: nichts von selbst bis zum neuen Auftrag.
+
+        Darf in jedem Takt gerufen werden, solange der Anlass besteht; das
+        angebotene Fenster ist danach verbraucht.
+        """
+        text = LOOK_AROUND_LOCK_TEXTS[reason]
+        self._look_around_end(now, text, offered=True)
+        if self._look_around_locked is None:
+            self._look_around_locked = reason
+            self.get_logger().warn(
+                f'Umsehen gesperrt ({text}): Amadeus bewegt sich erst mit '
+                'einem neuen Auftrag wieder.')
+        self._look_around_locked_order = order_number(self._status)
+
+    def _look_around_on_status(self, now, status):
+        """„Fahrt abbrechen“ sperrt, ein neuer Auftrag danach hebt auf."""
+        if not isinstance(status, dict):
+            return
+        if status.get('vom_nutzer_beendet') is True:
+            self._look_around_lock(now, 'abbruch')
+            return
+        number = order_number(status)
+        if (self._look_around_locked is not None and number is not None
+                and number != self._look_around_locked_order
+                and status.get('state') == 'running'):
+            self._look_around_locked = None
+
     def _look_around_authorized(self, now):
         """Bedingungen 1 bis 9 (ohne NOT-AUS und HWT) im Zustand des Tors."""
         if getattr(self, '_look_around_enabled', False) is not True:
             return False
-        if self._look_around_silent is not False:
+        if self._look_around_locked is not None:
             return False
         resume_at = getattr(self, '_hwt_resume_at', None)
         command_time = self._look_around_command_time
@@ -3302,6 +3359,8 @@ class CmdVelMissionGate(Node):
             return
         self._status = status
         self._status_time = time.monotonic()
+        if getattr(self, '_look_around_enabled', False) is True:
+            self._look_around_on_status(self._status_time, status)
         if getattr(self, '_allow_freikommen', False) is True:
             self._freikommen_status(self._status_time, status)
         if isinstance(status, dict) and not idle_without_active_command(status):
@@ -3705,7 +3764,6 @@ class CmdVelMissionGate(Node):
                     self._look_around_windows_used = 0
                     self._look_around_total_turned = 0.0
                     self._look_around_steps_used = 0
-                    self._look_around_silent = False
         elif self._require_localization and (
                 was_ready or not self._allow_localization_search):
             # Lokalisierungsverlust ist ein unmittelbarer, harter Gate-Stopp.
@@ -3726,9 +3784,11 @@ class CmdVelMissionGate(Node):
         if not self._estop_clear:
             _null_ausgeben(self)
             if getattr(self, '_look_around_enabled', False) is True:
-                # NOT-AUS verbraucht das Fenster (auch ein angebotenes):
-                # nach dem Loesen dreht dasselbe Fenster nicht weiter.
-                self._look_around_end(self._estop_time, 'NOT-AUS', offered=True)
+                # NOT-AUS verbraucht das Fenster (auch ein angebotenes) und
+                # sperrt jedes weitere bis zum naechsten Auftrag, auch wenn
+                # die Lage gerade freigegeben ist: Wer ihn loest, nachdem er
+                # Amadeus verschoben hat, rechnet nicht mit einer Bewegung.
+                self._look_around_lock(self._estop_time, 'notaus')
         if getattr(self, '_allow_freikommen', False) is True:
             self._freikommen_estop(self._estop_time, self._estop_clear)
 
@@ -3796,19 +3856,19 @@ class CmdVelMissionGate(Node):
         zweiter, kurzer Halt davor hebt es nicht auf.
         """
         stand = health_status['selbstheilung']
-        luecke = stand.get('radluecke_s')
-        zu_lang = (isinstance(luecke, bool) or not isinstance(luecke, (int, float))
-                   or not luecke <= HWT_WEITERFAHRT_RADLUECKE_S)
         if not getattr(self, '_hwt_resume_pending', False):
             self._hwt_neuer_auftrag = False
-        elif zu_lang and not getattr(self, '_hwt_neuer_auftrag', False):
+        elif (hwt_silent_too_long(health_status)
+                and not getattr(self, '_hwt_neuer_auftrag', False)):
             self._hwt_neuer_auftrag = True
-            if getattr(self, '_look_around_enabled', False) is True:
-                self._look_around_silent = True
             self.get_logger().warn(
                 'Motoren haben laenger als '
                 f'{HWT_WEITERFAHRT_RADLUECKE_S:.0f} s nicht geantwortet: Diese '
                 'Fahrt geht nicht von selbst weiter, erst ein neuer Auftrag.')
+        if (getattr(self, '_hwt_neuer_auftrag', False) is True
+                and getattr(self, '_look_around_enabled', False) is True):
+            # in jedem Takt, bis die Sperre des Tors geloest ist
+            self._look_around_lock(time.monotonic(), 'motoren_stumm')
         stand['neuer_auftrag_noetig'] = getattr(self, '_hwt_neuer_auftrag', False)
 
     def _hwt_release_tick(self, now, health_status):
@@ -3907,8 +3967,15 @@ class CmdVelMissionGate(Node):
                     health_status['recovery_budget_s'] = None
                     health_status['selbstheilung'] = guard.health.healing_state(
                         time.monotonic())
-        if (health_status is not None and health_status['recovery_state'] in
-                ('HOLD', 'RECOVERY_VALIDATION', 'TERMINAL_FAULT')):
+        if (health_status is not None and (
+                health_status['recovery_state'] in
+                ('HOLD', 'RECOVERY_VALIDATION', 'TERMINAL_FAULT')
+                # Motoren schweigen schon beim Start (Not-Halt am Geraet noch
+                # gedrueckt): dieselbe Sperre wie bei einem Halt, sonst fuehre
+                # Amadeus los, sobald ihn jemand loest.
+                or (getattr(self, '_hwt_selbstheilung', False) is True
+                    and health_status['recovery_state'] == 'STARTUP'
+                    and hwt_silent_too_long(health_status)))):
             if not getattr(self, '_hwt_resume_pending', False):
                 self._hwt_hold_sequence = None
                 if getattr(self, '_hwt_selbstheilung', False) is True:
@@ -3917,7 +3984,9 @@ class CmdVelMissionGate(Node):
         if getattr(self, '_hwt_selbstheilung', False) is True and health_status is not None:
             CmdVelMissionGate._hwt_silence_tick(self, health_status)
             if getattr(self, '_look_around_enabled', False) is True:
-                health_status['umsehen_gesperrt'] = self._look_around_silent
+                health_status['umsehen_gesperrt'] = (
+                    self._look_around_locked is not None)
+                health_status['umsehen_gesperrt_grund'] = self._look_around_locked
         if getattr(self, '_hwt_release_without_explorer', False) is True:
             CmdVelMissionGate._hwt_release_tick(self, now, health_status)
         hwt_motion_ready = (
@@ -4026,11 +4095,11 @@ class CmdVelMissionGate(Node):
             # Nav2-Befehl ungleich null zugleich ergeben null (Konflikt).
             command = self._command
             mode = 'mission'
-            if (getattr(self, '_look_around_silent', False) is True
+            if (getattr(self, '_look_around_locked', None) is not None
                     and _nonzero(command)):
-                # Nach dem Schweigen der Motoren faehrt nur ein neuer Auftrag:
-                # Ein Mensch hat Amadeus wieder losgeschickt.
-                self._look_around_silent = False
+                # Nach einem Halt durch einen Menschen faehrt nur ein neuer
+                # Auftrag: Jemand hat Amadeus wieder losgeschickt.
+                self._look_around_locked = None
         else:
             command = Twist()
             mode = 'blocked'

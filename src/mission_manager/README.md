@@ -126,8 +126,16 @@ Dienst eine echte Raumfahrt, wenn Nav2 aufgibt:
   Minuten, 40 Versuchen oder dem vierten Standortverlust.
 - `antriebsbefehl_topic` (im Start `/cmd_vel`) wird nur gelesen; der Dienst
   sendet nie Fahrbefehle.
+- Solange die Sensorprüfung seit dem Start noch nie gesund war (Not-Halt am
+  Gerät gedrückt), nimmt er keinen Auftrag an.
 - Der Status bekommt den Block `weiterfahrt` (ohne laufende Raumfahrt
   `null`).
+
+Mit `report_localization_state` stehen im Status außerdem `auftrag_nr` (zählt
+angenommene Aufträge) und `vom_nutzer_beendet` (`true` ab „Fahrt abbrechen“
+bis zum nächsten angenommenen Auftrag). Das Fahrtor sperrt damit das Umsehen.
+Nach „Fahrt abbrechen“ öffnet auch dann keine Rückmeldung das Fahrtor wieder,
+wenn Nav2 den Abbruch ablehnt.
 
 `status_sparsam` (Vorgabe `false`): Rückmeldungen von Nav2 senden den ganzen
 Status höchstens fünfmal je Sekunde statt bis zu 100-mal; Zustands- und

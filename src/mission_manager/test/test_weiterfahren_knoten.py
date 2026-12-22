@@ -439,6 +439,67 @@ class WeiterfahrenTests(unittest.TestCase):
         self.command(manager, attrappen.GO_TO_ROOM)
         self.assertEqual(len(manager.navigation_client.sent), 1)
 
+    def test_vor_der_ersten_gesunden_messung_kein_auftrag(self):
+        manager = self.manager()
+        self.sensoren = regeln.sensoren(zustand='STARTUP', bereit=False, quellen=False)
+        self.frisch(manager)
+        self.command(manager, attrappen.GO_TO_ROOM)
+        self.assertEqual(manager.navigation_client.sent, [])
+        self.assertEqual(manager.last_rejection,
+                         'Raumfahrt gesperrt: ' + W.SPERRE_SENSOREN_START)
+        self.assertEqual(self.letzter(manager)['auftrag_nr'], 0)
+        self.sensoren = regeln.sensoren()
+        self.frisch(manager)
+        self.command(manager, attrappen.GO_TO_ROOM)
+        self.assertEqual(len(manager.navigation_client.sent), 1)
+
+    def test_status_nennt_auftrag_und_ende_durch_den_nutzer(self):
+        """Das Fahrtor sperrt damit das Umsehen, bis ein neuer Auftrag laeuft."""
+        def stand(manager):
+            status = self.letzter(manager)
+            return status['auftrag_nr'], status['vom_nutzer_beendet'], status['state']
+        manager = self.manager()
+        self.takt(manager)
+        self.assertEqual(stand(manager), (0, False, 'idle'))
+        # wartende Fahrt, dann „Fahrt abbrechen“
+        self.command(manager, attrappen.GO_TO_ROOM)
+        handle = self.accept(manager)
+        self.assertEqual(stand(manager), (1, False, 'running'))
+        self.finish_goal(handle, self.GoalStatus.STATUS_ABORTED)
+        self.assertEqual(self.letzter(manager)['phase'], W.PHASE_WARTET)
+        self.command(manager, {'type': 'cancel'})
+        self.assertEqual(stand(manager), (1, True, 'canceled'))
+        self.takt(manager, takte=20)
+        self.assertEqual(stand(manager), (1, True, 'canceled'))
+        # abgelehnte Auftraege zaehlen nicht, der naechste angenommene schon
+        self.command(manager, {'type': 'go_to_room', 'room': 'gibt es nicht'})
+        self.assertEqual(stand(manager), (1, True, 'canceled'))
+        self.command(manager, attrappen.GO_TO_ROOM)
+        self.assertEqual(stand(manager), (2, False, 'running'))
+        # Abbruch waehrend Nav2 faehrt: schon vor dessen Antwort gemeldet
+        handle = self.accept(manager)
+        self.command(manager, {'type': 'cancel'})
+        self.assertEqual(stand(manager), (2, True, 'running'))
+        self.answer_cancel(handle)
+        self.finish_goal(handle, self.GoalStatus.STATUS_CANCELED)
+        self.assertEqual(stand(manager), (2, True, 'canceled'))
+
+    def test_abbruch_von_nav2_abgelehnt_faehrt_nicht_weiter(self):
+        manager = self.manager()
+        self.command(manager, attrappen.GO_TO_ROOM)
+        handle = self.accept(manager)
+        self.rueckmeldung(manager, 0.0)
+        self.assertTrue(attrappen.gate_allows_room_motion(self.letzter(manager)))
+        self.command(manager, {'type': 'cancel'})
+        self.answer_cancel(handle, accepted=False)
+        for x in (0.1, 0.2, 0.3):
+            self.rueckmeldung(manager, x)
+            self.assertFalse(attrappen.gate_allows_room_motion(self.letzter(manager)))
+        self.finish_goal(handle, self.GoalStatus.STATUS_ABORTED)
+        self.assertEqual(self.letzter(manager)['state'], 'failed')
+        self.takt(manager, takte=50)
+        self.assertEqual(len(manager.navigation_client.sent), 1)
+
     def test_bleibende_sperre_wird_gleich_gemeldet(self):
         self.sensoren = regeln.sensoren(
             zustand='TERMINAL_FAULT', bereit=False, quellen=False, bleibend='raw_wrong_port')

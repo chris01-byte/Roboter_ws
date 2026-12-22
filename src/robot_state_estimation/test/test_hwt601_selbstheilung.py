@@ -142,6 +142,55 @@ def test_die_pause_der_radmessung_wird_je_halt_gemessen():
     assert luecke() == pytest.approx(5.05, abs=0.06)
 
 
+def antrieb_sucht(seit, laeuft=True):
+    """Status von base_hardware, waehrend seine Motoren nicht antworten."""
+    return {'wheel': {'encoder_feedback_ok': not laeuft, 'encoder_timing_recovery': {
+        'selbstheilung': True, 'fault_latched': laeuft,
+        'heilung': {'laeuft': laeuft, 'seit_s': seit}}}}
+
+
+def test_schweigen_die_motoren_schon_beim_start_zaehlt_es_wie_im_halt():
+    """Not-Halt am Geraet beim Start noch gedrueckt (Gegenpruefung 22.12.2026): Bis
+    zur ersten gesunden Messung gab es keinen Halt, also auch keine Pause."""
+    lauf = Lauf()
+
+    def luecke():
+        return lauf.health.healing_state(lauf.t)['radluecke_s']
+
+    seit = 0.0
+    while seit < 12.0:
+        seit += TAKT
+        assert lauf.takt(ohne=('wheel',), status=antrieb_sucht(seit)) is not None
+        assert lauf.health.recovery_state == 'STARTUP'
+        assert luecke() == pytest.approx(seit)
+    # geloest: gesund, aber die Pause bleibt sichtbar, bis der naechste Halt beginnt
+    assert lauf.takt(status=antrieb_sucht(None, laeuft=False)) is None
+    assert lauf.health.recovery_state == 'HEALTHY'
+    assert luecke() == pytest.approx(12.0)
+    assert lauf.aussetzer(0.6)
+    assert luecke() == pytest.approx(0.6, abs=0.06)
+
+
+@pytest.mark.parametrize('seit', [None, 'lang', float('nan'), -1.0, True])
+def test_unlesbare_dauer_beim_start_gilt_als_zu_lang(seit):
+    lauf = Lauf()
+    lauf.takt(ohne=('wheel',), status=antrieb_sucht(seit))
+    stand = lauf.health.healing_state(lauf.t)['radluecke_s']
+    assert not (isinstance(stand, float) and stand <= 3.0)
+
+
+@pytest.mark.parametrize('status', [
+    {}, {'encoder_timing_recovery': None}, {'encoder_timing_recovery': {'heilung': None}},
+    {'encoder_timing_recovery': {'heilung': {'laeuft': False, 'seit_s': 50.0}}}])
+def test_ein_gewoehnlicher_start_ist_kein_schweigen(status):
+    """Der Antrieb startet nach dem Fahrtor; bis dahin kommt nur keine Messung."""
+    lauf = Lauf()
+    for _ in range(300):                                       # 15 s ohne Radmessung
+        lauf.takt(ohne=('wheel',), status={'wheel': status})
+    assert lauf.health.healing_state(lauf.t)['radluecke_s'] == 0.0
+    assert lauf.takt() is None
+
+
 def test_waehrend_der_pruefung_ist_noch_gesperrt_und_ein_rueckfall_beginnt_neu():
     lauf = Lauf()
     assert lauf.takt() is None

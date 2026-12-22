@@ -115,6 +115,9 @@ ENDE_STANDORT_ZU_OFT = (
     'nachsehen, ob er an etwas hängt.')
 ENDE_ZIEL_FEHLT = 'Raumfahrt beendet: Das Raumziel gilt nicht mehr.'
 
+SPERRE_SENSOREN_START = (
+    'Die Radsensoren sind seit dem Start noch nicht bereit. Ist der Not-Halt '
+    'am Gerät gelöst? Dann bitte in ein paar Sekunden noch einmal antippen.')
 SPERRE_MOTOREN_STUMM = (
     'Amadeus prüft gerade noch die Radsensoren. Bitte in ein paar Sekunden '
     'noch einmal antippen.')
@@ -159,6 +162,7 @@ class Sensorstand:
     radsensoren: bool
     grund: str
     halt_seit_s: Optional[float]
+    nie_bereit: bool = False        # seit dem Start noch nie gesund
 
 
 def _zahl(wert: Any) -> Optional[float]:
@@ -205,7 +209,7 @@ def sensorstand_lesen(data: Any) -> Optional[Sensorstand]:
     return Sensorstand(
         gesund=gesund, bleibend=bleibend, neuer_auftrag=neuer_auftrag,
         radsensoren=grund.startswith('wheel'), grund=grund,
-        halt_seit_s=halt_seit)
+        halt_seit_s=halt_seit, nie_bereit=zustand == 'STARTUP')
 
 
 def aussetzer_text(stand: Sensorstand) -> str:
@@ -246,6 +250,10 @@ def auftrag_ablehnen(stand: Optional[Sensorstand]) -> Optional[str]:
         return None
     if stand.bleibend is not None:
         return bleibend_text(stand.bleibend)
+    if stand.nie_bereit:
+        # Sonst wartete die Fahrt, bis jemand den Not-Halt loest, und Amadeus
+        # fuehre los, waehrend er danebensteht.
+        return SPERRE_SENSOREN_START
     return SPERRE_MOTOREN_STUMM if stand.neuer_auftrag is not None else None
 
 

@@ -654,6 +654,24 @@ class Hwt601FusionHealth:
                 if self._healing_holds_in_window(now) >= HEALING_FREQUENT_FROM
                 else self.recovery_window_s)
 
+    def _driver_silence(self):
+        """So lange erreicht der Antrieb seine Motoren laut eigenem Status nicht (s).
+
+        Nur der laufende Versuch der Selbstheilung von base_hardware zaehlt
+        (encoder_timing_recovery.heilung). Laeuft er ohne lesbare Dauer, gilt
+        er als zu lang.
+        """
+        wheel = self.statuses.get('wheel', ({}, None))[0]
+        core = wheel.get('encoder_timing_recovery')
+        heilung = core.get('heilung') if isinstance(core, dict) else None
+        if not isinstance(heilung, dict) or heilung.get('laeuft') is not True:
+            return 0.0
+        seit = heilung.get('seit_s')
+        if (isinstance(seit, bool) or not isinstance(seit, (int, float))
+                or not math.isfinite(seit) or seit < 0.0):
+            return math.inf
+        return float(seit)
+
     def _wheel_gap(self, now):
         """Laengste Pause der Radmessung seit Beginn des letzten Halts (s)."""
         if self._hold_since is None or self._last_wheel_received is None:
@@ -681,7 +699,11 @@ class Hwt601FusionHealth:
         if self.latched_fault is not None:
             return self.latched_fault
         if not self.was_ready:
-            # Der Start bleibt streng: alles, was _failure verlangt.
+            # Der Start bleibt streng: alles, was _failure verlangt. Schweigen
+            # die Motoren schon jetzt (Not-Halt am Geraet beim Start noch
+            # gedrueckt), muss das Fahrtor es wissen wie spaeter im Halt: Wer
+            # ihn loest, soll nichts in Bewegung setzen.
+            self._wheel_gap_s = max(self._wheel_gap_s, self._driver_silence())
             reason = self._failure(now)
             if reason is None:
                 self.was_ready = True

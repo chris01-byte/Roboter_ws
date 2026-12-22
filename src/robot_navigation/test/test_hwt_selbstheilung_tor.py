@@ -246,6 +246,60 @@ def test_nach_dem_ende_der_fahrt_ist_die_regel_wieder_frei():
     assert schweigen(gate, 10.0) is False                      # alte Pause zaehlt nicht mehr
 
 
+@pytest.mark.parametrize('dauer,geht_weiter', [(2.5, True), (6.0, False)])
+def test_not_halt_schon_beim_start_loesen_setzt_nichts_in_bewegung(monkeypatch, dauer,
+                                                                 geht_weiter):
+    """Start mit gedruecktem Not-Halt am Geraet, eine Raumfahrt wartet schon, jemand
+    loest ihn (Gegenpruefung 22.12.2026). Nach laengerem Schweigen faehrt nur ein neuer
+    Auftrag; einen kurzen Rueckstand beim Start holt die Fahrt auf."""
+    from robot_state_estimation.hwt601_fusion_health import Hwt601FusionHealth
+    zeit = [1000.0]
+    monkeypatch.setattr(tor.time, 'monotonic', lambda: zeit[0])
+    gate, vorlage, output, status, logs = fahrendes_tor()
+    health = Hwt601FusionHealth(True, self_healing=True)
+    gate._hwt_guard.health = health
+    gate._hwt_resume_pending = False
+    gate._mission_authorized = lambda status, now: tor.room_motion_authorized(status)
+    nutzlast = {name: dict(vorlage.statuses[name][0]) for name in ('raw', 'yaw', 'wheel')}
+
+    def takt_(seit=None, **aenderung):
+        zeit[0] += 0.05
+        t = zeit[0]
+        for name in ('raw', 'yaw'):
+            health.sample(name, t, t, t)
+        wheel = dict(nutzlast['wheel'])
+        if seit is None:
+            rad(health, t)
+        else:
+            wheel.update(encoder_feedback_ok=False, encoder_timing_recovery={
+                'selbstheilung': True, 'heilung': {'laeuft': True, 'seit_s': seit}})
+        for name, daten in dict(nutzlast, wheel=wheel).items():
+            health.status(name, dict(daten), t)
+        gate._command_time = gate._status_time = gate._estop_time = t
+        gate._localization_time = t
+        for name, wert in aenderung.items():
+            setattr(gate, name, wert)
+        CmdVelMissionGate._publish(gate)
+        return output[-1].linear.x
+
+    for schritt in range(int(dauer / 0.05)):
+        assert takt_(seit=0.05 * (schritt + 1)) == 0.0
+    noetig = json.loads(status[-1].data)['selbstheilung']['neuer_auftrag_noetig']
+    assert noetig is not geht_weiter
+    assert gate._hwt_resume_pending is not geht_weiter     # ein normaler Start sperrt nichts
+    tempo = [takt_() for _ in range(200)]                      # geloest, 10 s gesund
+    assert (max(tempo) > 0.0) is geht_weiter
+    if geht_weiter:
+        return
+    assert any('erst ein neuer Auftrag' in zeile for zeile in logs)
+    # Der Missionsdienst beendet die Fahrt daraufhin; nach 1 s Ruhe ist das Tor frei
+    ende = {'state': 'failed', 'active_command': None, 'cancel_pending': False}
+    assert max(takt_(_status=ende, _command=Twist()) for _ in range(40)) == 0.0
+    neu = Twist()
+    neu.linear.x = 0.05
+    assert takt_(_status=dict(FAHRT), _command=neu) == 0.05
+
+
 # --- echtes Tor (rclpy) ------------------------------------------------------
 KERN = RAUMFAHRT + ('hwt_release_without_explorer:=true', 'require_hwt601_fusion:=true')
 

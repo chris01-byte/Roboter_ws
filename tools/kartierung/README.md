@@ -950,8 +950,8 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   - `--sensorheilung`: Setzen Kreisel oder Radsensoren aus, hält das Fahrtor
     wie bisher sofort an. Sind sie 1 s gesund (ab dem dritten Halt in 60 s:
     5 s), geht die laufende Raumfahrt weiter; keine Sperre bis zum Neustart.
-    Schwiegen die Motoren länger als 3 s, fährt nur ein neuer Auftrag, und
-    Amadeus sieht sich bis dahin nicht um. Ohne die Option gilt weiter:
+    Schwiegen die Motoren länger als 3 s (Not-Halt am Gerät), auch schon
+    beim Start, fährt nur ein neuer Auftrag. Ohne die Option gilt weiter:
     Beim dritten Halt der Radsensoren hilft nur ein Neustart.
     `--zustand` zeigt „Selbstheilung der Sensoren: seit dem Start N-mal von
     selbst erholt; …“ und „letzter Halt …“.
@@ -970,8 +970,11 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
     höchstens dreimal von jeder Art, nie rückwärts); danach sucht er im Stand
     alle 30 s weiter. Der Laser sieht nur eine Ebene etwa 75 cm über dem
     Boden: nichts Niedriges und niemand dicht um ihn, Ladekabel abgezogen.
-    Mit dieser Stufe läuft der Glätter schon vor dem ersten Standort (sonst
-    käme keine dieser Bewegungen an).
+    **Nach NOT-AUS, „Fahrt abbrechen“ oder Not-Halt am Gerät bewegt er sich
+    erst wieder mit einem neuen Raumauftrag;** bis dahin sucht er nur im
+    Stand (`--zustand`: „Hinweis: Nach … sucht Amadeus seinen Standort nur
+    im Stand“). Mit dieser Stufe läuft der Glätter schon vor dem ersten
+    Standort (sonst käme keine dieser Bewegungen an).
 - **Nach einem Halt des Kreisel-Wächters (HOLD)** hilft ohne
   `--sensorheilung` oft nur ein Neustart.
 - **Simulation:** `tools/simulation/README_RAUMFAHRT.md` (echter Kern unter

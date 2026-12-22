@@ -56,7 +56,7 @@ class Raum:
         self.ring = 0
         self.platz = 5.0
         self.sensoren = True             # Meldung des Tors: bereit
-        self.geschwiegen = False
+        self.gesperrt = ''
         self.senden = {'window': True, 'ready': True, 'estop': True,
                        'scan': True, 'odom': True, 'drive': True}
         self.folgt = 1.0
@@ -96,7 +96,7 @@ class Raum:
         if an['estop']:
             self._eingabe(step.estop(self.now, self.estop))
         if an['drive']:
-            self._eingabe(step.drive(self.now, self.sensoren, self.geschwiegen))
+            self._eingabe(step.drive(self.now, self.sensoren, self.gesperrt))
         if an['scan']:
             self._eingabe(step.scan(self.now, self.ring, free_ahead=self.frei()))
         if an['odom']:
@@ -321,7 +321,8 @@ def _still(name):
     (_setze('platz', 0.0), modul.REASON_LANE, TAKT),
     (_setze('platz', None), modul.REASON_LANE, TAKT),
     (_setze('sensoren', False), modul.REASON_DRIVE, TAKT),
-    (_setze('geschwiegen', True), modul.REASON_DRIVE_SILENT, TAKT),
+    (_setze('gesperrt', modul.REASON_DRIVE_SILENT), modul.REASON_DRIVE_SILENT, TAKT),
+    (_setze('gesperrt', modul.REASON_DRIVE_CANCELED), modul.REASON_DRIVE_CANCELED, TAKT),
     (_still('scan'), modul.REASON_SCAN_STALE, 0.9),
     (_still('odom'), modul.REASON_ODOM_STALE, 0.6),
     (_still('window'), modul.REASON_WINDOW_STALE, 0.6),
@@ -393,7 +394,8 @@ def test_abgebrochener_schritt_zaehlt():
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize('stoerung,grund', [
     (_setze('sensoren', False), modul.REASON_DRIVE),
-    (_setze('geschwiegen', True), modul.REASON_DRIVE_SILENT),
+    (_setze('gesperrt', modul.REASON_DRIVE_SILENT), modul.REASON_DRIVE_SILENT),
+    (_setze('gesperrt', modul.REASON_ESTOP_LATCHED), modul.REASON_ESTOP_LATCHED),
     (_still('drive'), modul.REASON_DRIVE_STALE),
 ])
 def test_tor_zu_abgelehnt_ohne_befehl_und_ohne_verbrauch(stoerung, grund):
@@ -415,10 +417,15 @@ def test_ohne_beobachtung_zaehlt_der_sensorstand_nicht():
 def test_sensorstand_lesen():
     def lesen(**felder):
         return drive_status(json.dumps(felder))
-    assert lesen(hwt_motion_ready=True) == (True, False)
-    assert lesen(hwt_motion_ready=False, reason='x') == (False, False)
-    assert lesen(hwt_motion_ready=True, umsehen_gesperrt=True) == (True, True)
-    assert lesen(hwt_motion_ready=True, umsehen_gesperrt='ja') == (True, False)
+    assert lesen(hwt_motion_ready=True) == (True, '')
+    assert lesen(hwt_motion_ready=False, reason='x') == (False, '')
+    assert lesen(hwt_motion_ready=True, umsehen_gesperrt=True) == (
+        True, modul.REASON_DRIVE_SILENT)
+    for grund, text in modul.DRIVE_LOCK_REASONS.items():
+        assert lesen(hwt_motion_ready=True, umsehen_gesperrt=True,
+                     umsehen_gesperrt_grund=grund) == (True, text)
+        assert 'bis zum nächsten Auftrag' in text
+    assert lesen(hwt_motion_ready=True, umsehen_gesperrt='ja') == (True, '')
     assert lesen(hwt_motion_ready=1) is None
     assert lesen() is None
     for falsch in (None, 5, '', '[]', '{', 'null', 'x' * 300000):

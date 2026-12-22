@@ -92,6 +92,17 @@ def test_bleibende_sperre_beendet_und_verhindert_die_fahrt():
     assert W.laufend_text(stand) is None
 
 
+def test_vor_der_ersten_gesunden_messung_kein_auftrag():
+    """Start mit gedruecktem Not-Halt: Sonst wartete die Fahrt, bis ihn jemand loest,
+    und Amadeus fuehre los (Gegenpruefung 22.12.2026)."""
+    stand = W.sensorstand_lesen(sensoren(zustand='STARTUP', bereit=False, quellen=False))
+    assert stand.nie_bereit and not stand.gesund
+    assert W.auftrag_ablehnen(stand) == W.SPERRE_SENSOREN_START
+    assert 'Not-Halt am Gerät' in W.SPERRE_SENSOREN_START
+    # ein kurzer Aussetzer danach verhindert keinen Auftrag
+    assert W.auftrag_ablehnen(W.sensorstand_lesen(halt(1.0))) is None
+
+
 @pytest.mark.parametrize('wert', [True, None, 'nein'])
 def test_motoren_zu_lange_stumm(wert):
     stand = W.sensorstand_lesen(halt(4.0, neuer_auftrag=wert))

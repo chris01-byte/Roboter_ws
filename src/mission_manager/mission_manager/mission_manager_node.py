@@ -400,6 +400,10 @@ class MissionManager(Node):
         self.history: List[Dict] = []
         self.offboard_available = None
         self.last_rejection = ''          # S1-Fix: Ablehnung getrennt vom Zustand
+        # „Fahrt abbrechen“ seit dem letzten angenommenen Auftrag, und dessen
+        # laufende Nummer (0: noch keiner)
+        self._vom_nutzer_beendet = False
+        self._auftrag_nr = 0
         self._semantic_snapshot = None
         self._semantic_snapshot_received_monotonic = None
         self.semantic_map_error = 'Noch kein gueltiger Semantik-Status empfangen'
@@ -559,6 +563,10 @@ class MissionManager(Node):
         self.get_logger().info(f'Auftrag empfangen: {cmd}')
 
         if command_type == 'cancel':
+            # Bis zum naechsten Auftrag: Rueckmeldungen von Nav2 geben diese
+            # Fahrt nicht mehr frei, und Amadeus sieht sich nicht mehr um (das
+            # Fahrtor liest den Schluessel im Status).
+            self._vom_nutzer_beendet = True
             self._cancel_current('Mission durch GUI abgebrochen')
             return
 
@@ -577,6 +585,8 @@ class MissionManager(Node):
             return
 
         self.last_rejection = ''
+        self._vom_nutzer_beendet = False
+        self._auftrag_nr += 1
         if command_type == 'go_to_room' and self.enable_real_go_to_room:
             self._start_room_navigation(cmd)
             return
@@ -803,9 +813,11 @@ class MissionManager(Node):
                 or self.state != 'running'
                 or self.mode != 'nav2'
                 or self._cancel_requested
+                or self._vom_nutzer_beendet
                 or self._estop_stopped(action_epoch)):
-            # Nach einem NOT-AUS darf Feedback die Fahrphase nie wieder
-            # setzen, auch wenn der Abbruch abgelehnt wurde.
+            # Nach einem NOT-AUS oder „Fahrt abbrechen“ darf Feedback die
+            # Fahrphase nie wieder setzen, auch wenn der Abbruch abgelehnt
+            # wurde: Das Fahrtor bleibt zu, bis Nav2 von selbst aufgibt.
             return
         remaining = max(0.0, float(feedback_msg.feedback.distance_remaining))
         if remaining > 0.01 and self._room_initial_distance is None:
@@ -2244,6 +2256,10 @@ class MissionManager(Node):
         }
         if self.report_localization_state:
             self._add_localization_report(payload)
+            # Fuer das Umsehen im Fahrtor: Hat ein Mensch die Fahrt beendet,
+            # und ist seither ein neuer Auftrag gekommen?
+            payload['auftrag_nr'] = self._auftrag_nr
+            payload['vom_nutzer_beendet'] = self._vom_nutzer_beendet
         if self.weiterfahren:
             payload['weiterfahrt'] = (
                 None if self._weiterfahrt is None

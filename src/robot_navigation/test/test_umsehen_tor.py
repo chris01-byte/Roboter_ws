@@ -1124,11 +1124,11 @@ def test_notaus_verbraucht_das_fenster_kein_wiederanlauf(uhr):
     frische_eingaenge(gate, uhr)
     gate._publish()
     assert gesperrt(gate, output)
-    # ein neues Fenster nach der Pause darf (Budget 2 von 3)
+    # auch kein neues Fenster: erst ein neuer Auftrag (Gegenpruefung 22.12.2026)
     stillstand(gate, uhr, 1.1, window=2)
     gate._on_search_command(twist(angular_z=DREHEN))
     gate._publish()
-    assert dreht(gate, output)
+    assert gesperrt(gate, output)
 
 
 def test_notaus_vor_dem_drehen_verbraucht_das_angebot(uhr):

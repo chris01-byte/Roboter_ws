@@ -10,8 +10,9 @@ unveraendert. Mit ihm:
   10 Grad Schraeglage und 10 s, drei je Verlust, nur mit freiem Weg vor der
   Kontur, je Fenster nur eine Art Bewegung, nie rueckwaerts;
 - alle anderen Sperren wie beim Drehen;
-- schwiegen die Motoren zu lange, ruht das Umsehen (auch ohne diesen
-  Schalter), bis die Lage wieder freigegeben ist oder ein Auftrag faehrt.
+- hat ein Mensch angehalten (NOT-AUS, „Fahrt abbrechen“, Motoren stumm),
+  ruht das Umsehen (auch ohne diesen Schalter) bis zum naechsten Auftrag;
+  eine Freigabe der Lage hebt das nicht auf.
 """
 import json
 import math
@@ -241,7 +242,7 @@ SPERREN = {
     'drei Schritte': lambda g, u: setattr(g, '_look_around_steps_used', 3),
     'HWT-Sperre': lambda g, u: setattr(g, '_hwt_resume_pending', True),
     'Befehl vor der HWT-Freigabe': lambda g, u: setattr(g, '_hwt_resume_at', u.now),
-    'Motoren stumm': lambda g, u: setattr(g, '_look_around_silent', True),
+    'Motoren stumm': lambda g, u: setattr(g, '_look_around_locked', 'motoren_stumm'),
 }
 
 
@@ -535,7 +536,7 @@ def test_mit_freigegebener_lage_rechnet_das_tor_nichts(uhr, monkeypatch):  # noq
 
 
 # ---------------------------------------------------------------------------
-# Motoren haben zu lange geschwiegen
+# Ein Mensch hat angehalten: nichts von selbst bis zum neuen Auftrag
 # ---------------------------------------------------------------------------
 def _schweigen(gate, sekunden):
     stand = {'selbstheilung': {'radluecke_s': sekunden}}
@@ -543,39 +544,151 @@ def _schweigen(gate, sekunden):
     CmdVelMissionGate._hwt_silence_tick(gate, stand)
 
 
+def _status(gate, status, **mehr):
+    gate._on_status(String(data=json.dumps(dict(status, **mehr))))
+
+
+def _neues_fenster(gate, uhr, nummer):  # noqa: F811
+    """Lage wieder verloren, ein neues Fenster, frische Eingaenge."""
+    gate._localization_ready = False
+    T.stillstand(gate, uhr, 1.1, window=nummer)
+    gate._on_search_command(twist(angular_z=T.DREHEN))
+    gate._publish()
+
+
 @pytest.mark.parametrize('schritt', [False, True])
-def test_nach_schweigen_ruht_das_umsehen_bis_zur_freigabe(uhr, schritt):  # noqa: F811
-    """Nach dem Loesen eines Schalters am Geraet bewegt er sich nicht selbst."""
+def test_nach_schweigen_ruht_das_umsehen_auch_nach_einer_freigabe(uhr, schritt):  # noqa: F811
+    """Nach dem Loesen eines Schalters am Geraet bewegt er sich nicht selbst, auch
+    nicht, nachdem er seinen Standort wiederhatte und ihn erneut verliert."""
     gate, output, _ = schritt_tor(uhr, command=twist(angular_z=T.DREHEN))
     gate._look_around_step = schritt
     _schweigen(gate, 2.9)
-    assert gate._look_around_silent is False          # kurzer Aussetzer
+    assert gate._look_around_locked is None           # kurzer Aussetzer
     _schweigen(gate, 3.1)
-    assert gate._look_around_silent is True
+    assert gate._look_around_locked == 'motoren_stumm'
+    gate._on_localization(Bool(data=True))            # noch waehrend des Schweigens
     gate._hwt_resume_pending = False                  # Sperre geloest
     CmdVelMissionGate._hwt_silence_tick(
         gate, {'selbstheilung': {'radluecke_s': 0.0}})
-    gate._publish()
+    assert gate._look_around_locked == 'motoren_stumm'
+    _neues_fenster(gate, uhr, 7)
     assert T.gesperrt(gate, output)
-    gate._on_localization(Bool(data=True))
-    assert gate._look_around_silent is False
 
 
-def test_nach_schweigen_hebt_ein_neuer_auftrag_die_ruhe_auf(uhr):  # noqa: F811
+def test_ein_fahrender_auftrag_hebt_die_ruhe_auf(uhr):  # noqa: F811
+    """Missionsdienst ohne Auftragsnummer: Es zaehlt der erste Fahrbefehl."""
     gate, output, _ = schritt_tor(uhr, ready=True, status=IDLE)
-    gate._look_around_silent = True
+    gate._look_around_locked = 'motoren_stumm'
     gate._on_command(twist(0.10))
     gate._publish()
-    assert gate._look_around_silent is True           # kein Auftrag
+    assert gate._look_around_locked is not None       # kein Auftrag
     gate._status = ROOM
     gate._on_command(twist())
     gate._publish()
     assert gate._mode == 'mission'
-    assert gate._look_around_silent is True           # faehrt noch nicht
+    assert gate._look_around_locked is not None       # faehrt noch nicht
     gate._on_command(twist(0.10))
     gate._publish()
     assert output[-1].linear.x == 0.10 and gate._mode == 'mission'
-    assert gate._look_around_silent is False
+    assert gate._look_around_locked is None
+
+
+@pytest.mark.parametrize('ready', [False, True])
+def test_notaus_sperrt_bis_zum_neuen_auftrag_auch_bei_bekanntem_standort(uhr, ready):  # noqa: F811
+    """NOT-AUS, von Hand verschoben, geloest: Erst danach merkt der Waechter den
+    Verlust und bietet ein Fenster an. Amadeus bewegt sich trotzdem nicht."""
+    gate, output, _ = schritt_tor(uhr, ready=ready)
+    _status(gate, IDLE, auftrag_nr=4, vom_nutzer_beendet=False)
+    gate._on_estop(Bool(data=True))
+    assert gate._look_around_locked == 'notaus'
+    gate._on_estop(Bool(data=False))
+    _neues_fenster(gate, uhr, 5)
+    assert T.gesperrt(gate, output)
+    _status(gate, IDLE, auftrag_nr=4, vom_nutzer_beendet=False)
+    assert gate._look_around_locked == 'notaus'       # kein neuer Auftrag
+    _status(gate, WARTET, auftrag_nr=5, vom_nutzer_beendet=False)
+    assert gate._look_around_locked is None
+    _neues_fenster(gate, uhr, 6)
+    assert gate._mode == LOOK_AROUND_MODE and not is_zero(output[-1])
+
+
+def test_solange_der_notaus_steht_zaehlt_kein_auftrag_davor(uhr):  # noqa: F811
+    """NOT-AUS genau beim Losschicken: Die Nummer kommt erst nach dem ersten
+    NOT-AUS-Signal an; safety_monitor wiederholt es alle 0,2 s."""
+    gate, output, _ = schritt_tor(uhr)
+    _status(gate, IDLE, auftrag_nr=4)
+    gate._on_estop(Bool(data=True))
+    _status(gate, WARTET, auftrag_nr=5)
+    gate._on_estop(Bool(data=True))
+    gate._on_estop(Bool(data=False))
+    _status(gate, WARTET, auftrag_nr=5)
+    assert gate._look_around_locked == 'notaus'
+    _neues_fenster(gate, uhr, 5)
+    assert T.gesperrt(gate, output)
+
+
+def test_nur_ein_laufender_auftrag_zaehlt_und_zwar_nach_dem_letzten_halt(uhr):  # noqa: F811
+    """Ein Auftrag, der gleich scheitert, weil der NOT-AUS noch steht, hebt nichts auf;
+    ein zweiter Halt sperrt ab der dann juengsten Nummer."""
+    gate, _, _ = schritt_tor(uhr)
+    _status(gate, IDLE, auftrag_nr=4)
+    gate._on_estop(Bool(data=True))
+    _status(gate, {'state': 'failed', 'phase': 'fehler', 'cancel_pending': False,
+                   'active_command': {}}, auftrag_nr=5)
+    assert gate._look_around_locked == 'notaus'
+    gate._on_estop(Bool(data=True))
+    gate._on_estop(Bool(data=False))
+    _status(gate, WARTET, auftrag_nr=5)
+    assert gate._look_around_locked == 'notaus'
+    _status(gate, WARTET, auftrag_nr=6)
+    assert gate._look_around_locked is None
+
+
+def test_fahrt_abbrechen_haelt_das_umsehen_sofort_an(uhr):  # noqa: F811
+    """Die Fahrt wartet ohne Standort, Amadeus dreht sich; „Fahrt abbrechen“."""
+    gate, output, _ = schritt_tor(uhr, status=WARTET, command=twist(angular_z=T.DREHEN))
+    _status(gate, WARTET, auftrag_nr=2, vom_nutzer_beendet=False)
+    gate._publish()
+    assert gate._mode == LOOK_AROUND_MODE and not is_zero(output[-1])
+    anzahl = len(output)
+    ENDE = {'state': 'canceled', 'phase': 'abgebrochen', 'cancel_pending': False,
+            'active_command': {'type': 'go_to_room'}}
+    _status(gate, ENDE, auftrag_nr=2, vom_nutzer_beendet=True)
+    assert len(output) == anzahl + 1 and is_zero(output[-1])   # nicht erst im Takt
+    assert gate._look_around_active is None
+    for nummer in (2, 3):
+        _neues_fenster(gate, uhr, nummer)
+        assert T.gesperrt(gate, output)
+        _status(gate, ENDE, auftrag_nr=2, vom_nutzer_beendet=True)
+    _status(gate, ROOM, auftrag_nr=3, vom_nutzer_beendet=False)
+    assert gate._look_around_locked is None
+
+
+def test_ende_ohne_den_nutzer_sperrt_nicht(uhr):  # noqa: F811
+    """Auch ein Verlust des Standorts endet als canceled: kein Halt eines Menschen."""
+    gate, output, _ = schritt_tor(uhr, command=twist(angular_z=T.DREHEN))
+    _status(gate, {'state': 'canceled', 'phase': 'abgebrochen', 'cancel_pending': False,
+                   'active_command': {}}, auftrag_nr=2, vom_nutzer_beendet=False)
+    gate._publish()
+    assert gate._mode == LOOK_AROUND_MODE and not is_zero(output[-1])
+
+
+@pytest.mark.parametrize('status', [
+    {'auftrag_nr': None}, {'auftrag_nr': True}, {'auftrag_nr': '5'}, {}])
+def test_unlesbare_auftragsnummer_hebt_nichts_auf(uhr, status):  # noqa: F811
+    gate, _, _ = schritt_tor(uhr)
+    gate._look_around_lock(uhr.now, 'notaus')
+    _status(gate, WARTET, **status)
+    assert gate._look_around_locked == 'notaus'
+
+
+def test_ohne_umsehen_bleibt_alles_ohne_sperre(uhr):  # noqa: F811
+    gate, _, _ = schritt_tor(uhr)
+    gate._look_around_enabled = False
+    _status(gate, IDLE, auftrag_nr=2, vom_nutzer_beendet=True)
+    gate._on_estop(Bool(data=True))
+    _schweigen(gate, 9.0)
+    assert gate._look_around_locked is None
 
 
 def _tor_mit_pruefung(uhr, *, heilt, umsehen=True):  # noqa: F811
@@ -608,11 +721,14 @@ def test_sensorstand_nennt_die_ruhe_fuer_den_knoten(uhr):  # noqa: F811
     gate._publish()
     assert faehrt(gate, output)
     assert stati[-1]['umsehen_gesperrt'] is False
-    assert knoten.drive_status(json.dumps(stati[-1])) == (True, False)
-    gate._look_around_silent = True
-    gate._publish()
-    assert T.gesperrt(gate, output)
-    assert knoten.drive_status(json.dumps(stati[-1])) == (True, True)
+    assert stati[-1]['umsehen_gesperrt_grund'] is None
+    assert knoten.drive_status(json.dumps(stati[-1])) == (True, '')
+    for grund, text in knoten.DRIVE_LOCK_REASONS.items():
+        gate._look_around_locked = grund
+        gate._publish()
+        assert T.gesperrt(gate, output)
+        assert knoten.drive_status(json.dumps(stati[-1])) == (True, text)
+    assert set(knoten.DRIVE_LOCK_REASONS) == set(tor_modul.LOOK_AROUND_LOCK_TEXTS)
 
 
 @pytest.mark.parametrize('heilt,umsehen', [(False, True), (True, False)])

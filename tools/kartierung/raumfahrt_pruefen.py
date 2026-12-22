@@ -3083,9 +3083,10 @@ def _selbstheilung(hwt: dict, zeilen: list, gruende: list) -> None:
         zeilen.append('Hinweis: Die Motoren haben länger geschwiegen (NOT-AUS am Gerät?): Es '
                       'fährt nur ein neuer Raumauftrag, nichts geht von selbst weiter')
     if hwt.get('umsehen_gesperrt') is True:
-        zeilen.append('Hinweis: Nach stummen Motoren (NOT-AUS am Gerät?) sucht Amadeus seinen '
-                      'Standort nur im Stand, ohne kurze Bewegungen, bis er ihn hat oder ein '
-                      'neuer Raumauftrag fährt')
+        anlass = {'notaus': 'Nach einem NOT-AUS', 'abbruch': 'Nach „Fahrt abbrechen“'}.get(
+            hwt.get('umsehen_gesperrt_grund'), 'Nach stummen Motoren (NOT-AUS am Gerät?)')
+        zeilen.append(f'Hinweis: {anlass} sucht Amadeus seinen Standort nur im Stand, ohne '
+                      'kurze Bewegungen, bis ein neuer Raumauftrag läuft')
 
 
 def _hwt(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,

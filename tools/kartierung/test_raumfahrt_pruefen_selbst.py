@@ -428,7 +428,13 @@ class SensorheilungTest(Zustand):
                       text)
         self.assertIn('Hinweis: Die Motoren haben länger geschwiegen', text)
         self.assertIn('Es fährt nur ein neuer Raumauftrag', text)
-        self.assertIn('sucht Amadeus seinen Standort nur im Stand, ohne kurze Bewegungen', text)
+        self.assertIn('Nach stummen Motoren (NOT-AUS am Gerät?) sucht Amadeus seinen Standort nur '
+                      'im Stand, ohne kurze Bewegungen, bis ein neuer Raumauftrag läuft', text)
+        for grund, anlass in (('notaus', 'Nach einem NOT-AUS sucht'),
+                              ('abbruch', 'Nach „Fahrt abbrechen“ sucht')):
+            b['hwt']['umsehen_gesperrt_grund'] = grund
+            self.assertIn(f'Hinweis: {anlass} Amadeus seinen Standort nur im Stand',
+                          '\n'.join(self.bereit(b, antrieb=True, sensorheilung=True)))
         # ohne sie keine Hinweise
         text = '\n'.join(self.bereit(beobachtung(sensorheilung=True), sensorheilung=True))
         self.assertNotIn('geschwiegen', text)
