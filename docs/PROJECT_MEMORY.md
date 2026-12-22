@@ -3351,3 +3351,25 @@ Auftrag K-6q. Lehre für Aufträge: Ein neuer Schalter ist erst dann „im
 Prüfwerkzeug“, wenn das Werkzeug einmal gegen einen laufenden Start mit
 diesem Schalter gelesen hat; der Test mit gestellter Beobachtung hatte den
 falschen Baum nicht bemerkt.
+
+**Nachtrag 22.12.2026 – Anhalten ist nicht Aufgeben: heilen, warten, selbst
+weiterfahren, selbst suchen (Projektinhaber)** (Handkartierung, KONZEPT 2.47,
+10.42, 2.48). Nach K-6v (4 von 31 Fahrten angekommen, Küchentür gelungen)
+gab er vor, an der Küchendurchfahrt nichts zu ändern und die anderen
+Probleme dringend zu lösen: Sensoren müssen sich „selbstheilen“, statt den
+Roboter zu sperren, „so darf das bei einem kunden nicht passieren“; nach
+einem Halt soll er weiterfahren; einen verlorenen Standort soll er „durch
+kurze fahrtwege“ selbst ermitteln. Gebaut als drei Schalter (Vorgabe aus).
+Grundsatz seither: **Jede Schutzprüfung hält sofort an wie bisher; geändert
+wird nur, was danach geschieht.** Nie von selbst weiter geht es nach NOT-AUS,
+„Fahrt abbrechen“ und wenn die Motoren länger schwiegen (vielleicht hat ein
+Mensch den Halt am Gerät gedrückt). Vier Lehren: (1) Was die Simulation
+abschaltet, findet sie nicht; die Sensorprüfung war dort in jedem Szenario
+aus, und genau an ihr scheiterten die meisten Fahrten. (2) Ein Schalter ist
+erst fertig, wenn der ganze Start mit ihm lief: Einzeltests und Startvertrag
+waren grün, trotzdem hätte sich Amadeus nach einem Start ohne Standort nicht
+bewegen können, weil Nav2 den Glätter erst nach dem wartenden Planer
+einschaltet. (3) Eine feste Höchstzahl von Erholungen macht aus kurzen
+Aussetzern eine Sperre; besser zählt, ob er gerade gesund ist. (4) Der
+Stopp-Befehl an die Motoren wurde bei fehlender Antwort nicht wiederholt; ein
+Befehl, von dem Sicherheit abhängt, gilt erst mit Bestätigung.

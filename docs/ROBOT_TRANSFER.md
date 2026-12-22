@@ -526,6 +526,34 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 21.12.2026, Handkartierung **K-6v** (18:42 bis etwa 20:30, **mit
+Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `e400ce1`
+auf `d399d1d`; neues Release
+`~/.local/share/amadeus/releases/k6v-20261221_1846` mit
+`~/roboter_worktrees/k6v.env` (Build rc=0, 175 s, 14 Pakete; Tests 307, 1755
+und 323 bestanden). Darin zum ersten Mal am Roboter: Schalter `annaeherung`
+(Kollisionsmonitor bremst an der Kontur, Planer-Kreis 0,25 m, Mittellinie
+enger Türen; Vorgabe aus). Ein Kurzstart ohne Antrieb, dann vier Läufe mit
+`--antrieb --wiederfinden suchen --bewegung-scharf --einparken
+--annaeherung` (fünf Neustarts, davon zwei Wiederholungen vor Lauf 4); beendet
+je mit genau einem SIGINT. 31 Raumfahrten, 4 angekommen, erstmals mit diesem
+Paket durch die Küchentür hin und zurück, keine Berührung gemeldet; die
+Sensorprüfung des Fahrtors verriegelte in drei Läufen. Neu am Jetson: das
+Release (darin `pruefung/k6v/` mit vier Aufzeichnungen, zusammen 1,75 GB),
+`k6v.env`, die Berichte `~/handkartierung_bericht_k6v.md` und
+`~/radsensoren_befund_k6v.md`. Rückfall: mit `k6q.env` und dem Stand
+`3e3faff` starten, oder diese Dateien löschen.
+
+Nachtrag 20.12.2026, Handkartierung **K-6u** (drei Versuche, **mit Build**;
+der Bericht des dritten Versuchs liegt in der Cloud nicht vor): Versuch 1
+(11:38) ohne Build und Start beendet; Versuch 2 (11:54 bis 12:30) mit neuem
+Release `k6u-20261220_1154`, Raumfahrt und Anlern-Start nur ohne Antrieb;
+Versuch 3 laut Auftrag mit Release `k6u3-…` und Handfahrten zum Anlernen.
+Sicher ist nur: Danach lag am Jetson mindestens die angelernte Durchfahrt
+`labor_hinaus` (K-6v hat sie genutzt). Mit `--annaeherung` nutzt sie der
+Stand nach K-6v nicht mehr (KONZEPT 10.42). Rückfall: diese Releases und
+env-Dateien löschen.
+
 Nachtrag 19.12.2026, Handkartierung **K-6s** (12:35 bis 12:55, **ohne
 Build, mit Antrieb, am Boden im Labor**): Arbeitskopie per `git pull
 --ff-only` von `c46b41f` auf `348bea8` (Einparken-Regel und Unterlagen;

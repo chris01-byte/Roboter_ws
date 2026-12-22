@@ -1,5 +1,44 @@
 # Handkartierung in der App – aktueller Status
 
+**22.12.2026: K-6v ausgewertet (KONZEPT 2.47); Selbstheilung, Weiterfahren
+und eigene Standortsuche gebaut und in der Simulation geprüft (10.42, 2.48).
+Am Roboter ist davon noch nichts gelaufen; kein Auftrag.**
+- **K-6v (21.12.2026):** 31 Raumfahrten, 4 angekommen, keine Berührung. Die
+  Küchentür gelang hin und zurück. Die übrigen Fahrten scheiterten daran,
+  dass Amadeus nach einem Halt nicht wieder losfuhr: Sensorprüfung des
+  Fahrtors (etwa 13), „Hindernis voraus“ obwohl frei (10), angelernte
+  Durchfahrt an der Labortür (2 bis 3), dazu zwei Standortverluste.
+- **Vorgabe (10.42):** An der Durchfahrt zur Küche ändert sich nichts; die
+  anderen Probleme sind dringend.
+- **Gebaut, je mit Schalter, Vorgabe aus:** `--sensorheilung` (kurze
+  Aussetzer heilen, statt bis zum Neustart zu sperren), `--weiterfahren`
+  (dieselbe Raumfahrt geht nach einem Halt von selbst weiter, höchstens
+  3 min ohne Fortschritt), `--wiederfinden selbst` (nur mit
+  `--heck-bestaetigt`: Amadeus sucht seinen Standort mit Vierteldrehungen
+  und kurzen Schritten selbst, auch gleich nach dem Start). Schutzprüfungen
+  und Grenzwerte sind unverändert.
+- **Immer aktiv:** Der Stopp-Befehl an die Motoren wird wiederholt, bis beide
+  ihn bestätigt haben (13fbe97, sicherheitsrelevant). Mit `--annaeherung`
+  bleiben angelernte Durchfahrten ungenutzt (bebf7e9).
+- **Simulation:** 13 gezielte Fahrten auf einem erfundenen Grundriss, je
+  Störung aus K-6v eine, alle wie erwartet; drei Gegenproben mit den
+  Schaltern von K-6v scheitern genau so wie am Roboter.
+- **Vergleich alt gegen neu** mit zufälligen Aussetzern (Karte der
+  Laborwohnung und erfundene Grundrisse): läuft, Ergebnis folgt in 2.48.
+- **Dabei gefunden:** Nach einem Start ohne Standort hätte sich Amadeus nicht
+  bewegen können, weil Nav2 den Glätter erst nach dem Planer einschaltet;
+  behoben (4e0f146).
+- **Tests (Cloud, Jazzy):** Simulation 639 bestanden; Vertrag der Startdatei 66; die neuen Tests der Pakete 1237 in einem Aufruf (Schritt 4 des Entwurfs). Berichtigung zu Commit c392da6: Die
+  Tests des Fahrtors waren 855 in zehn Dateien, davon 90 neu (dort steht
+  „709, davon 91 neu“).
+- **Nicht gemessen:** wie stark Amadeus drückt, wenn er beim Drehen hinten an
+  etwas Festes stößt (10.18); er bricht nach höchstens etwa 2,5 s ab.
+- **Nächster Schritt:** Christophers Freigabe für die Probe am Roboter. Der
+  Auftrag ist vorbereitet ([Entwurf K-6w](ENTWURF_AUFTRAG_K6W.md)): neuer
+  Build, Tests unter Humble, Start ohne Antrieb, dann Lauf 1 mit
+  Selbstheilung und Weiterfahren und erst danach Lauf 2 mit eigener
+  Standortsuche.
+
 **20.12.2026 (nachts): Probe des Pakets Annäherung am Roboter freigegeben
 (KONZEPT 10.41); Auftrag K-6v (mit Antrieb) ersetzt K-6u.**
 - **Freigegeben:** Raumfahrten mit `--einparken --annaeherung` in den Räumen

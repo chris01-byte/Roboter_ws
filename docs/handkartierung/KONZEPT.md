@@ -1646,6 +1646,93 @@ gepolsterten Kontur erzeugt (Eigenkörper: ab 3 hielte die Annäherung jede
 Bewegung an; zu messen mit `raumfahrt_pruefen.py --zustand --einparken
 --annaeherung` im Stand).
 
+### 2.47 Ergebnis K-6v (Jetson, 21.12.2026, mit Antrieb, Paket Annäherung)
+
+Vier Läufe, 31 Raumfahrten, **4 angekommen** (Labor 2, Küche 1, Flur 1),
+keine Berührung gemeldet. Neu gegenüber K-6u: Amadeus fuhr erstmals mit dem
+Paket Annäherung selbst **durch die Küchentür hin und zurück** (Lauf 3; 19
+gerade Etappen, davon 14 auf der mit dem Laser gemessenen Linie; der
+Kollisionsmonitor bremste 7-mal). Christopher dazu: „wow er ist durch die
+Küchentür und hat sich dabei selber nachgeregelt nachdem er auf der
+türleiste gedriftet ist, sehr gutes ergebniss“. An dieser Durchfahrt wird
+nichts geändert (10.42).
+
+Die anderen Fahrten scheiterten nicht an Türen, sondern an drei Dingen, die
+Amadeus anhalten und danach nicht wieder losfahren lassen:
+
+| Ursache | Fahrten | Was belegt ist |
+|---|---|---|
+| **A. Radsensoren:** Die Sensorprüfung des Fahrtors hält an, das Tor bleibt für den Rest der Fahrt zu; beim dritten Mal bis zum Neustart | etwa 13 | gemessen: Der Antrieb meldete seine Radsensoren durchgehend gesund, aber im Fahrtor war die letzte Radmessung älter als 0,18 s (sie kommt alle 60 ms). Verriegelt in Lauf 1, 2 und 4 (`wheel_recovery_attempt_limit`). |
+| **B. „Hindernis voraus“ obwohl frei** (Lauf 3, nach den Küchenfahrten) | 10 | gemessen: 309-mal „collision ahead“, dabei 0 Laserpunkte in der gepolsterten Kontur. Vermutet, nicht belegt: alte Marken in der lokalen Kostenkarte im Bereich hinter dem Mast, den der Laser nie sieht und deshalb nie löscht. |
+| **C. Angelernte Durchfahrt** `labor_hinaus` (K-6u) | 2 bis 3 (Lauf 1) | gemessen in Fahrt 2: Nach einer Person im Weg wuchs die Abweichung zwischen Laserbild und Standort binnen 8 s von 1 auf 25 cm, während die Räder nichts Seitliches meldeten. Ab 25 cm verweigert der angelernte Weg („Berichtigung zu groß; kein Weg“). Sehr wahrscheinlich drehten die Räder, während Amadeus stand. |
+
+Dazu zwei Verluste des Standorts: Lauf 1 (+491 s, „ohne Fahrbefehl
+bewegt“, nach 33 s selbst wiedergefunden) und der erste Start vor Lauf 4
+(Laserbild im Stand nicht eindeutig, Bestenabstand 1,11 statt 1,15, fünf
+Ablehnungen, „braucht Hilfe“).
+
+**Warum die Radmessung zu spät kam.** Der Verdacht von Christopher („CPU
+Last zu Hoch oder timings zu streng“) passt zu den Zahlen; beides zusammen:
+Last meist 9 bis 16 auf 6 Kernen, der Regler hatte Lücken bis 0,93 und
+einmal 3,15 s, und die Frist lässt nur drei Messungen Luft. Zwei Verbraucher
+fanden sich im eigenen Code: Die Lageprüfung rechnete in Fenstern 347 ms,
+alle 0,5 s (bis etwa 70 % eines Kerns), und der mission_manager sendete
+seinen ganzen Status bis zu 100-mal je Sekunde. Ein einziges Mal antwortete
+ein Motor wirklich nicht (Lauf 2).
+
+**Dabei gefunden, sicherheitsrelevant:** Antwortete ein Motor auf den
+Stopp-Befehl nicht, sendete base_hardware ihn nicht noch einmal; der ESS23
+dreht dann mit dem letzten Sollwert weiter. Behoben (13fbe97, ohne
+Schalter): Der Stopp wird wiederholt, bis beide Motoren ihn bestätigt haben.
+
+Die Auswertung von Lauf 3 brach mit einem Fehler im Werkzeug ab (behoben,
+Auswertung 11); die Aufzeichnung (612 MB) liegt am Jetson und wird mit K-6w
+zuerst ausgewertet.
+
+### 2.48 Selbstheilung, Weiterfahren und eigene Standortsuche in der Simulation (22.12.2026)
+
+Die Simulation schaltete die Sensorprüfung des Fahrtors bisher ab; die
+Ursache A aus K-6v (2.47) konnte sie deshalb nicht zeigen. Jetzt spielt sie
+die ganze Sensorkette nach (`tools/simulation/README_RAUMFAHRT.md`), mit
+Aussetzern der Radmessung, einem NOT-AUS am Gerät und alten Marken im blinden
+Bereich hinter dem Mast. Alle Fahrten mit Einparken und Annäherung wie in
+K-6v; „neu“ heißt dazu `--sensorheilung --weiterfahren --wiederfinden selbst
+--heck-bestaetigt`.
+
+**Je Störung aus K-6v eine Fahrt** (erfundener Grundriss G1, 13 Fahrten,
+alle wie erwartet, keine Berührung):
+
+| Störung | mit den Schaltern von K-6v | neu |
+|---|---|---|
+| Radmessung setzt aus | ein Aussetzer von 0,4 s: Tor bleibt zu, Fahrt endet nach 22 s | vier Aussetzer, 13 s Halt zusammen; angekommen nach 179 s durch zwei enge Türen |
+| Person geht voraus und bleibt 25 s stehen | – | Nav2 wartet selbst, fährt weiter, angekommen nach 134 s |
+| Tür 45 s versperrt | Fahrt endet nach 44 s („Weg versperrt …“) | wartet, fährt nach dem Freiwerden weiter, angekommen nach 112 s |
+| alte Marken hinter dem Mast | Fahrt endet nach 5 s, 31-mal „collision ahead“, „Controller patience exceeded“: genau das Bild aus Lauf 3 | dieselben 31 Meldungen, dann Marken gelöscht, angekommen nach 89 s |
+| Startplatz nicht eindeutig | „braucht Hilfe“ (so in K-6v vor Lauf 4) | dreht sich um 91°, Standort nach 45 s gefunden, Raumfahrt angekommen |
+| von Hand versetzt | – | bemerkt es, sucht, dreht sich, findet sich, fährt den nächsten Auftrag |
+| Tür bleibt zu | – | acht Versuche, endet nach 3 min ohne Fortschritt mit Klartext |
+| NOT-AUS am Gerät (Motoren 6 s stumm) | – | Fahrt beendet, danach keine Bewegung bis zum neuen Auftrag |
+| NOT-AUS in der App bzw. „Fahrt abbrechen“, während er wartet | – | Fahrt beendet, nichts fährt mehr |
+
+**Dabei gefunden und behoben (4e0f146):** Beim nicht eindeutigen Start stand
+Amadeus zuerst („Drehen blockiert“). Nav2 schaltet seine Knoten nacheinander
+ein, und der Planer wartet auf den ersten Standort; der Glätter kam danach
+und war noch aus. Mit der Stufe `selbst` wird er jetzt zuerst eingeschaltet.
+Am Roboter wäre es genauso gewesen (Nav2 1.1.20 wartet ohne Frist).
+
+**Vergleich mit zufälligen Aussetzern** (alle 15 bis 45 s eine Lücke von 0,25
+bis 0,9 s in der Radmessung, zwei Saaten; je Strecke eine Fahrt, nichts
+wiederholt):
+
+(läuft, Tabelle folgt)
+
+(Auswertung folgt)
+
+**Was die Simulation nicht zeigt:** warum die Radmessung am Jetson zu spät
+kommt (Last), wie stark die Türleiste ihn versetzt, niedrige Gegenstände und
+die Selbstheilung des Antriebsknotens. Die Aussetzer sind häufiger als am
+Roboter gewählt (dort etwa drei je Lauf).
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -3450,6 +3537,108 @@ Die Freigabe gilt für eine Sitzung, den Auftrag K-6v, mit dem Schalter
 `--einparken --annaeherung`. LAB-1 deckt diese Fahrt nicht. Wie in jedem
 Auftrag mit Antrieb fährt Amadeus erst nach Christophers Antwort „Fahrt
 freigegeben“ auf die Nachricht A des Auftrags.
+
+### 10.42 Vorgabe: Amadeus hält an, heilt sich selbst und fährt von selbst weiter (21./22.12.2026)
+
+Christopher hat den Bericht K-6v und den Befund zu den Radsensoren mit den
+Worten übergeben: „Die Durchfahrt zur Küche hat mir gefallen, daran ändern
+wir erst mal nichts weiter, die anderen probleme stehen im bericht und
+benötigen eine dringende umsetzung.“ Im Bericht stehen dazu seine
+Forderungen (wörtlich):
+
+- „eine person ist vor amadeus gelaufen, der roboter ist angehalten, soweit
+  so gut, jedoch ist er danach nicht wieder losgefahren als die person weg
+  war“
+- „dass muss dann unbedingt in den bereicht das sich die sensoren
+  selbstheilen und nicht den roboter komplett sperren, so darf das bei einem
+  kunden nicht passieren“
+- „außerdem muss er bei verlust seines standortes nicht um hilfe fragen
+  sonden ihn durch kurze fahrtwege versuchen selbstständig zu ermitteln“
+
+**Unverändert bleiben** die Küchendurchfahrt (Einparken, Annäherung, Regler
+„Gerade“) und jede Schutzprüfung: Altersgrenzen der Sensoren (0,20, 0,35
+und 0,18 s), Fahrtor, Kollisionsmonitor, NOT-AUS, Standortprüfung. Geändert
+wird nur, was **nach** einem Halt geschieht. Drei Schalter, Vorgabe aus,
+jeder für sich zurücknehmbar:
+
+**1. `--sensorheilung`: Sensoren heilen, statt zu sperren.** Fehlt eine
+Messung oder ist sie zu alt, hält Amadeus wie bisher sofort an. Neu ist,
+was danach gilt: Nach 1 s ununterbrochen gesunder Messungen geht das Tor
+wieder auf, ab dem dritten Halt in 60 s nach 5 s; keine Höchstzahl, keine
+Sperre bis zum Neustart. Die laufende Raumfahrt geht weiter. Das Tor holt
+vor jeder Entscheidung die neueste Radmessung selbst ab, statt sie in seiner
+Warteschlange alt werden zu lassen. Auch `base_hardware` heilt sich nach
+einem Lesefehler selbst (Schalter `encoder_selbstheilung`). Bleibend gesperrt
+wird nur, was keine Pause heilt (falsche Quelle, verlorene Kalibrierung, ein
+Treiber, der sich selbst verriegelt).
+**Ausnahme, bewusst:** Schweigen die Motoren länger als 3 s, war das
+vielleicht ein Mensch (NOT-AUS am Gerät, Stecker). Wer ihn löst, rechnet
+nicht damit, dass Amadeus losfährt. Dann fährt nur ein neuer Auftrag.
+
+**2. `--weiterfahren`: dieselbe Raumfahrt geht weiter.** Gibt Nav2 auf,
+bleibt der Auftrag bestehen (Phase „wartet“; das Tor lässt dann keinen
+Fahrbefehl durch). Sobald Sensoren, Standort und Nav2 bereit sind, löscht
+Amadeus alte Marken im Umkreis von 0,6 m aus der lokalen Kostenkarte,
+wartet 1 s und schickt dasselbe Ziel wieder los; Pausen 2, 4, 6, 8, dann
+10 s. **Beendet** wird die Fahrt bei NOT-AUS, „Fahrt abbrechen“, geänderter
+Karte, Bewegung ohne Fahrbefehl, „braucht Hilfe“, stummen Motoren, Rädern,
+die trotz Befehl stehen (er steht an etwas, das der Laser nicht sieht), nach
+3 min ohne Fortschritt, 15 min insgesamt, 40 Anläufen oder dem vierten
+Standortverlust. Die App sagt jeweils, worauf er wartet oder was zu tun ist.
+
+*Warum das Löschen hinter dem Mast nichts Gefährliches verdeckt:* Der Laser
+sieht alles außer dem Abschnitt von 146° bis 214° (hinten). Nav2 fährt nie
+rückwärts, und beim Drehen auf der Stelle bewegt sich jede Ecke der Kontur
+nur in Richtungen, die der Laser gerade gesehen hat (hintere Ecke bei
+117,5°, also 28,5° vor dem blinden Abschnitt). Was der Laser sieht, steht
+nach der Ruhe von 1 s wieder in der Karte; der Kollisionsmonitor prüft
+ohnehin am Laser selbst.
+
+**3. `--wiederfinden selbst`: den Standort selbst suchen** (schließt
+`umsehen` ein, nur mit `--heck-bestaetigt`):
+
+- Die Suche rechnet mehrere Ansichten zusammen (nach Drehungen) und nutzt
+  den letzten bestätigten Ort. Sie gilt auch an schmalen Stellen, an denen
+  nur der Umriss Platz hat (vorher erst ab 0,40 m Freiraum: das schloss je
+  Grundriss 10 bis 48 % der möglichen Stellen aus).
+- Findet er sich im Stand nicht, dreht er sich um 90° (höchstens 3-mal je
+  Verlust, 0,15 rad/s) oder fährt 0,15 bis 0,30 m gerade vor (höchstens
+  3-mal, 0,05 m/s, nur mit freiem Weg im Laser, nie rückwärts) und sucht
+  neu. Danach sucht er im Stand alle 30 s weiter; „braucht Hilfe“ ist kein
+  Ende mehr.
+- Im Stand rückt er einen verrutschten Standort nach (ab 8 cm oder 4°,
+  höchstens 3-mal je Halt), statt auf die nächste Bewegung zu warten.
+
+**Das hebt frühere Entscheidungen auf, nur mit diesen Schaltern:** 10.22
+(nach einem Sensor-Halt fährt nur ein neuer Auftrag) und aus 10.16 „Nach dem
+Wiederfinden bleibt die Fahrt beendet; der Nutzer beauftragt neu“ und „Kein
+Umsehen vor der ersten Freigabe nach dem Start“. **Mit `selbst` bewegt sich
+Amadeus also auch gleich nach dem Start und ohne Auftrag**, wenn er seinen
+Standort nicht erkennt. Der Laser sieht nur eine Ebene etwa
+75 cm über dem Boden. Beim Start darf deshalb kein Ladekabel stecken und
+nichts Niedriges und niemand dicht um ihn sein.
+
+**Angelernte Durchfahrten** (K-6u) nutzt Amadeus mit `--annaeherung` nicht
+mehr (Entscheidung des Integrators, bebf7e9): `labor_hinaus` hat in K-6v
+zwei bis drei Fahrten den Weg versperrt, und die Mittellinie aus Karte und
+Laser hat dieselbe Tür ohne Anlernen durchfahren. Die Aufnahmen bleiben
+erhalten; ohne `--annaeherung` gilt alles wie vorher.
+
+**Offen, für ein Kundenprodukt noch zu lösen:** niedrige Gegenstände,
+Haustiere und Treppen (die Laserebene sieht sie nicht), ein steckendes
+Ladekabel, Stellen ohne Platz zum Drehen und Vorfahren (etwa 100 von 300
+gemessenen Stellen dicht an Wänden; dort bleibt die Suche im Stand), und
+eine Lage, die über längere Zeit nur „gestützt“ oder „verdeckt“ ist, startet
+noch keine Suche. **Nach einem NOT-AUS oder Not-Halt** sucht er seinen
+Standort nur im Stand, bis er ihn hat oder ein neuer Auftrag fährt: Das
+Lösen eines Halts darf nichts von selbst in Bewegung setzen. Weil die App
+ohne Standort keinen Auftrag sendet, kommt er dann an einer nicht eindeutigen
+Stelle nicht allein weiter (schieben oder neu starten). Vorschlag für später:
+Die App erlaubt „Hinfahren“ auch ohne Standort, und dieser neue Auftrag gilt
+als Erlaubnis, dass er sich zuerst umsieht (braucht eine neue App-Fassung).
+
+**Am Roboter** läuft das erst mit einem neuen Auftrag (K-6w) und eigener
+Freigabe; die Freigabe 10.41 galt nur für K-6v.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

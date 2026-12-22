@@ -73,7 +73,7 @@ Ausnahme (Entscheidung 12.12.2026, KONZEPT 10.17): In einem Stand mit
 Wiederfinden auf Stufe `suchen` meldet die App „braucht Hilfe“; dann an eine
 freie Stelle schieben und dabei etwas drehen, er sucht selbst neu. Die
 allgemeine Erlaubnis des Projektinhabers gilt erst, wenn die Software jedes
-Schieben bemerkt; der Stand am Roboter hat heute kein Wiederfinden.
+Schieben bemerkt; gerades Schieben ohne Drehung bemerkt sie bis heute nicht.
 Entschieden am 11.12.2026 (KONZEPT 10.13, 10.14, MASTERPLAN §11): In
 Fahraufträgen entscheidet der Projektinhaber im Ablauf, wohin und wie oft
 Amadeus fährt (**freies Erproben**; der Agent bittet nicht um jede Fahrt,
@@ -85,6 +85,14 @@ Die Neuauswertung K-6k (ohne Antrieb) hat Küchentür und Versetzen vermessen
 die Pakete Wiederfinden und Freikommen gebaut (KONZEPT 10.15 bis 10.19), je
 mit eigenem Schalter (Vorgabe aus); die Stufe `suchen` lief mit K-6l
 erstmals am Roboter, ohne Antrieb.
+Mit K-6v (21.12.2026, `--einparken --annaeherung`) fuhr Amadeus erstmals
+durch die Küchentür hin und zurück, kam aber nur in 4 von 31 Fahrten an,
+weil er nach einem Halt nicht wieder losfuhr (KONZEPT 2.47). Seither sind in
+der Cloud drei Schalter gebaut und in der Simulation geprüft (Vorgabe aus,
+KONZEPT 10.42, 2.48), am Roboter noch nicht gelaufen: `--sensorheilung`,
+`--weiterfahren` und `--wiederfinden selbst`. **Mit ihnen fährt Amadeus nach
+einem Halt von selbst wieder an und bewegt sich mit `selbst` auch gleich nach
+dem Start ohne Auftrag;** wer sie startet, sagt das vorher jedem im Raum.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Sitzung mit Antrieb braucht eine eigene festgehaltene Freigabe

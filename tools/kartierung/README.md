@@ -941,7 +941,39 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   sagt eine Zeile, ob sich Amadeus ohne Mission bewegt hat: „Vor der
   Mission: Befehle ≠0 auf /cmd_vel N, Weg … m“ (bis eine laufende Mission
   zu sehen war) oder „Ohne Mission (ganze Beobachtung): …“.
-- **Nach einem Halt des Kreisel-Wächters (HOLD)** hilft nur ein Neustart.
+- **Enge Türen:** `--einparken` (KONZEPT 10.32) und `--annaeherung` (nur
+  damit, KONZEPT 10.40); beide Vorgabe aus, Texte und Prüfungen wie bei den
+  Schaltern oben.
+- **Selbst heilen, selbst weiterfahren, Standort selbst suchen** (seit
+  22.12.2026, KONZEPT 10.42; drei Schalter, Vorgabe aus, mit und ohne
+  `--antrieb`; Prüfwerkzeug und Startskript nehmen dieselben Optionen):
+  - `--sensorheilung`: Setzen Kreisel oder Radsensoren aus, hält das Fahrtor
+    wie bisher sofort an. Sind sie 1 s gesund (ab dem dritten Halt in 60 s:
+    5 s), geht die laufende Raumfahrt weiter; keine Sperre bis zum Neustart.
+    Schwiegen die Motoren länger als 3 s, fährt nur ein neuer Auftrag, und
+    Amadeus sieht sich bis dahin nicht um. Ohne die Option gilt weiter:
+    Beim dritten Halt der Radsensoren hilft nur ein Neustart.
+    `--zustand` zeigt „Selbstheilung der Sensoren: seit dem Start N-mal von
+    selbst erholt; …“ und „letzter Halt …“.
+  - `--weiterfahren` (nur mit `--sensorheilung` und Wiederfinden ab
+    `pruefen`): Gibt Nav2 auf, bleibt der Raumauftrag bestehen. Amadeus
+    wartet im Stand (Phase `wartet`, das Tor lässt dann nichts durch), löscht
+    alte Marken im Umkreis von 0,6 m aus der lokalen Kostenkarte und schickt
+    dasselbe Ziel wieder los, höchstens 3 min ohne Fortschritt. **Bleibt er
+    in einer laufenden Fahrt stehen, kann er jederzeit wieder losfahren.**
+    NOT-AUS und „Fahrt abbrechen“ beenden sie. `--zustand` zeigt
+    „Weiterfahren: …“. Der mission_manager liest dafür `/cmd_vel` nur mit;
+    die Werkzeuge kennen ihn dort als Mitlesenden.
+  - `--wiederfinden selbst --heck-bestaetigt`: Kennt Amadeus seinen Standort
+    nicht, dreht er sich um 90° oder fährt 0,15 bis 0,30 m gerade vor und
+    sucht neu, **auch gleich nach dem Start und ohne Auftrag** (je Verlust
+    höchstens dreimal von jeder Art, nie rückwärts); danach sucht er im Stand
+    alle 30 s weiter. Der Laser sieht nur eine Ebene etwa 75 cm über dem
+    Boden: nichts Niedriges und niemand dicht um ihn, Ladekabel abgezogen.
+    Mit dieser Stufe läuft der Glätter schon vor dem ersten Standort (sonst
+    käme keine dieser Bewegungen an).
+- **Nach einem Halt des Kreisel-Wächters (HOLD)** hilft ohne
+  `--sensorheilung` oft nur ein Neustart.
 - **Simulation:** `tools/simulation/README_RAUMFAHRT.md` (echter Kern unter
   Jazzy, synthetische Wohnung).
 
