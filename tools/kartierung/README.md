@@ -967,9 +967,10 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
     die Werkzeuge kennen ihn dort als Mitlesenden.
   - `--wiederfinden selbst --heck-bestaetigt`: Kennt Amadeus seinen Standort
     nicht, dreht er sich um 90° oder fährt 0,15 bis 0,30 m gerade vor und
-    sucht neu, **auch gleich nach dem Start und ohne Auftrag** (je Verlust
-    höchstens dreimal von jeder Art, nie rückwärts); danach sucht er im Stand
-    alle 30 s weiter. Der Laser sieht nur eine Ebene etwa 75 cm über dem
+    sucht neu, **auch gleich nach dem Start und ohne Auftrag** (höchstens
+    dreimal von jeder Art, nie rückwärts; neue Bewegungen gibt es erst, wenn
+    der Standort danach 30 s am Stück bestätigt war); danach sucht er im
+    Stand alle 30 s weiter. Der Laser sieht nur eine Ebene etwa 75 cm über dem
     Boden: nichts Niedriges und niemand dicht um ihn, Ladekabel abgezogen.
     **Nach NOT-AUS, „Fahrt abbrechen“ oder Not-Halt am Gerät bewegt er sich
     erst wieder mit einem neuen Raumauftrag;** bis dahin sucht er nur im

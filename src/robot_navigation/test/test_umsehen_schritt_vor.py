@@ -200,11 +200,16 @@ def test_erst_zweimal_drehen_dann_vor_die_dritte_drehung_zuletzt():
     # danach ist fuer diesen Verlust Schluss
     assert raum.fenster_zu_ende()[0] == 'declined'
     assert raum.step.reason == modul.REASON_USED_UP
-    # erst die Freigabe zaehlt neu
-    raum.ready = True
-    raum.schritt()
-    assert (raum.step.turns, raum.step.forward_steps) == (0, 0)
-    raum.ready = False
+    # erst eine lange Freigabe fuellt auf (wie im Fahrtor)
+    for dauer, wieder in ((1.0, False), (29.0, False), (30.1, True)):
+        raum.ready = True
+        raum.schritt()
+        raum.now += dauer
+        raum.schritt()
+        raum.ready = False
+        raum.schritt()
+        assert (raum.step.turns, raum.step.forward_steps) == (
+            (0, 0) if wieder else (3, 3)), dauer
     assert raum.fenster_zu_ende() == ('turned', 'turn')
 
 

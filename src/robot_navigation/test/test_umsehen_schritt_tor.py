@@ -36,6 +36,7 @@ from robot_navigation.cmd_vel_mission_gate import (  # noqa: E402
     LOOK_AROUND_MODE, CmdVelMissionGate, look_around_authorized,
     look_around_kind, look_around_step_checked, look_around_step_values_valid,
     room_trip_waiting)
+from robot_navigation.relocalization_policy import STEPS_REFILL_S  # noqa: E402
 import test_umsehen_tor as T  # noqa: E402
 from test_umsehen_tor import (  # noqa: E402,F401
     IDLE, RAUMFAHRT, ROOM, is_zero, laser_scan, make_gate, odom, twist, uhr)
@@ -385,10 +386,30 @@ def test_je_verlust_drei_schritte_und_drei_drehungen(uhr):  # noqa: F811
                for nummer, command in enumerate(ablauf, start=1)]
     assert erlaubt == [True, True, True, True, True, False, True, False]
     assert (gate._look_around_steps_used, gate._look_around_windows_used) == (3, 3)
-    # Erst die Freigabe der Lage zaehlt neu, nie der Waechter
+    # Erst eine lange Freigabe der Lage am Stueck fuellt auf, nie der Waechter
+    assert tor_modul.LOOK_AROUND_REFILL_S == STEPS_REFILL_S == 30.0
+    fenster = iter(range(20, 40))
+    for dauer in (0.2, 20.0, 20.0, 29.0):
+        gate._on_localization(Bool(data=True))
+        uhr.now += dauer
+        gate._on_localization(Bool(data=True))        # weiter frei
+        gate._on_localization(Bool(data=False))
+        assert (gate._look_around_steps_used, gate._look_around_windows_used) == (3, 3)
+        assert not _fenster(gate, output, uhr, next(fenster), vor)
     gate._on_localization(Bool(data=True))
-    assert (gate._look_around_steps_used, gate._look_around_windows_used) == (0, 0)
-    assert _fenster(gate, output, uhr, 20, vor)
+    uhr.now += 30.0
+    gate._on_localization(Bool(data=False))
+    assert (gate._look_around_steps_used, gate._look_around_windows_used,
+            gate._look_around_total_turned) == (0, 0, 0.0)
+    assert _fenster(gate, output, uhr, next(fenster), vor)
+
+
+def test_nur_drehen_fuellt_sich_wie_bisher_mit_jeder_freigabe(uhr):  # noqa: F811
+    """Stufe umsehen (ohne Schritte): unveraendert."""
+    gate, _, _ = make_gate(uhr)
+    gate._look_around_windows_used, gate._look_around_total_turned = 3, 4.7
+    gate._on_localization(Bool(data=True))
+    assert (gate._look_around_windows_used, gate._look_around_total_turned) == (0, 0.0)
 
 
 def test_gesamtwinkel_begrenzt_nur_das_drehen(uhr):  # noqa: F811

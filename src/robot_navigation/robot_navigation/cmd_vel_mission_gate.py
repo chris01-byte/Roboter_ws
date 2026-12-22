@@ -445,6 +445,11 @@ LOOK_AROUND_STEP_MAX_YAW_RAD = math.radians(10.0)
 # 0,35 m mit 0,05 m/s dauern 7 s, dazu der Anlauf
 LOOK_AROUND_STEP_MAX_DURATION_S = 10.0
 LOOK_AROUND_STEP_MAX_WINDOWS = 3
+# Mit den kurzen Schritten fuellt sich das Kontingent (drei Drehungen, drei
+# Schritte) erst wieder auf, wenn die Lage so lange am Stueck freigegeben war
+# (Gegenpruefung 22.12.2026). Sonst gaebe jede kurze, falsche Freigabe sechs
+# neue Bewegungen, und Amadeus wanderte ohne Standort umher.
+LOOK_AROUND_REFILL_S = 30.0
 # mission_manager.weiterfahrt.PHASE_WARTET (ein Test haelt beide gleich)
 ROOM_WAITING_PHASE = 'wartet'
 
@@ -1915,6 +1920,7 @@ class CmdVelMissionGate(Node):
         self._look_around_active_kind = None
         self._look_around_start = None
         self._look_around_steps_used = 0
+        self._look_around_ready_since = None
         self._look_around_lane_clear_at = None
         # Ein Mensch hat angehalten (LOOK_AROUND_LOCK_TEXTS): Grund und Nummer
         # des Auftrags, nach dem erst ein neuer die Sperre aufhebt
@@ -1926,6 +1932,19 @@ class CmdVelMissionGate(Node):
 
     def _look_around_step_on(self):
         return getattr(self, '_look_around_step', False) is True
+
+    def _look_around_refill(self):
+        """Wieder drei Drehungen und drei Schritte."""
+        self._look_around_windows_used = 0
+        self._look_around_total_turned = 0.0
+        self._look_around_steps_used = 0
+
+    def _look_around_release_over(self, now):
+        """Freigabe der Lage weg: Mit den Schritten fuellt nur eine lange auf."""
+        since = self._look_around_ready_since
+        if (self._look_around_step_on() and since is not None
+                and now - since >= LOOK_AROUND_REFILL_S):
+            self._look_around_refill()
 
     def _look_around_forward(self):
         """Laufendes Fenster, sonst der letzte Befehl: gerade vorwaerts?"""
@@ -3745,6 +3764,9 @@ class CmdVelMissionGate(Node):
         was_ready = self._localization_ready
         self._localization_ready = message.data is True
         self._localization_time = time.monotonic()
+        if (was_ready and not self._localization_ready
+                and getattr(self, '_look_around_enabled', False) is True):
+            self._look_around_release_over(self._localization_time)
         if self._localization_ready:
             self._ever_localized = True
             if not was_ready:
@@ -3758,12 +3780,13 @@ class CmdVelMissionGate(Node):
                 if getattr(self, '_look_around_enabled', False) is True:
                     # Freigabe: Umsehen sofort beenden; das Budget des
                     # Verlusts beginnt von vorn (nur hier, nie durch den
-                    # Waechter).
+                    # Waechter), mit den Schritten erst nach einer langen
+                    # Freigabe (_look_around_release_over).
                     self._look_around_end(
                         self._localization_time, 'Freigabe der Lage')
-                    self._look_around_windows_used = 0
-                    self._look_around_total_turned = 0.0
-                    self._look_around_steps_used = 0
+                    self._look_around_ready_since = self._localization_time
+                    if not self._look_around_step_on():
+                        self._look_around_refill()
         elif self._require_localization and (
                 was_ready or not self._allow_localization_search):
             # Lokalisierungsverlust ist ein unmittelbarer, harter Gate-Stopp.

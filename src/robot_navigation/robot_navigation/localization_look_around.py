@@ -58,8 +58,9 @@ ringsum. Darum waehlt der Knoten je Fenster nach dem juengsten Scan:
   der Laser nichts;
 - die dritte Drehung bleibt fuer den Fall, dass vorn kein Platz ist.
 
-Hoechstens drei Drehungen und drei Schritte je Verlust; das Fahrtor zaehlt
-unabhaengig mit (allow_look_around_step). Ein Schritt vorwaerts endet
+Hoechstens drei Drehungen und drei Schritte; neue gibt es erst, wenn die Lage
+danach 30 s am Stueck freigegeben war. Das Fahrtor zaehlt unabhaengig mit
+(allow_look_around_step, LOOK_AROUND_REFILL_S). Ein Schritt vorwaerts endet
 ausserdem, wenn vorn weniger als 0,15 m frei sind, Amadeus schief faehrt
 oder die Raeder nicht folgen. Meldet das Fahrtor einen Halt der Radsensoren
 oder die Sperre nach einem Halt durch einen Menschen (``drive_status_topic``,
@@ -92,6 +93,7 @@ from robot_navigation import turn_area
 from robot_navigation.cmd_vel_mission_gate import (
     LOOK_AROUND_BLIND_SPEED_MPS,
     LOOK_AROUND_REAR_CORNER_M,
+    LOOK_AROUND_REFILL_S,
     ROOM_SCAN_MIN_VALID_POINTS,
     room_scan_plausible,
 )
@@ -186,7 +188,7 @@ REASON_ODOM_INVALID = 'Odometrie nicht endlich'
 REASON_NOT_STILL = 'Amadeus steht nicht still'
 REASON_TIMEOUT = 'Zeit für den Schritt abgelaufen'
 REASON_NO_ROOM = 'weder zum Drehen noch nach vorn genug Platz'
-REASON_USED_UP = 'Schritte für diesen Standortverlust aufgebraucht'
+REASON_USED_UP = 'kurze Bewegungen aufgebraucht'
 REASON_LANE = 'Weg nach vorn nicht mehr frei'
 REASON_FORWARD_STALL = 'Räder folgen beim Vorwärtsfahren nicht'
 REASON_SKEW = 'Amadeus fährt schief, hängt vielleicht an etwas'
@@ -371,8 +373,10 @@ class LookAroundStep:
         # Schritte vorwaerts und Zaehler seit der letzten Freigabe
         self.kind = 'turn'
         self.moved = 0.0               # Weg in Fahrtrichtung [m]
+        # Zaehler der Drehungen und Schritte seit der letzten langen Freigabe
         self.turns = 0
         self.forward_steps = 0
+        self._ready_since = None
         self.free_ahead = None         # freier Weg vor der Kontur [m]
         self._start_pose = None
         self._length = 0.0
@@ -453,7 +457,10 @@ class LookAroundStep:
         if self._ready and was is not True:
             # Freigabe: der Verlust ist vorbei, ein NOT-AUS darin vergessen.
             self.estop_latched = False
-            self.turns = self.forward_steps = 0
+            self._ready_since = now
+        elif not self._ready and was is True:
+            if now - self._ready_since >= LOOK_AROUND_REFILL_S:
+                self.turns = self.forward_steps = 0
         if self._ready and self.state in _ACTIVE:
             # Freigabe beendet das Umsehen sofort mit einer Null.
             return self._abort(now, REASON_READY)

@@ -21,6 +21,7 @@ from robot_navigation.relocalization_policy import (
     REFUSAL_PAUSE_S,
     STANDSTILL_TIME_S,
     STEP_REFUSALS_MAX,
+    STEPS_REFILL_S,
     VIEW_WAIT_S,
     PolicyInputs,
     RelocalizationPolicy,
@@ -65,6 +66,11 @@ class Beharrlich(Ablauf):
         self.erster_start_frei()
         self.fahren(1.2)
 
+    def lange_frei(self, dauer=STEPS_REFILL_S + 1.0):
+        ende = self.now + dauer
+        while self.now < ende:
+            self.takt(ready=True, loss='none', check_verdict='confirmed')
+
     def verlieren_und_nichts_finden(self):
         self.bis_auftrag(self.verlieren())
         return self.erschoepfen()
@@ -96,7 +102,7 @@ def test_gleich_nach_dem_start_sucht_er_mit_bewegung_weiter():
     out = a.finden()
     # Beim Start wird nichts "wieder"gefunden.
     assert out.reason == ''
-    assert (out.failed_orders, out.look_around_step) == (1, 0)
+    assert (out.failed_orders, out.look_around_step) == (1, 1)
 
 
 def test_ohne_die_neue_stufe_bleibt_es_beim_start_bei_der_bitte_um_hilfe():
@@ -135,11 +141,52 @@ def test_sechs_schritte_dann_hilfe_ohne_ende_der_suche():
     # Findet er sich dabei, ist alles wie nach jedem Wiederfinden.
     a.bis_auftrag(max_s=HELP_RETRY_S + 1.0)
     out = a.finden()
-    assert out.reason == 'Standort wiedergefunden'
-    assert out.look_around_step == 0 and out.help_reason == ''
-    a.fahren(1.2)
+    assert out.reason == 'Standort wiedergefunden' and out.help_reason == ''
+    a.lange_frei()
     out = a.verlieren_und_nichts_finden()
     assert out.phase == 'pausing' and out.step_follows
+    assert a.bis_fenster().look_around_step == 1
+
+
+def test_kurze_freigaben_geben_keine_neuen_bewegungen():
+    """Gegenprüfung 22.12.2026: Findet er sich falsch oder nur kurz, wanderte er sonst
+    ohne Standort weiter, sechs Bewegungen je Verlust."""
+    a = Beharrlich()
+    a.unterwegs()
+    for schritt in range(1, PERSISTENT_STEPS + 1):
+        out = a.verlieren_und_nichts_finden()
+        assert out.phase == 'pausing' and out.step_follows, schritt
+        assert a.bis_fenster().look_around_step == schritt
+        a.bis_auftrag(a.ergebnis('turned'))
+        a.finden()
+        a.fahren(1.2)                       # 12 s mit Freigabe
+    out = a.verlieren_und_nichts_finden()             # nur noch Suchen im Stand
+    assert out.phase == 'pausing' and not out.step_follows
+    a.bis_auftrag(out)
+    out = a.erschoepfen()
+    assert (out.phase, out.help_reason) == ('needs_help', 'steps_used')
+    assert len(a.fenster) == PERSISTENT_STEPS
+    # Er sucht im Stand weiter; fuellt sich das Kontingent, geht es wieder
+    a.bis_auftrag(max_s=HELP_RETRY_S + 1.0)
+    a.finden()
+    a.lange_frei()
+    out = a.verlieren_und_nichts_finden()
+    assert out.step_follows and a.bis_fenster().look_around_step == 1
+
+
+def test_auffuellen_nur_am_stueck():
+    """Zweimal 20 s mit einer Lücke dazwischen sind keine 30 s."""
+    a = Beharrlich()
+    a.unterwegs()
+    a.verlieren_und_nichts_finden()
+    a.bis_fenster()
+    a.bis_auftrag(a.ergebnis('turned'))
+    a.finden()
+    for _ in range(2):
+        a.lange_frei(20.0)
+        a.takt(ready=False, loss='occluded')
+    a.lange_frei(STEPS_REFILL_S - 1.0)
+    assert a.verlieren().look_around_step == 1
 
 
 def test_in_braucht_hilfe_gibt_nur_die_laufende_suche_frei():

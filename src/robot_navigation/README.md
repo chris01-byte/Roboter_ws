@@ -342,8 +342,11 @@ Alle Schalter Vorgabe `false`; gesetzt nur vom Start mit
   als frei (schwarze oder spiegelnde Flächen, Glas): In jedem Stück von 10°
   der Spur braucht mindestens die Hälfte der Strahlen ein Echo.
 - `cmd_vel_mission_gate`: `allow_look_around_step` lässt genau das durch
-  (eigene Grenzen 0,35 m, 10°, 10 s, drei je Verlust), auch vor der ersten
+  (eigene Grenzen 0,35 m, 10°, 10 s, drei von jeder Art), auch vor der ersten
   Freigabe und während eine Raumfahrt wartet. Rückwärts nie.
+- Das Kontingent (drei Drehungen, drei Schritte) füllt sich erst wieder auf,
+  wenn der Standort 30 s am Stück freigegeben war. Tor, Wächter und Knoten
+  zählen je für sich (`LOOK_AROUND_REFILL_S`, `STEPS_REFILL_S`).
 - Hat ein Mensch angehalten, bewegt sich **nichts von selbst, bis ein neuer
   Auftrag läuft**; gesucht wird dann nur im Stand. Das gilt nach einem NOT-AUS
   in der App, nach „Fahrt abbrechen“ und wenn die Motoren länger als 3 s

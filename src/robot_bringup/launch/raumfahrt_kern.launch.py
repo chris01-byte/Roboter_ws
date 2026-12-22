@@ -206,8 +206,9 @@
 #      nie endgueltig auf;
 #    - Umsehen-Knoten mit forward_step: ausser Drehungen (je 90 Grad) auch
 #      Stuecke von 0,15 bis 0,30 m gerade vorwaerts mit 0,05 m/s, nur wo der
-#      Laser vorn frei sieht; je Verlust hoechstens drei von jeder Art. Er
-#      liest den Zustand der Sensoren mit (drive_status_topic);
+#      Laser vorn frei sieht; hoechstens drei von jeder Art, neue erst nach
+#      30 s mit Standort. Er liest den Zustand der Sensoren mit
+#      (drive_status_topic);
 #    - Fahrtor mit allow_look_around_step: laesst genau diese Stuecke durch
 #      (eigene Grenzen 0,35 m, 10 Grad, 10 s) und Umsehen auch vor der ersten
 #      Freigabe und waehrend eine Raumfahrt wartet;

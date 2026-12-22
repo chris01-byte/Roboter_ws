@@ -80,6 +80,10 @@ LOOK_AROUND_TIMEOUT_S = 30.0
 # war jede Richtung einmal vorn, und kurze Stuecke vorwaerts; der
 # Umsehen-Knoten waehlt, das Fahrtor zaehlt selbst mit.
 PERSISTENT_STEPS = 6
+# Das Kontingent fuellt sich erst wieder auf, wenn die Lage so lange am Stueck
+# freigegeben war (wie LOOK_AROUND_REFILL_S im Fahrtor; ein Test haelt beide
+# gleich). Eine kurze, falsche Freigabe gibt keine neuen Bewegungen.
+STEPS_REFILL_S = 30.0
 # So lange wartet "Sicht verdeckt" im Stand auf freie Sicht; dann wird
 # trotzdem gesucht (der letzte bestaetigte Ort kann als Beleg reichen).
 VIEW_WAIT_S = 10.0
@@ -391,6 +395,7 @@ class RelocalizationPolicy:
         self._last_failure_no_fit = False
         self._pause_until: Optional[float] = None
         self._steps_used = 0
+        self._ready_since: Optional[float] = None
         self._turn_lock_code = ''
         self._turn_lock_text = ''
         self._episode_turns = False
@@ -512,6 +517,7 @@ class RelocalizationPolicy:
             if self._phase not in HOLD_PHASES or self._searching_in_help():
                 self._on_ready(i)
             return
+        self._release_over(i)
         if self._phase in ('localized', 'unchecked', 'occluded'):
             if i.loss in SEARCH_LOSSES:
                 self._begin_loss(i)
@@ -529,6 +535,14 @@ class RelocalizationPolicy:
             self._in_needs_help(i)
         if self._phase in ('lost', 'view_blocked'):
             self._before_order(i)
+
+    def _release_over(self, i: PolicyInputs) -> None:
+        """Freigabe weg: Beharrlich fuellt nur eine lange die Schritte auf."""
+        if (
+                self._ready_since is not None
+                and i.now - self._ready_since >= STEPS_REFILL_S):
+            self._steps_used = 0
+        self._ready_since = None
 
     def _on_unbidden(self, i: PolicyInputs) -> None:
         if self._phase == 'start':
@@ -579,7 +593,9 @@ class RelocalizationPolicy:
             self._order_accepted = False
             self._order_started_at = None
             self._orders_in_loss = 0
-            self._steps_used = 0
+            self._ready_since = i.now
+            if not self.persistent:
+                self._steps_used = 0
             self._turn_lock_code = ''
             self._turn_lock_text = ''
             self._episode_turns = False
@@ -636,7 +652,8 @@ class RelocalizationPolicy:
         self._moved_at = None
         self._contradicted = i.loss == 'refuted'
         self._orders_in_loss = 0
-        self._steps_used = 0
+        if not self.persistent:
+            self._steps_used = 0
         self._turn_lock_code = ''
         self._turn_lock_text = ''
         self._view_since = None

@@ -3008,7 +3008,7 @@ def test_beharrlich_nach_dem_start_kuendigt_an_bewegt_sich_und_findet():
         _knoten(lauf, window=1, result='turned')
         status = lauf.bis(lambda s: s['ready'], probe='confirmed')
         assert app(status) is None
-        assert status['relocalization']['look_around_step'] == 0
+        assert status['relocalization']['look_around_step'] == 1      # verbraucht
 
 
 def test_beharrlich_braucht_hilfe_ist_kein_ende():
