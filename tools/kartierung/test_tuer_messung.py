@@ -7,6 +7,7 @@ Die Nachrichten sind einfache Objekte, den Leser ersetzt der Test.
 import json
 import math
 from pathlib import Path
+import re
 import sys
 from types import SimpleNamespace as N
 
@@ -182,6 +183,50 @@ def test_bericht_nur_zahlen_und_json(spiele, tmp_path, monkeypatch, capsys):
     assert json.loads(ziel.read_text())['anfahrten'][0]['hindurch'] is True
     assert tm.main([str(tmp_path / 'fehlt')]) == 2
     assert 'nicht fertig' in capsys.readouterr().out
+
+
+def test_summe_je_klasse_von_tueren(spiele):
+    eng = spiele(rutsch=0.04, raeder_mehr=1.2)['anfahrten'][0]
+    klemmt = spiele(bis_y=1.5, steht_ab=130.0)['anfahrten'][0]
+    breit = dict(spiele()['anfahrten'][0], breite_m=0.75)
+    schmal, weit = tm.zusammen([eng, klemmt, breit])
+    assert (schmal['anfahrten'], schmal['hindurch']) == (2, 1)
+    assert (weit['anfahrten'], weit['hindurch']) == (1, 1)
+    # Anteile nach der Zahl der Scans, Rutschen nur, wo er über die Schwelle kam
+    n = eng['scans'] + klemmt['scans']
+    assert schmal['scans'] == n and schmal['gemessen_alt'] < 0.03
+    assert schmal['gemessen_neu'] == pytest.approx(
+        (eng['gemessen_neu'] * eng['scans'] + klemmt['gemessen_neu'] * klemmt['scans']) / n)
+    assert schmal['quer_m'] == [pytest.approx(0.04, abs=0.01)] * 2
+    assert schmal['raeder_zu_viel_m'] == pytest.approx(0.08, abs=0.03)
+    # wie viele Scans er gewartet hätte, als Anteil
+    a = dict(eng, luecke=dict(eng['luecke'], haette_gewartet=eng['scans'] // 2))
+    assert tm.zusammen([a])[0]['haette_gewartet'] == pytest.approx(0.5, abs=0.02)
+    text = tm.zusammen_text([schmal, weit])
+    assert 'Zusammen, Türen unter 0,72 m laut Karte: 2 Anfahrt(en), 1 hindurch' in text
+    assert 'Türen ab 0,72 m laut Karte: 1 Anfahrt(en), 1 hindurch' in text
+    assert re.search(r'gerutscht im Mittel \(Median\) [34],\d cm, höchstens [34],\d cm', text)
+    # an keiner Tür über die Schwelle gekommen: keine Zahl statt null
+    assert 'gerutscht' not in tm.zusammen_text(tm.zusammen([klemmt]))
+    assert tm.zusammen([]) == [] and tm.zusammen_text([]) == ''
+
+
+def test_mehrere_aufzeichnungen_mit_summe(spiele, tmp_path, capsys):
+    spiele()
+    ordner = [tmp_path / n / 'aufz' for n in ('lauf1', 'lauf2', 'laeuft_noch')]
+    for o in ordner:
+        o.mkdir(parents=True)
+    for o in ordner[:2]:
+        (o / 'metadata.yaml').write_text('x')
+    ziel = tmp_path / 'aus.json'
+    assert tm.main([str(o) for o in ordner] + ['--json', str(ziel)]) == 2   # eine fehlt
+    text = capsys.readouterr().out
+    assert '== Aufzeichnung 2 von 3: ' in text and 'lauf2/aufz' in text
+    assert str(tmp_path) not in text                                    # kein ganzer Pfad
+    assert text.count(tm.STAND) == 2 and 'nicht fertig' in text
+    assert 'Zusammen, Türen unter 0,72 m laut Karte: 2 Anfahrt(en), 2 hindurch' in text
+    e = json.loads(ziel.read_text())
+    assert len(e['aufzeichnungen']) == 2 and e['zusammen'][0]['hindurch'] == 2
 
 
 def test_ohne_karte_oder_wege_ein_fehler(monkeypatch, tmp_path):

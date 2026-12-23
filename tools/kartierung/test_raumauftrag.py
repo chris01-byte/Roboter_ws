@@ -398,7 +398,7 @@ class RegelnTest(unittest.TestCase):
         """KONZEPT 10.42: mit weiterfahren:=true liest der mission_manager /cmd_vel mit (er merkt
         daran, dass die Räder trotz Befehl stehen); er bewegt nichts, also bleibt „ohne Antrieb“
         belegt. Jeder andere Empfänger ist weiter ein Grund, auch ein ähnlicher Name."""
-        self.assertEqual(ra.MITLESER, ('mission_manager',))
+        self.assertEqual(ra.MITLESER, ('mission_manager', 'freikommen', 'tuerweg_planer'))
         frei = self.pruefe(ohne_antrieb=True, cmd_vel_empfaenger=('mission_manager',))
         self.assertFrei(frei)
         self.assertIn('Antrieb: aus (nur der Leser der Radsensoren läuft); Empfänger /cmd_vel: 0',
@@ -452,6 +452,18 @@ class FahrbefehleTest(unittest.TestCase):
         # KONZEPT 10.42: der mission_manager mit weiterfahren:=true
         self.assertEqual(ra.empfaenger_text(['base_hardware', 'mission_manager']),
                          'Empfänger /cmd_vel: 1 (base_hardware); mitlesend: mission_manager')
+        # KONZEPT 10.44: mit beiden Paketen merken zwei Knoten daran eine Klemme
+        self.assertEqual(ra.empfaenger_text(['freikommen', 'base_hardware', 'mission_manager',
+                                             'tuerweg_planer']),
+                         'Empfänger /cmd_vel: 1 (base_hardware); '
+                         'mitlesend: freikommen, mission_manager, tuerweg_planer')
+
+    def test_mitleser_wie_im_pruefwerkzeug(self):
+        """Wer mit beiden Paketen /cmd_vel mitliest, weiß raumfahrt_pruefen.py; zählte ihn dieses
+        Werkzeug als Empfänger, bräche ein Auftrag „genau ein Empfänger“ unnötig ab."""
+        import raumfahrt_pruefen as rf
+        self.assertEqual(set(ra.MITLESER),
+                         {'mission_manager', *rf.ZURUECK_EMPFAENGER['/cmd_vel']})
 
 
 class OdometrieTest(unittest.TestCase):

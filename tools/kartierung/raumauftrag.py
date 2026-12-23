@@ -30,7 +30,8 @@ Betriebsarten (genau eine):
     (base_hardware), der Leser der Radsensoren läuft, niemand empfängt
     /cmd_vel (nur mitlesen dürfen Werkzeuge und der mission_manager; er
     merkt mit weiterfahren:=true daran, dass die Räder trotz Befehl stehen,
-    KONZEPT 10.42). Sonst ABGELEHNT, nichts gesendet.
+    KONZEPT 10.42; ebenso freikommen und tuerweg_planer, KONZEPT 10.44).
+    Sonst ABGELEHNT, nichts gesendet.
     Dann genau einmal auf /mission_manager/command_json
     ``{"type":"go_to_room","room":<Name>,"room_id":<ID>}`` (Name und ID wie
     im Raumspeicher) und beobachten wie ``--beobachten`` (Vorgabe 60 s), bis
@@ -141,8 +142,10 @@ EIGENER_PRAEFIX = 'raumauftrag_'
 BEOBACHTER = (EIGENER_PRAEFIX, 'raumfahrt_pruefen_', 'kartiersitzung_', '_ros2cli_',
               'raumfahrt_messung_')
 # Knoten der Raumfahrt, die /cmd_vel nur mitlesen, also keine Räder bewegen: der
-# mission_manager mit weiterfahren:=true (antriebsbefehl_topic, KONZEPT 10.42).
-MITLESER = (MISSION_KNOTEN,)
+# mission_manager mit weiterfahren:=true (antriebsbefehl_topic, KONZEPT 10.42), dazu mit
+# annaeherung:=true und freikommen:=true die Knoten freikommen und tuerweg_planer (sie
+# merken daran eine Klemme, KONZEPT 10.44; ein Test vergleicht mit raumfahrt_pruefen.py).
+MITLESER = (MISSION_KNOTEN, 'freikommen', 'tuerweg_planer')
 GO_TO_ROOM_ECHT = 'nav2_explicit_opt_in'      # mission_manager.execution_policy
 
 # Zeiten [s]

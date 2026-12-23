@@ -573,6 +573,11 @@ eine Freigabe von heute „in der Zukunft“ und sperrt – dann die Uhr richten
 nicht das Datum. Eine ältere Freigabe wird mit neuem Datum neu festgehalten.
 Das alte Muster „(mit Antrieb)“ ohne Datum gibt nichts mehr frei.
 
+Gibt Christopher erst vor Ort frei (seit K-6x), endet die Überschrift bis dahin
+mit „(mit Antrieb, Freigabe folgt vor Ort)“ und sperrt jeden Start mit Antrieb.
+Der Auftrag enthält dann den Schritt, der nach seiner Antwort das Datum dieses
+Tages einträgt, und den, der es am Ende des Tages wieder herausnimmt.
+
 Zusätzlich sperren weiterhin „ohne Antrieb“, „motorlos“, „nur lesen“ und diese
 starken Sperren (ganze Wörter, Groß/klein egal, auch vor der Freigabe):
 kein, keine, keiner, keinen, keinem, keines; „nicht“ vor einem Verb der
@@ -1883,6 +1888,12 @@ nötig, nur die geladene ROS-Umgebung (`rosbag2_py`):
 python3 tools/kartierung/tuer_messung.py "$D/aufz" --json "$D/tueren.json"
 ```
 
+Mehrere Aufzeichnungen hintereinander angeben geht auch. Am Ende steht je
+Klasse von Türen (unter 0,72 m laut Karte und darüber) eine Zeile
+„Zusammen, Türen …“: Anfahrten, wie viele hindurch, Anteil der gemessenen
+Scans, Rutschen im Mittel und höchstens. Die Regel lädt das Werkzeug immer aus
+diesem Quellbaum, auch wenn noch die Umgebung eines älteren Builds geladen ist.
+
 | Zeile | Was sie beantwortet |
 |---|---|
 | Mittellinie gemessen: bis K-6w … %, heute … % | Hätte die berichtigte Messung an denselben Scans getragen? |
@@ -1892,8 +1903,9 @@ python3 tools/kartierung/tuer_messung.py "$D/aufz" --json "$D/tueren.json"
 
 Gedacht für die Aufzeichnungen von K-6v und K-6w, bevor das Türpaket am
 Roboter fährt, und danach zum Vergleich vor und nach dem Gummi auf der
-Schwelle. Getestet nur mit gespielten Aufzeichnungen
-(`test_tuer_messung.py`), an echten noch nicht.
+Schwelle. Getestet mit gespielten Aufzeichnungen
+(`test_tuer_messung.py`) und an einer Aufzeichnung der vollen Simulation
+(84 MB in wenigen Sekunden); an denen vom Roboter noch nicht.
 
 ### Antriebsprobe Richtungswechsel, aufgebockt (K-6h, 11.12.2026)
 

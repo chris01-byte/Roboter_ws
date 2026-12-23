@@ -16,6 +16,7 @@ import math
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace as N
 import unittest
 
 import yaml
@@ -310,6 +311,7 @@ def beide(stufe='suchen', antrieb=False):
         'Annaeherung.visualize': True,
         'Annaeherung.polygon_pub_topic': '/kollisionsmonitor_sicht',
         'StopKontur.points': [0.31, 0.23, 0.31, -0.23, -0.11, -0.23, -0.11, 0.23]})
+    b['monitor_sicht'] = {'anzahl': 80, 'voll': 80, 'luecke_s': 0.06}
     return b
 
 
@@ -350,6 +352,49 @@ class BeideTest(unittest.TestCase):
                 self.assertIn('Kontur für den und vom Kollisionsmonitor, Erlaubnis zum '
                               'Zurücksetzen', text)
                 self.assertIn('Laserpunkte in der gepolsterten Kontur (Annäherung): 0', text)
+                self.assertIn('Kontur, mit der der Kollisionsmonitor rechnet '
+                              '(/kollisionsmonitor_sicht): 80 Meldung(en), davon 80 mit der '
+                              'vollen; längste Lücke 0,06 s', text)
+
+    def test_meldung_des_monitors(self):
+        """Ohne sie ließe das Fahrtor nichts durch: Das soll schon im Stand auffallen, nicht erst
+        bei der ersten Fahrt. Eine Lücke ist nur ein Hinweis, eine Rückfahrt kein Fehler."""
+        def pruefe(sicht, aktiv=False):
+            b = beide()
+            b['monitor_sicht'] = sicht
+            b['freikommen_tor_stand'] = dict(b['freikommen_tor_stand'], aktiv=aktiv)
+            return bewerte_beide(b)
+        for sicht in (None, {'anzahl': 0, 'voll': 0, 'luecke_s': 4.0}):
+            bereit, zeilen = pruefe(sicht)
+            self.assertFalse(bereit)
+            self.assertIn('der Kollisionsmonitor meldet seine Kontur nicht', zeilen[-1])
+        nie_voll = {'anzahl': 80, 'voll': 0, 'luecke_s': 0.06}
+        bereit, zeilen = pruefe(nie_voll)
+        self.assertFalse(bereit)
+        self.assertIn('rechnet nicht mit der vollen Kontur', zeilen[-1])
+        self.assertTrue(pruefe(nie_voll, aktiv=True)[0])
+        bereit, zeilen = pruefe({'anzahl': 60, 'voll': 60, 'luecke_s': 0.72})
+        self.assertTrue(bereit)
+        self.assertTrue(any(z.startswith('Hinweis: Diese Meldung blieb bis zu 0,72 s aus')
+                            for z in zeilen))
+
+    def test_meldung_auswerten_wie_das_fahrtor(self):
+        from robot_navigation import cmd_vel_mission_gate as tor, monitor_kontur
+
+        def polygon(punkte):
+            return N(polygon=N(points=[N(x=x, y=y) for x, y in punkte]))
+        p = monitor_kontur.VOLL_PUNKTE
+        voll = [tuple(p[i:i + 2]) for i in range(0, len(p), 2)]
+        for punkte in (voll, voll[:3], [(0.05, y) if x > 0 else (x, y) for x, y in voll], []):
+            self.assertEqual(rp.kontur_ist_voll(polygon(punkte)), tor.kontur_ist_voll(punkte))
+        self.assertTrue(rp.kontur_ist_voll(polygon(voll)))
+        self.assertFalse(rp.kontur_ist_voll(N()))
+        self.assertEqual(rp.ZURUECK_SICHT_ALTER_S, tor.FREIKOMMEN_KONTUR_ALTER_S)
+        s = rp.sicht_auswerten([(9.0, True), (10.1, True), (10.2, False), (10.9, True)], 10.0, 12.0)
+        self.assertEqual((s['anzahl'], s['voll']), (3, 2))
+        self.assertAlmostEqual(s['luecke_s'], 1.1)                  # nach der letzten
+        self.assertEqual(rp.sicht_auswerten([], 10.0, 14.0),
+                         {'anzahl': 0, 'voll': 0, 'luecke_s': 4.0})
 
     def test_jede_abweichung_ein_grund(self):
         def setze(name, schluessel, wert):

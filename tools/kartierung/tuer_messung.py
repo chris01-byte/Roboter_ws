@@ -19,6 +19,8 @@ Nur lesend, kein ROS-Knoten; braucht rosbag2_py und die Pakete dieses Stands
 
     source /opt/ros/humble/setup.bash && source install/setup.bash
     python3 tools/kartierung/tuer_messung.py "$D/aufz" --json "$D/tueren.json"
+
+Mehrere Aufzeichnungen nacheinander gehen auch; am Ende steht dann die Summe über alle.
 """
 
 import argparse
@@ -325,20 +327,73 @@ def bericht_text(e: dict) -> str:
     return '\n'.join(z) + '\n'
 
 
+def zusammen(anfahrten) -> list:
+    """Je Klasse von Türen (unter NUR_GERADE_M laut Karte und darüber) eine Summe."""
+    ep, _tw = einparken()
+    aus = []
+    for name, dazu in ((f'unter {ep.NUR_GERADE_M:.2f} m', lambda b: b < ep.NUR_GERADE_M),
+                       (f'ab {ep.NUR_GERADE_M:.2f} m', lambda b: b >= ep.NUR_GERADE_M)):
+        teil = [a for a in anfahrten if dazu(a['breite_m'])]
+        if not teil:
+            continue
+        scans = sum(a['scans'] for a in teil)
+        quer = [abs(a['schwelle']['quer_m']) for a in teil if 'quer_m' in a['schwelle']]
+        leer = [a['schwelle']['raeder_m'] - a['schwelle']['karte_m'] for a in teil
+                if 'raeder_m' in a['schwelle']]
+        aus.append({
+            'name': name, 'anfahrten': len(teil), 'hindurch': sum(a['hindurch'] for a in teil),
+            'scans': scans,
+            'gemessen_alt': sum(a['gemessen_alt'] * a['scans'] for a in teil) / scans,
+            'gemessen_neu': sum(a['gemessen_neu'] * a['scans'] for a in teil) / scans,
+            'haette_gewartet': sum(a['luecke'].get('haette_gewartet', 0) for a in teil) / scans,
+            'quer_m': [float(np.median(quer)), float(max(quer))] if quer else None,
+            'raeder_zu_viel_m': float(max(leer)) if leer else None})
+    return aus
+
+
+def zusammen_text(summen) -> str:
+    z = []
+    for s in summen:
+        zeile = (f"Zusammen, Türen {s['name']} laut Karte: {s['anfahrten']} Anfahrt(en), "
+                 f"{s['hindurch']} hindurch; Mittellinie gemessen: bis K-6w "
+                 f"{s['gemessen_alt'] * 100:.0f} %, heute {s['gemessen_neu'] * 100:.0f} % von "
+                 f"{s['scans']} Scans; „dort steht etwas“ bei {s['haette_gewartet'] * 100:.1f} %")
+        if s['quer_m']:
+            zeile += (f"; seitlich gerutscht im Mittel (Median) {s['quer_m'][0] * 100:.1f} cm, "
+                      f"höchstens {s['quer_m'][1] * 100:.1f} cm")
+        if s['raeder_zu_viel_m'] is not None:
+            zeile += ('; Räder zählten an der Schwelle höchstens '
+                      f"{s['raeder_zu_viel_m'] * 100:.0f} cm zu viel")
+        z.append(zeile.replace('.', ','))
+    return ''.join(x + '\n' for x in z)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    p.add_argument('aufzeichnung', type=Path)
+    p.add_argument('aufzeichnung', type=Path, nargs='+')
     p.add_argument('--json', type=Path, default=None)
     args = p.parse_args(argv)
-    if not (args.aufzeichnung / 'metadata.yaml').exists():
-        print('Die Aufzeichnung ist nicht fertig (metadata.yaml fehlt).')
-        return 2
-    e = auswerten(args.aufzeichnung)
-    print(bericht_text(e), end='')
+    rueckgabe, alle = 0, []
+    for n, pfad in enumerate(args.aufzeichnung, 1):
+        if len(args.aufzeichnung) > 1:
+            print(f'== Aufzeichnung {n} von {len(args.aufzeichnung)}: '
+                  f"{'/'.join(pfad.resolve().parts[-3:])}", flush=True)
+        if not (pfad / 'metadata.yaml').exists():
+            print('Die Aufzeichnung ist nicht fertig (metadata.yaml fehlt).', flush=True)
+            rueckgabe = 2
+            continue
+        e = auswerten(pfad)
+        print(bericht_text(e), end='', flush=True)
+        rueckgabe = max(rueckgabe, 1 if e.get('fehler') else 0)
+        alle.append(e)
+    summen = zusammen([a for e in alle for a in e['anfahrten']])
+    print(zusammen_text(summen), end='')
     if args.json:
-        args.json.write_text(json.dumps(e, ensure_ascii=False, indent=1, default=float),
+        inhalt = alle[0] if len(args.aufzeichnung) == 1 and alle else {
+            'aufzeichnungen': alle, 'zusammen': summen}
+        args.json.write_text(json.dumps(inhalt, ensure_ascii=False, indent=1, default=float),
                              encoding='utf-8')
-    return 1 if e.get('fehler') else 0
+    return rueckgabe
 
 
 if __name__ == '__main__':

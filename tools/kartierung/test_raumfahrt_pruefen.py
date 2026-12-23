@@ -6694,6 +6694,40 @@ class HeckBestaetigtTest(unittest.TestCase):
                 vor.assert_not_called()
 
 
+# Überschrift eines Auftrags, dessen Fahrt erst vor Ort freigegeben wird (seit K-6x): Sie
+# sperrt den Antrieb, bis der Agent am Jetson nach der Antwort das Datum einträgt.
+VOR_ORT = '(mit Antrieb, Freigabe folgt vor Ort)'
+VOR_ORT_DATUM = 'freigegeben am {datetime.date.today():%d.%m.%Y}'
+
+
+def auftrag_maengel(text: str) -> list:
+    """Startet der Auftrag mit Antrieb: Ist seine Überschrift an dem Tag frei, an dem sie
+    gebraucht wird? Gründe dagegen, leer = in Ordnung.
+
+    Mit datierter Freigabe zählt der Tag „Festgehalten am TT.MM.JJJJ“. Endet die Überschrift
+    mit VOR_ORT, muss sie jetzt sperren, der Schritt im Text stehen, der das Datum einträgt,
+    und sie mit Datum frei sein."""
+    if not re.search(r'start_raumfahrt\.sh[^\n]*--antrieb', text):
+        return []
+    titel = next(z.strip() for z in text.splitlines() if z.startswith('#'))
+    tag = re.search(r'Festgehalten am ([0-9]{2})\.([0-9]{2})\.([0-9]{4})', text)
+    if tag is None:
+        return ['Auftrag mit Antrieb ohne „Festgehalten am TT.MM.JJJJ“']
+    heute = date(int(tag.group(3)), int(tag.group(2)), int(tag.group(1)))
+    schritt = f"'{VOR_ORT}'" in text and VOR_ORT_DATUM in text
+    if titel.endswith(VOR_ORT):
+        if not rp.auftrag_gruende(titel, heute):
+            return ['die Überschrift sperrt den Antrieb nicht']
+        if not schritt:
+            return ['der Schritt fehlt, der nach der Freigabe vor Ort das Datum einträgt']
+        titel = titel[:-len(VOR_ORT)] + f'(mit Antrieb, freigegeben am {heute:%d.%m.%Y})'
+    elif schritt:                                     # das Datum ist schon eingetragen
+        neu = re.search(r'freigegeben am ([0-9]{2})\.([0-9]{2})\.([0-9]{4})\)$', titel)
+        if neu:
+            heute = date(int(neu.group(3)), int(neu.group(2)), int(neu.group(1)))
+    return rp.auftrag_gruende(titel, heute)
+
+
 class StartskriptTest(unittest.TestCase):
     """Das echte start_raumfahrt.sh in einem nachgebauten Stand.
 
@@ -7562,17 +7596,38 @@ class StartskriptTest(unittest.TestCase):
         """K-6i (11.12.2026): Der Auftrag hieß „… (mit Antrieb)“ ohne Datum; der
         erste Start am Jetson war darum NICHT FREI. Startet der aktuelle Auftrag
         die Raumfahrt mit Antrieb (start_raumfahrt.sh … --antrieb im Text), muss
-        seine Überschrift am Tag „Festgehalten am TT.MM.JJJJ“ frei sein. Aufträge
-        ohne diesen Start (keiner, ohne Antrieb, aufgebockt) sind nicht gemeint."""
-        text = rp.AUFTRAG.read_text(encoding='utf-8')
-        if not re.search(r'start_raumfahrt\.sh[^\n]*--antrieb', text):
-            return
-        titel = rp.auftrag_titel(rp.AUFTRAG)
-        self.assertIsNotNone(titel)
-        tag = re.search(r'Festgehalten am ([0-9]{2})\.([0-9]{2})\.([0-9]{4})', text)
-        self.assertIsNotNone(tag, 'Auftrag mit Antrieb ohne „Festgehalten am TT.MM.JJJJ“')
-        festgehalten = date(int(tag.group(3)), int(tag.group(2)), int(tag.group(1)))
-        self.assertEqual(rp.auftrag_gruende(titel, festgehalten), [], titel)
+        seine Überschrift an dem Tag frei sein, an dem sie gebraucht wird
+        (auftrag_maengel). Aufträge ohne diesen Start (keiner, ohne Antrieb,
+        aufgebockt) sind nicht gemeint."""
+        self.assertEqual(auftrag_maengel(rp.AUFTRAG.read_text(encoding='utf-8')), [])
+
+    def test_auftrag_maengel(self):
+        """Datierte Freigabe wie bisher; oder (K-6x) bis zur Freigabe vor Ort gesperrt, dann
+        steht der Schritt im Auftrag, der das Datum einträgt."""
+        start = 'nohup bash tools/kartierung/start_raumfahrt.sh --steht-still --antrieb\n'
+        kopf = rp.AUFTRAG_KOPF + 'K-6x – Probe '
+
+        def text(ende, tag='Festgehalten am 23.12.2026.', schritt=''):
+            return f'{kopf}{ende}\n\n{tag}\n{schritt}{start}'
+
+        schritt = f"alt = '{VOR_ORT}'\n{VOR_ORT_DATUM}\n"
+        self.assertEqual(auftrag_maengel('# Aktueller Auftrag der Handkartierung: keiner\n'), [])
+        self.assertEqual(auftrag_maengel(text('(mit Antrieb, freigegeben am 23.12.2026)')), [])
+        self.assertEqual(auftrag_maengel(text(VOR_ORT, schritt=schritt)), [])
+        # am Tag der Fahrt eingetragen, später als „Festgehalten“
+        self.assertEqual(auftrag_maengel(text('(mit Antrieb, freigegeben am 27.12.2026)',
+                                              schritt=schritt)), [])
+        for schlecht, wort in (
+                (text('(mit Antrieb)'), 'Freigabe mit Datum fehlt'),              # K-6i
+                (text('(mit Antrieb, freigegeben am 27.12.2026)'), 'Zukunft'),
+                (text(VOR_ORT), 'Schritt'),
+                (text(VOR_ORT, tag='', schritt=schritt), 'Festgehalten'),
+                (text('und K-6w ' + VOR_ORT, schritt=schritt), 'mehr als eine Stufe'),
+                (text('ohne Antrieb ' + VOR_ORT, schritt=schritt), 'ohne Antrieb')):
+            with self.subTest(auftrag=schlecht):
+                self.assertIn(wort, ' | '.join(auftrag_maengel(schlecht)))
+        # solange die Freigabe folgt, bleibt der Antrieb gesperrt (Produkt unverändert)
+        self.assertTrue(rp.auftrag_gruende(kopf + VOR_ORT, date(2026, 12, 23)))
 
     def test_drehgrenze_wie_im_profil_der_raumfahrt(self):
         """K-6i: Die geprüfte Drehgrenze ist die aus nav2_raumfahrt.yaml."""

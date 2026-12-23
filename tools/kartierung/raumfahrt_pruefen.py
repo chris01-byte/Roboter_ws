@@ -280,7 +280,10 @@ Betriebsarten:
     gleich der gepolsterten Kontur, beide und der Laser eingeschaltet), sonst
     ein Grund. Gezählt werden die Laserpunkte in der gepolsterten Kontur: ab
     ANNAEHERUNG_HALT_AB hält die Annäherung jede Bewegung an (Grund, auch für die
-    eigene Kontur). ``--vor-start``: eine Zeile mehr; die beiden Dateien gegen
+    eigene Kontur). Zusammen mit ``--freikommen`` dazu: Meldet der
+    Kollisionsmonitor laufend, dass er mit der vollen Kontur rechnet
+    (ZURUECK_SICHT)? Sonst ließe das Fahrtor Amadeus nicht losfahren (Grund).
+    ``--vor-start``: eine Zeile mehr; die beiden Dateien gegen
     diesen Stand (Pflicht). Ohne die Option gilt StopVorne wie vorher (ein
     Kollisionsmonitor mit Annäherung ist dann ein Grund).
 
@@ -1357,6 +1360,9 @@ ZURUECK_KNOTEN = 'monitor_kontur'
 ZURUECK_KONTUR = '/kollisionsmonitor_kontur'
 ZURUECK_SICHT = '/kollisionsmonitor_sicht'
 ZURUECK_ERLAUBNIS = '/tuerweg/rueckzug_json'
+# So alt darf diese Meldung im Fahrtor höchstens sein (FREIKOMMEN_KONTUR_ALTER_S), sonst
+# hält es an; der Monitor meldet mit jedem Fahrbefehl (20 Hz, auch im Stand)
+ZURUECK_SICHT_ALTER_S = 0.5
 ZURUECK_STOPKONTUR = ((0.31, 0.23), (0.31, -0.23), (-0.11, -0.23), (-0.11, 0.23))
 ZURUECK_MONITOR_SOLL = {'Annaeherung.footprint_topic': ZURUECK_KONTUR,
                         'Annaeherung.visualize': True,
@@ -4344,6 +4350,51 @@ def _monitor_annaeherung(b: dict, zeilen: list, gruende: list,
     return polygon, grenze
 
 
+def kontur_ist_voll(nachricht) -> bool:
+    """geometry_msgs/PolygonStamped: Ist das die ganze gepolsterte Kontur (wie
+    cmd_vel_mission_gate.kontur_ist_voll)?"""
+    try:
+        punkte = [(float(p.x), float(p.y)) for p in nachricht.polygon.points]
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return len(punkte) == len(ANNAEHERUNG_KONTUR) and all(
+        abs(a - c) <= 1e-3 and abs(b - d) <= 1e-3
+        for (a, b), (c, d) in zip(punkte, ANNAEHERUNG_KONTUR))
+
+
+def sicht_auswerten(folge, beginn: float, ende: float) -> dict:
+    """Meldungen (Zeit, volle Kontur?) zwischen beginn und ende: Anzahl, davon voll, längste
+    Lücke (auch vor der ersten und nach der letzten)."""
+    im = [(t, voll) for t, voll in folge if beginn <= t <= ende]
+    zeiten = [beginn, *(t for t, _ in im), ende]
+    return {'anzahl': len(im), 'voll': sum(1 for _, voll in im if voll),
+            'luecke_s': max(b - a for a, b in zip(zeiten, zeiten[1:]))}
+
+
+def _zurueck_sicht(b: dict, zeilen: list, gruende: list) -> None:
+    """Beide Pakete zusammen: Meldet der Kollisionsmonitor laufend, dass er mit der vollen
+    Kontur rechnet? Ohne diese Meldung lässt das Fahrtor nichts durch, und Amadeus führe nie
+    los. ``b['monitor_sicht']`` (sicht_auswerten); während einer Rückfahrt ist die Kontur
+    zu Recht kleiner."""
+    s = b.get('monitor_sicht') or {'anzahl': 0, 'voll': 0, 'luecke_s': None}
+    tor = freikommen_tor_stand(b.get('freikommen_tor_stand')) or {}
+    zeilen.append(
+        f'Kontur, mit der der Kollisionsmonitor rechnet ({ZURUECK_SICHT}): {s["anzahl"]} '
+        f'Meldung(en), davon {s["voll"]} mit der vollen'
+        + (f'; längste Lücke {zahl(s["luecke_s"])} s' if s['anzahl'] else ''))
+    if not s['anzahl']:
+        gruende.append(f'der Kollisionsmonitor meldet seine Kontur nicht ({ZURUECK_SICHT}); das '
+                       'Fahrtor ließe Amadeus nicht losfahren')
+    elif not s['voll'] and not tor.get('aktiv'):
+        gruende.append('der Kollisionsmonitor rechnet nicht mit der vollen Kontur '
+                       f'({ZURUECK_SICHT}, Kontur von {ZURUECK_KNOTEN}); das Fahrtor ließe '
+                       'Amadeus nicht losfahren')
+    elif s['luecke_s'] > ZURUECK_SICHT_ALTER_S:
+        zeilen.append(f'Hinweis: Diese Meldung blieb bis zu {zahl(s["luecke_s"])} s aus; ab '
+                      f'{zahl(ZURUECK_SICHT_ALTER_S)} s hält das Fahrtor Amadeus so lange an '
+                      '(kein Grund)')
+
+
 def _glaetter_gegen_produkt(live: dict, soll: dict) -> list[str]:
     """Abweichungen des laufenden velocity_smoother vom Produkt (je Wert und Achse).
 
@@ -5261,6 +5312,8 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     # Paket Annäherung: der andere Kollisionsmonitor (ohne die Option wie vorher)
     if annaeherung:
         polygon, grenze = _monitor_annaeherung(b, zeilen, gruende, freikommen)
+        if freikommen:
+            _zurueck_sicht(b, zeilen, gruende)
         if not einparken:
             gruende.append(ANNAEHERUNG_GRUND)
     else:
@@ -5693,6 +5746,13 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
             knoten.create_subscription(
                 String, FREIKOMMEN_STAND,
                 lambda m: merke('freikommen_stand', als_json(m.data)), fest)
+        sicht: list = []
+        if freikommen and annaeherung:
+            # Womit der Kollisionsmonitor rechnet (_zurueck_sicht), je Fahrbefehl eine Meldung
+            from geometry_msgs.msg import PolygonStamped
+            knoten.create_subscription(
+                PolygonStamped, ZURUECK_SICHT,
+                lambda m: sicht.append((time.monotonic(), kontur_ist_voll(m))), normal)
         if wiederfinden != 'aus':
             # Letzte Probe der laufenden Lageprüfung (QoS wie der Lokalisierer sendet)
             knoten.create_subscription(String, LAGEPRUEFUNG,
@@ -5714,6 +5774,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
             drehen_bis(beginn + sammeln_s)
             sekunden = time.monotonic() - beginn
             anzahl = dict(zaehler)                          # Fenster zu: Raten zählen bis hier
+            monitor_sicht = sicht_auswerten(sicht, beginn, beginn + sekunden)
 
             eigen = knoten.get_name()
 
@@ -5905,6 +5966,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                 'freikommen_tor_stand_alter_s': alter('freikommen_tor_stand'),
                 'freikommen_stand': wert('freikommen_stand'),
                 'freikommen_stand_alter_s': alter('freikommen_stand'),
+                'monitor_sicht': monitor_sicht,
                 'rueckwaerts_probe': getattr(freikommen_spur, 'RUECKWAERTS_PROBE', None),
             }
 
