@@ -48,6 +48,17 @@
 #    Alle anderen Werte wie „Durchfahrt“ (nav2_einparken.yaml); ein
 #    Vertragstest hält das fest.
 #
+# 3. Zweiter Rechenweg des Planers (planner_server, „GridBasedVoll“, KONZEPT
+#    10.44): derselbe Planer mit denselben Werten, aber ohne die Abkürzung
+#    A* (use_astar false). NavFn findet an einzelnen Stellen keinen Weg,
+#    obwohl es einen gibt („Failed to create a plan from potential when a
+#    legal potential was found“; am Roboter in K-6j, in der Simulation in 19
+#    von 116 Läufen), und zwar immer wieder, solange Amadeus dort steht. Am
+#    Roboter scheiterte im August Dijkstra, wo A* gelang
+#    (nav2_params_real.yaml); in der Simulation ist es umgekehrt. Scheitert
+#    der erste, fragt der Knoten tuerweg_planer darum den zweiten. Der erste
+#    bleibt, wie er ist.
+#
 # Rückfall: annaeherung:=false (Vorgabe).
 # =====================================================================
 controller_server:
@@ -71,6 +82,15 @@ controller_server:
       # prüft nicht selbst; Knoten und Kollisionsmonitor prüfen (Kopf)
       use_collision_detection: false
       allow_reversing: false
+
+planner_server:
+  ros__parameters:
+    planner_plugins: ["GridBased", "GridBasedVoll"]
+    GridBasedVoll:
+      plugin: "nav2_navfn_planner/NavfnPlanner"
+      tolerance: 0.3
+      use_astar: false
+      allow_unknown: false
 
 global_costmap:
   global_costmap:

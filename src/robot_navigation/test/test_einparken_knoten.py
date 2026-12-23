@@ -52,6 +52,8 @@ class PlanerNachgestellt(Node):
         self.versperrt = lambda start, ziel: False    # dann scheitert der Planer
         self.um_die_ecke = None       # von -> Punkte: voller Weg aus dem Flur zum ZIEL
         self.aufrufe = []
+        self.kennungen = []           # planner_id je Aufruf
+        self.kennungen_zu = set()     # dieser Rechenweg findet nichts
         self.gueltig = True
         self.pruefungen = 0
         gruppe = ReentrantCallbackGroup()
@@ -65,7 +67,8 @@ class PlanerNachgestellt(Node):
         start = (a.start.pose.position.x, a.start.pose.position.y) if a.use_start else None
         ziel = (a.goal.pose.position.x, a.goal.pose.position.y)
         self.aufrufe.append((start, ziel))
-        if self.versperrt(start, ziel):
+        self.kennungen.append(a.planner_id)
+        if a.planner_id in self.kennungen_zu or self.versperrt(start, ziel):
             auftrag.abort()
             return ComputePathToPose.Result()
         von = start or self.jetzt
@@ -133,11 +136,19 @@ class Anlage:
 
     def verbunden(self):
         """Haben sich Kunde, Knoten und Planer gefunden (DDS)? Unter hoher Last manchmal
-        nicht."""
-        return (self.kunde.wait_for_server(timeout_sec=10.0)
-                and self.knoten._planer.wait_for_server(timeout_sec=10.0)
-                and (self.knoten.art != 'einparken'
-                     or self.pruef_kunde.wait_for_service(timeout_sec=10.0)))
+        nicht. Danach gelten sie als da: Reste der vorigen Tests zählen bei DDS noch einige
+        Sekunden mit, und während sie verschwinden, gilt auch der echte Planer zwischendurch
+        als nicht da, obwohl er antwortet."""
+        einparken = self.knoten.art == 'einparken'
+        warten = [(self.kunde, 'wait_for_server'), (self.knoten._planer, 'wait_for_server')]
+        if einparken:
+            warten += [(self.pruef_kunde, 'wait_for_service'),
+                       (self.knoten._pruefer, 'wait_for_service')]
+        if not all(getattr(k, name)(timeout_sec=10.0) for k, name in warten):
+            return False
+        for k, name in warten:
+            setattr(k, name, lambda timeout_sec=None: True)
+        return True
 
     def warte(self, bedingung, frist_s=10.0):
         ende = time.monotonic() + frist_s
@@ -1265,6 +1276,34 @@ def test_annaeherung_planer_findet_nicht_zum_parkpunkt_dann_warten(anlage):
     assert anlage.plane().status == GoalStatus.STATUS_ABORTED
     assert anlage.warte(lambda: anlage.stand[-1]['gewartet'] == 1)
     assert anlage.stand[-1]['letzter']['grund'] == tp.GRUND_TEILPLAN
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_planer_scheitert_dann_der_zweite_rechenweg(anlage):
+    """NavFn findet von einzelnen Stellen keinen Weg, solange Amadeus dort steht: Der Knoten
+    fragt gleich den zweiten Rechenweg des Planers."""
+    anlage.karten(flur())
+    anlage.lage(*START, 0.0)
+    anlage.planer.kennungen_zu = {'GridBased'}
+    antwort = anlage.plane()
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    assert anlage.knoten._etappe['park'] is not None
+    assert anlage.planer.kennungen == ['GridBased', tp.PLANER_ZWEITER] * 2  # Weg und Teilplan
+    assert anlage.knoten._zaehler['planer_zweiter'] == 2
+    # gibt es wirklich keinen Weg, scheitert er wie bisher
+    anlage.planer.kennungen_zu = {'GridBased', tp.PLANER_ZWEITER}
+    n = len(anlage.planer.aufrufe)
+    assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+    assert len(anlage.planer.aufrufe) == n + 2
+    assert anlage.knoten._zaehler['planer_gescheitert'] == 1
+
+
+def test_ohne_annaeherung_kein_zweiter_rechenweg(anlage):
+    anlage.karten(flur())
+    anlage.lage(*START, 0.0)
+    anlage.planer.kennungen_zu = {'GridBased'}
+    assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+    assert anlage.planer.kennungen == ['GridBased']
 
 
 # --- Klemme: zurücksetzen und versetzt neu ansetzen (KONZEPT 10.44) -------------------------

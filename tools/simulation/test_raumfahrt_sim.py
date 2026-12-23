@@ -320,6 +320,18 @@ def test_regler_rastet_am_ziel_nicht_ein_wie_humble():
             assert profil['controller_server']['ros__parameters']['controller_plugins'] == namen
 
 
+def test_zweiter_rechenweg_des_planers_nur_mit_annaeherung():
+    an = {'einparken': 'true', 'annaeherung': 'true'}
+    for schalter, namen in ((None, ['GridBased']), ({'einparken': 'true'}, ['GridBased']),
+                            (an, ['GridBased', 'GridBasedVoll'])):
+        zusatz = rs.jazzy_zusatz(REPO, None, schalter)
+        assert zusatz['planner_server']['ros__parameters'] == {
+            n: {'plugin': 'nav2_navfn_planner::NavfnPlanner'} for n in namen}
+        assert rs.zusatz_pruefen(zusatz, REPO, None, schalter) == []
+        zusatz['planner_server']['ros__parameters'][namen[-1]]['plugin'] = 'anderer::Planer'
+        assert any('Planer-Plugin' in f for f in rs.zusatz_pruefen(zusatz, REPO, None, schalter))
+
+
 def test_zusatz_pruefen_findet_jede_weitere_aenderung():
     zusatz = rs.jazzy_zusatz(REPO)
     zusatz['controller_server'] = {'ros__parameters': {'FollowPath': {'desired_linear_vel': 0.2}}}

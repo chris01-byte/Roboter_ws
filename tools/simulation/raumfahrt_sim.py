@@ -2187,6 +2187,20 @@ def regler_namen(schalter: dict = None) -> tuple:
     return namen
 
 
+def planer_plugins(repo: Path, schalter: dict = None) -> dict:
+    """Rechenwege des planner_server mit diesen Schaltern: Name -> Plugin des Produkts
+    (nav2_params_real.yaml, mit Annäherung dazu die aus nav2_annaeherung.yaml)."""
+    aus = {}
+    dateien = ['src/robot_navigation/config/nav2_params_real.yaml']
+    if _annaeherung_an(schalter):
+        dateien.append('src/robot_bringup/config/nav2_annaeherung.yaml')
+    for datei in dateien:
+        werte = yaml.safe_load((repo / datei).read_text(encoding='utf-8'))[
+            'planner_server']['ros__parameters']
+        aus.update({n: werte[n]['plugin'] for n in werte['planner_plugins'] if n in werte})
+    return aus
+
+
 def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = None,
                  sensorkette: bool = False) -> dict:
     """Jazzy-Zusatzdatei: nur Formatanpassungen und die dokumentierten Sicherheitsabweichungen.
@@ -2215,15 +2229,14 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = No
     lade = lambda relativ: yaml.safe_load((repo / relativ).read_text(encoding='utf-8'))  # noqa: E731
     real = lade('src/robot_navigation/config/nav2_params_real.yaml')
     monitor = lade('src/robot_bringup/config/kollisionsmonitor_raumfahrt.yaml')
-    planer = real['planner_server']['ros__parameters']
     verhalten = real['behavior_server']['ros__parameters']
     zusatz = {'planner_server': {'ros__parameters': {}},
               'behavior_server': {'ros__parameters': {}},
               'collision_monitor': {'ros__parameters': {}},
               'cmd_vel_mission_gate': {'ros__parameters': {}}}
-    for name in planer['planner_plugins']:
+    for name, plugin in planer_plugins(repo, schalter).items():
         zusatz['planner_server']['ros__parameters'][name] = {
-            'plugin': planer[name]['plugin'].replace('/', '::')}
+            'plugin': plugin.replace('/', '::')}
     b = zusatz['behavior_server']['ros__parameters']
     for name in verhalten['behavior_plugins']:
         b[name] = {'plugin': verhalten[name]['plugin'].replace('/', '::')}
@@ -2333,8 +2346,8 @@ def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None,
     real = lade('src/robot_navigation/config/nav2_params_real.yaml')
     monitor = lade('src/robot_bringup/config/kollisionsmonitor_raumfahrt.yaml')
     p = zusatz['planner_server']['ros__parameters']
-    if p['GridBased']['plugin'].replace('::', '/') != \
-            real['planner_server']['ros__parameters']['GridBased']['plugin']:
+    if {name: werte.get('plugin', '').replace('::', '/') for name, werte in p.items()} != \
+            planer_plugins(repo, schalter):
         fehler.append('Planer-Plugin ist nicht das des Produkts')
     b = zusatz['behavior_server']['ros__parameters']
     rb = real['behavior_server']['ros__parameters']

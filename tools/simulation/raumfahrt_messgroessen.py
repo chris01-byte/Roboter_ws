@@ -451,12 +451,14 @@ SCHALTER_NACHWEIS[('einparken', 'true')] = {
 # true und keinen Ordner für angelernte Durchfahrten (raumfahrt_kern.launch.py
 # ANNAEHERUNG_PARAMETER), der Kollisionsmonitor lädt
 # kollisionsmonitor_annaeherung.yaml (Annaeherung und Rückhalt StopKontur), der Regler
-# nav2_annaeherung.yaml als letzte Datei (Regler „Gerade“). Den Planer-Kreis (robot_radius
+# nav2_annaeherung.yaml als letzte Datei (Regler „Gerade“), der Planer dieselbe Datei
+# (zweiter Rechenweg „GridBasedVoll“). Den Planer-Kreis (robot_radius
 # der globalen Kostenkarte, Knoten /global_costmap/global_costmap) prüft der Lauf nicht; ein
 # Vertragstest hält Datei und Start fest.
 SCHALTER_NACHWEIS[('annaeherung', 'true')] = {
     'parameter': {EINPARKEN_KNOTEN: {'annaeherung': True, 'durchfahrten_ordner': ''},
                   'collision_monitor': {'polygons': ['Annaeherung', 'StopKontur']},
+                  'planner_server': {'planner_plugins': ['GridBased', 'GridBasedVoll']},
                   'controller_server': {'controller_plugins': ['FollowPath', 'Durchfahrt',
                                                                'Gerade']}}}
 # Zwei Pakete zusammen: was der Start erst mit beiden Werten anders setzt (geht den Einträgen
@@ -499,7 +501,9 @@ ZUSATZ_SCHLUESSEL_SCHALTER = {
     # Paket Annäherung: die zwei Bereiche aus kollisionsmonitor_annaeherung.yaml im Format von
     # Jazzy (min_points = max_points + 1; Punkte als Text nur für StopKontur, die Annäherung
     # nimmt die Kontur der lokalen Kostenkarte)
-    ('annaeherung', 'true'): {('controller_server', 'Gerade.stateful'): 'format',
+    # und der zweite Rechenweg des Planers (nav2_annaeherung.yaml)
+    ('annaeherung', 'true'): {('planner_server', 'GridBasedVoll.plugin'): 'format',
+                              ('controller_server', 'Gerade.stateful'): 'format',
                               ('collision_monitor', 'Annaeherung.min_points'): 'format',
                               ('collision_monitor', 'StopKontur.points'): 'format',
                               ('collision_monitor', 'StopKontur.min_points'): 'format'},

@@ -3796,16 +3796,19 @@ def test_annaeherung_eintraege_wie_kern_und_dateien():
     monitor = yaml.safe_load((config / 'kollisionsmonitor_annaeherung.yaml').read_text(
         encoding='utf-8'))['collision_monitor']['ros__parameters']
     assert nachweis['parameter']['collision_monitor'] == {'polygons': monitor['polygons']}
-    regler = yaml.safe_load((config / 'nav2_annaeherung.yaml').read_text(encoding='utf-8'))[
-        'controller_server']['ros__parameters']
+    profil = yaml.safe_load((config / 'nav2_annaeherung.yaml').read_text(encoding='utf-8'))
+    regler = profil['controller_server']['ros__parameters']
     assert nachweis['parameter']['controller_server'] == {
         'controller_plugins': regler['controller_plugins']}
+    planer = profil['planner_server']['ros__parameters']['planner_plugins']
+    assert nachweis['parameter']['planner_server'] == {'planner_plugins': planer}
     erwartet = {}
     for name in monitor['polygons']:
         erwartet[('collision_monitor', f'{name}.min_points')] = 'format'
         if monitor[name]['action_type'] != 'approach':
             erwartet[('collision_monitor', f'{name}.points')] = 'format'
     erwartet[('controller_server', 'Gerade.stateful')] = 'format'
+    erwartet[('planner_server', f'{planer[-1]}.plugin')] = 'format'
     assert mg.ZUSATZ_SCHLUESSEL_SCHALTER[('annaeherung', 'true')] == erwartet
     assert mg.KETTE_SCHALTER[('annaeherung', 'true')] == {}
     # ohne Einparken ungültig, mit Einparken gültig

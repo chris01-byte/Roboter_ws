@@ -114,6 +114,10 @@ LAGE_TAKT_S = 0.2
 # Der Planer rechnet auf dem Jetson deutlich unter 1 s; länger heißt Störung.
 PLANER_FRIST_S = 5.0
 PLANER_DA_FRIST_S = 2.0
+# Findet der Planer keinen Weg, fragt der Knoten im Paket Annäherung den zweiten Rechenweg
+# (nav2_annaeherung.yaml, dort die Gründe). Seit er vor einer engen Tür wartet, statt dem Weg
+# des Planers zu folgen, stünde er sonst dort für immer.
+PLANER_ZWEITER = 'GridBasedVoll'
 # Die globale Kostenkarte kommt mit 1 Hz (publish_frequency, voll gesendet:
 # always_send_full_costmap); älter als so heißt: Was der Laser jetzt sieht,
 # ist unbekannt.
@@ -362,7 +366,7 @@ class TuerwegPlaner(Node):
                          'durchfahrt_spur': 0, 'durchfahrt_ohne_fuehrung': 0,
                          'nachgefuehrt': 0, 'etappen_gerade': 0, 'linie_laser': 0,
                          'linie_gemerkt': 0, 'linie_karte': 0, 'linie_nachgefuehrt': 0,
-                         'gewartet': 0, 'ab_hier': 0, 'klemmen': 0}
+                         'gewartet': 0, 'ab_hier': 0, 'klemmen': 0, 'planer_zweiter': 0}
         # Paket Annäherung: der letzte Plan wartet vor einer engen Tür (kein Weg)
         self._wartet = False
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -843,6 +847,18 @@ class TuerwegPlaner(Node):
                     and bool(antwort.result.path.poses))
         return antwort.result, gelungen
 
+    def _planen_mit_zweitem(self, ziel, start, kennung, auftrag):
+        """Wie _planen. Findet der Planer keinen Weg, fragt der Knoten im Paket Annäherung
+        gleich noch den zweiten Rechenweg (PLANER_ZWEITER)."""
+        erst, gelungen = self._planen(ziel, start, kennung, auftrag)
+        if gelungen or erst is None or not self.annaeherung:
+            return erst, gelungen
+        zweit, gelungen = self._planen(ziel, start, PLANER_ZWEITER, auftrag)
+        if not gelungen:
+            return erst, False
+        self._zaehlen('planer_zweiter')
+        return zweit, True
+
     # --- Stand -------------------------------------------------------------
     def _melden(self, letzter):
         with self._schloss:
@@ -905,8 +921,8 @@ class TuerwegPlaner(Node):
         if erst is not None:
             gelungen = True
         else:
-            erst, gelungen = self._planen(anfrage.goal, start_vorgabe, anfrage.planner_id,
-                                          auftrag)
+            erst, gelungen = self._planen_mit_zweitem(
+                anfrage.goal, start_vorgabe, anfrage.planner_id, auftrag)
         self._zaehlen('plaene')
         leer = ComputePathToPose.Result()
         if auftrag.is_cancel_requested:
@@ -995,7 +1011,7 @@ class TuerwegPlaner(Node):
                 continue
             z = anfrage.goal if nach is None else lage(nach, rahmen, stempel)
             s = start_vorgabe if von is None else lage(von, rahmen, stempel)
-            teil, gelungen = self._planen(z, s, anfrage.planner_id, auftrag)
+            teil, gelungen = self._planen_mit_zweitem(z, s, anfrage.planner_id, auftrag)
             if teil is None or not gelungen:
                 return None
             stueck = [(q.pose.position.x, q.pose.position.y) for q in teil.path.poses]
@@ -1170,8 +1186,8 @@ class TuerwegPlaner(Node):
                 return None
             strecke = tuerweg.gerade(jetzt[:2], hinter)
         stempel = anfrage.goal.header.stamp
-        teil, gelungen = self._planen(anfrage.goal, lage(hinter, rahmen, stempel),
-                                      anfrage.planner_id, auftrag)
+        teil, gelungen = self._planen_mit_zweitem(
+            anfrage.goal, lage(hinter, rahmen, stempel), anfrage.planner_id, auftrag)
         if teil is None or not gelungen:
             return None
         punkte = strecke + [

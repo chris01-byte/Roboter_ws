@@ -140,7 +140,7 @@ def test_nav2_annaeherung_regler_gerade_wie_durchfahrt_nur_dreht_er_frueher():
     kern = _modul(KERN)
     ep = _yaml(kern.NAV2_EINPARKEN)['controller_server']['ros__parameters']
     an = _yaml(kern.NAV2_ANNAEHERUNG)
-    assert set(an) == {'controller_server', 'global_costmap'}
+    assert set(an) == {'controller_server', 'planner_server', 'global_costmap'}
     regler = an['controller_server']['ros__parameters']
     assert set(regler) == {'controller_plugins', 'Gerade'}
     assert regler['controller_plugins'] == ep['controller_plugins'] + ['Gerade']
@@ -179,6 +179,19 @@ def test_nav2_annaeherung_planer_kreis_aus_der_kontur():
     raum = _yaml(CONFIG / 'nav2_raumfahrt.yaml')['global_costmap']['global_costmap'][
         'ros__parameters']
     assert 'robot_radius' not in raum and 'footprint' not in raum
+
+
+def test_nav2_annaeherung_zweiter_rechenweg_nur_ohne_abkuerzung():
+    """Der erste Planer bleibt, wie er ist; der zweite ist derselbe ohne A*."""
+    kern = _modul(KERN)
+    an = _yaml(kern.NAV2_ANNAEHERUNG)['planner_server']['ros__parameters']
+    real = _yaml(REAL)['planner_server']['ros__parameters']
+    zweiter = _navigation('tuerweg_planer').PLANER_ZWEITER
+    assert set(an) == {'planner_plugins', zweiter}
+    assert real['planner_plugins'] == ['GridBased']
+    assert an['planner_plugins'] == ['GridBased', zweiter]
+    assert real['GridBased']['use_astar'] is True
+    assert an[zweiter] == {**real['GridBased'], 'use_astar': False}
 
 
 # --- Kern ---------------------------------------------------------------------

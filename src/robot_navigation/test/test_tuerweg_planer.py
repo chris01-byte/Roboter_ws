@@ -172,8 +172,14 @@ class Anlage:
         self.faden.start()
 
     def verbunden(self):
-        """Haben sich Kunde und Knoten gefunden (DDS)? Unter hoher Last manchmal nicht."""
-        return self.kunde.wait_for_server(timeout_sec=10.0)
+        """Haben sich Kunde, Knoten und Planer gefunden (DDS)? Unter hoher Last manchmal
+        nicht. Danach gelten sie als da (Reste der vorigen Tests zählen bei DDS noch mit)."""
+        warten = (self.kunde, self.knoten._planer)
+        if not all(k.wait_for_server(timeout_sec=10.0) for k in warten):
+            return False
+        for k in warten:
+            k.wait_for_server = lambda timeout_sec=None: True
+        return True
 
     def warte(self, bedingung, frist_s=10.0):
         ende = time.monotonic() + frist_s

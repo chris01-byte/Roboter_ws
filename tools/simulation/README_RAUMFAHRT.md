@@ -480,7 +480,7 @@ Abweichungen ein Lauf hatte, steht in `ergebnis.json` (`sim_abweichungen`).
 
 | Knoten | Schlüssel | Wert in der Simulation | Produkt (Humble) | Grund |
 |---|---|---|---|---|
-| planner_server | `GridBased.plugin` | `nav2_navfn_planner::NavfnPlanner` | `nav2_navfn_planner/NavfnPlanner` | Jazzy registriert Plugins mit `::` |
+| planner_server | `GridBased.plugin`, mit Annäherung auch `GridBasedVoll.plugin` | `nav2_navfn_planner::NavfnPlanner` | `nav2_navfn_planner/NavfnPlanner` | Jazzy registriert Plugins mit `::` |
 | behavior_server | `spin.plugin` | `nav2_behaviors::Spin` | `nav2_behaviors/Spin` | wie oben |
 | behavior_server | `backup.plugin` | `nav2_behaviors::BackUp` | `nav2_behaviors/BackUp` | wie oben |
 | behavior_server | `drive_on_heading.plugin` | `nav2_behaviors::DriveOnHeading` | `nav2_behaviors/DriveOnHeading` | wie oben |
