@@ -125,7 +125,8 @@ from raumfahrt_stoerungen import (  # noqa: E402  (schaltbare Störungen, ohne R
     auftraege_pruefen, bereit_vor_erstem_auftrag, ereignisse_pruefen, knoten_beenden,
     warten_auf, bogen_weg,
     gier_differenz, odom_abweichung, odom_pause_aktiv, odom_rahmen_start, odometrie_bauen,
-    odometrie_konfig, odometrie_werte, quote_klasse, rahmen_nach_versetzen, stoerungen_fuer,
+    odometrie_konfig, odometrie_werte, quote_klasse, rahmen_nach_versetzen, rutschen_konfig,
+    stoerungen_fuer, ueberquert,
     tuer_von, versatz_ziel, welt_zu_odom)
 # Seit S4: Schalter, Befehlskette, Abzug. Die Tabellen sind auch als raumfahrt_sim.X
 # erreichbar (dieselben Objekte); eingetragen wird in raumfahrt_messgroessen.py.
@@ -355,7 +356,9 @@ WELT_SCHLUESSEL = frozenset({'quelle', 'aufloesung_m', 'karten_ursprung', 'antri
                              # seit dem Haltepunkt (KONZEPT 10.36): Welt aus einer gespeicherten
                              # Karte (RasterWelt) und Haltepunkte für den Knoten
                              'raster', 'haltepunkte', 'durchfahrten'})
-RASTER_SCHLUESSEL = frozenset({'karte', 'wand_versatz_m'})
+# karte_welt (KONZEPT 10.44): Die Welt kommt aus einer anderen Karte als der, die Amadeus
+# hat (karte), etwa mit einer Tür, die in Wirklichkeit breiter ist.
+RASTER_SCHLUESSEL = frozenset({'karte', 'wand_versatz_m', 'karte_welt'})
 # seit S5: Wanddicke und schräge Möbel (Entwurf 3.8); ohne sie wie vorher (5 cm, keine)
 GRUNDRISS_SCHLUESSEL = frozenset({'raeume', 'durchgaenge', 'moebel', 'legende', 'wand_m',
                                   'moebel_schraeg', 'polygone'})
@@ -639,6 +642,15 @@ def lade_manifest(pfad: Path = MANIFEST) -> dict:
                 odometrie_konfig(odometrie, zusatz=s.get('zusatz') is True)
             except ValueError as fehler:
                 raise ValueError(f'{wo}: {fehler}') from None
+        rutschen = stoerungen_fuer(manifest, s).get('rutschen')
+        if rutschen is not None:
+            try:
+                rutschen_konfig(rutschen)
+            except ValueError as fehler:
+                raise ValueError(f'{wo}: {fehler}') from None
+            if odometrie is None:
+                raise ValueError(f'{wo}: stoerungen.rutschen braucht die getrennte Odometrie '
+                                 '(stoerungen.odometrie)')
         # Aufträge und Ereignisplan (seit S3), streng; ohne sie wie vorher
         try:
             auftraege = auftraege_pruefen(s, manifest['welt']['fahrziele'])
@@ -1231,6 +1243,9 @@ class RaumfahrtWelt(GrundrissWelt):
         self.minimum_koerper = self.letzter_koerper
         self.koerper_engste = None
         self.versetzungen = []      # je Versetzen von Hand: Zeit, von, nach, Drehung
+        # Rutschstellen (KONZEPT 10.44): raumfahrt_stoerungen.rutschen_konfig
+        self.rutschen = []
+        self.gerutscht = []         # je Mal: Zeit und Lage, an der es begann
         # Rahmen einer fehlerfreien Odometrie nach dem ersten Versetzen (None: Rahmen des
         # Starts, wie vorher); raumfahrt_stoerungen.wahre_lage_odom und odom_abweichung
         self.odom_rahmen = None
@@ -1505,6 +1520,30 @@ class RaumfahrtWelt(GrundrissWelt):
                 self.pose[:] = alt
 
     # --- Physik --------------------------------------------------------------
+    def _rutschen_schritt(self, vorher):
+        """Rutschstellen in einem Schritt, der die Achse von ``vorher`` hierher brachte: Beim
+        Überqueren (nur vorwärts) beginnt das Rutschen; über weg_m Fahrweg verteilt kommen
+        Versatz und Drehung dazu. Die Räder zählen davon nichts, der Kreisel die Drehung.
+        Eine fehlerfreie Odometrie gibt es dann nicht mehr (Rahmen wie beim Versetzen)."""
+        x, y, gier = (float(v) for v in self.pose)
+        weg = (x - vorher[0]) * math.cos(gier) + (y - vorher[1]) * math.sin(gier)
+        if weg <= 0.0:
+            return
+        for r in self.rutschen:
+            if r['rest_m'] <= 0.0 and r['uebrig'] > 0 and ueberquert(
+                    vorher, (x, y), r['von'], r['nach']):
+                r['rest_m'], r['uebrig'] = r['weg_m'], r['uebrig'] - 1
+                self.gerutscht.append({'t_s': self.zeit_s,
+                                       'lage': [round(x, 3), round(y, 3), round(gier, 4)],
+                                       'quer_m': r['quer_m'], 'gier_rad': r['gier_rad']})
+            if r['rest_m'] > 0.0:
+                teil = min(weg, r['rest_m']) / r['weg_m']
+                r['rest_m'] -= min(weg, r['rest_m'])
+                quer = r['quer_m'] * teil
+                self.pose[0] -= quer * math.sin(gier)
+                self.pose[1] += quer * math.cos(gier)
+                self.pose[2] += r['gier_rad'] * teil
+
     def integrate(self, command, dt, tau=.05):
         if dt <= 0.:
             return
@@ -1526,6 +1565,7 @@ class RaumfahrtWelt(GrundrissWelt):
                 tragen_weg_vorher = (None if self.tragen_weg is None
                                      else dict(self.tragen_weg))
                 rahmen_vorher = self.odom_rahmen
+                rutschen_vorher = [dict(r) for r in self.rutschen]
                 if self.motoren is None:
                     World.integrate(self, command, h, tau)
                 elif odometrie is None:
@@ -1565,6 +1605,8 @@ class RaumfahrtWelt(GrundrissWelt):
                         self.tragen['rest'] = rest - teil
                         if abs(self.tragen['rest']) <= 1e-12:
                             self.tragen = None
+                    if self.rutschen:
+                        self._rutschen_schritt((x_vorher, y_vorher))
                     odometrie.schritt(float(rad[0]), gier_differenz(float(self.pose[2]),
                                                                     gier_vorher), h)
                 koerper = self.koerper_freiraum(self.pose, alle)
@@ -1586,6 +1628,7 @@ class RaumfahrtWelt(GrundrissWelt):
                     # ebenso ein Schritt des geraden Tragens (seit Commit 24)
                     self.tragen_weg = tragen_weg_vorher
                     self.odom_rahmen = rahmen_vorher
+                    self.rutschen = rutschen_vorher
                     self._kontakt(command, geschw)
                     koerper = self.koerper_freiraum(self.pose, alle)
                 elif niedrig:
@@ -1702,9 +1745,10 @@ class RasterWelt(RaumfahrtWelt):
 
     def __init__(self, start, grundriss: dict, raster: dict, antrieb=None, starr: bool = True,
                  odometrie=None):
-        kennung = (str(Path(raster['karte']).resolve()), float(raster.get('wand_versatz_m', 0.0)))
+        welt_karte = Path(raster.get('karte_welt', raster['karte']))
+        kennung = (str(welt_karte.resolve()), float(raster.get('wand_versatz_m', 0.0)))
         if kennung not in _RASTER_CACHE:
-            gitter, ursprung, aufloesung = raster_lesen(Path(raster['karte']))
+            gitter, ursprung, aufloesung = raster_lesen(welt_karte)
             welt, abstand, fein = raster_welt_felder(gitter, aufloesung, kennung[1])
             _RASTER_CACHE[kennung] = (welt, abstand, fein, ursprung)
         self._r_fest, self._r_abstand, self._r_fein, self._r_ursprung = _RASTER_CACHE[kennung]
@@ -1827,13 +1871,17 @@ def welt_bauen(manifest: dict, start, szenario: dict = None) -> RaumfahrtWelt:
     w = manifest['welt']
     odometrie = odometrie_bauen(stoerungen_fuer(manifest, szenario).get('odometrie'),
                                 zusatz=(szenario or {}).get('zusatz') is True)
+    rutschen = rutschen_konfig(stoerungen_fuer(manifest, szenario).get('rutschen'))
     if 'raster' in w:
-        return RasterWelt(start, w['grundriss'], w['raster'],
+        welt = RasterWelt(start, w['grundriss'], w['raster'],
                           antrieb=antrieb_bauen(antrieb_fuer(manifest, szenario)),
                           starr=w.get('starr', True), odometrie=odometrie)
-    return RaumfahrtWelt(start, w['grundriss'],
-                         antrieb=antrieb_bauen(antrieb_fuer(manifest, szenario)),
-                         starr=w.get('starr', True), odometrie=odometrie)
+    else:
+        welt = RaumfahrtWelt(start, w['grundriss'],
+                             antrieb=antrieb_bauen(antrieb_fuer(manifest, szenario)),
+                             starr=w.get('starr', True), odometrie=odometrie)
+    welt.rutschen = rutschen
+    return welt
 
 
 def karte_rendern(welt: GrundrissWelt, aufloesung: float, ursprung, rand_m: float = 0.3):
@@ -2109,6 +2157,21 @@ def _annaeherung_an(schalter: dict = None) -> bool:
     return (schalter or {}).get('annaeherung') == 'true'
 
 
+def _monitor_annaeherung(repo: Path, schalter: dict) -> dict:
+    """ros__parameters des Kollisionsmonitors mit Annäherung, wie der Start sie zusammensetzt:
+    mit freikommen true die Werte aus kollisionsmonitor_annaeherung_zurueck.yaml darüber
+    (beide Pakete, KONZEPT 10.44)."""
+    def lade(name):
+        pfad = repo / 'src' / 'robot_bringup' / 'config' / name
+        return yaml.safe_load(pfad.read_text(encoding='utf-8'))['collision_monitor'][
+            'ros__parameters']
+    werte = lade('kollisionsmonitor_annaeherung.yaml')
+    if schalter.get('freikommen') == 'true':
+        for bereich, neu in lade('kollisionsmonitor_annaeherung_zurueck.yaml').items():
+            werte[bereich].update(neu)
+    return werte
+
+
 def _selbst_an(schalter: dict = None) -> bool:
     return (schalter or {}).get('wiederfinden') == 'selbst'
 
@@ -2144,7 +2207,8 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = No
     - nur für ``szenario_id`` aus SZENARIO_ABWEICHUNG (notaus_nur_tor): dessen
       zweite Abweichung (mission_manager cancel_go_to_room_on_estop false);
     - mit dem Schalter annaeherung true (Paket Annäherung): die Bereiche aus
-      kollisionsmonitor_annaeherung.yaml im selben Format (ZUSATZ_SCHLUESSEL_SCHALTER);
+      kollisionsmonitor_annaeherung.yaml im selben Format (ZUSATZ_SCHLUESSEL_SCHALTER), mit
+      freikommen true dazu die Werte aus kollisionsmonitor_annaeherung_zurueck.yaml;
     - mit wiederfinden=selbst: die globale Kostenkarte wartet wie in Humble auf den ersten
       Standort (KARTE_WARTEN_S), statt nach 60 s aufzugeben.
     """
@@ -2168,9 +2232,8 @@ def jazzy_zusatz(repo: Path = REPO, szenario_id: str = None, schalter: dict = No
     cm = monitor['collision_monitor']['ros__parameters']
     zusatz['collision_monitor']['ros__parameters'].update(_monitor_jazzy(cm))
     if _annaeherung_an(schalter):
-        an = lade('src/robot_bringup/config/kollisionsmonitor_annaeherung.yaml')
         zusatz['collision_monitor']['ros__parameters'].update(
-            _monitor_jazzy(an['collision_monitor']['ros__parameters']))
+            _monitor_jazzy(_monitor_annaeherung(repo, schalter)))
     zusatz['controller_server'] = {'ros__parameters': {
         name: {ZIEL_EINRASTEN: False} for name in regler_namen(schalter)}}
     if _selbst_an(schalter):
@@ -2283,8 +2346,7 @@ def zusatz_pruefen(zusatz: dict, repo: Path = REPO, szenario_id: str = None,
         fehler.append('Themen des behavior_server weichen vom Produkt ab')
     monitore = [monitor['collision_monitor']['ros__parameters']]
     if _annaeherung_an(schalter):
-        monitore.append(lade('src/robot_bringup/config/kollisionsmonitor_annaeherung.yaml')[
-            'collision_monitor']['ros__parameters'])
+        monitore.append(_monitor_annaeherung(repo, schalter))
     for cm in monitore:
         for name in cm['polygons']:
             z = zusatz['collision_monitor']['ros__parameters'].get(name) or {}
@@ -2384,7 +2446,8 @@ def kern_deklariert(name: str, kern: Path = KERN) -> bool:
 # ist (freikommen_spur.RUECKWAERTS_PROBE, Entscheidung 4.10). In der Simulation setzt antrieb nur
 # hwt601_active_drive des Fahrtors (die HWT-Fusion ist ohnehin aus, SIM_ABWEICHUNG): Das Fahrtor
 # läuft dann mit drei Strängen (spin_passive_gate) wie am Jetson ohne Antrieb statt mit einem. Den
-# gespielten Antrieb fährt die Anlage in jedem Fall.
+# gespielten Antrieb fährt die Anlage in jedem Fall. Seit KONZEPT 10.44 ist die Probe belegt
+# (gefahren mit K-6r und K-6s): Dann startet auch die Simulation wie der Roboter mit Antrieb.
 OHNE_ANTRIEB_GRUND = ('freikommen:=true startet der Kern mit antrieb:=true erst nach der '
                       'Antriebsprobe rückwärts (RUECKWAERTS_PROBE leer, Entscheidung 4.10); antrieb '
                       'setzt hier nur hwt601_active_drive des Fahrtors (drei Stränge statt einem)')
@@ -2407,17 +2470,27 @@ def raeder_senden(schalter: dict = None) -> bool:
     return (schalter or {}).get('freikommen') == 'true'
 
 
+def rueckwaerts_probe_belegt(repo: Path = REPO) -> bool:
+    """Nennt freikommen_spur.RUECKWAERTS_PROBE eine gefahrene Probe (aus dem Quelltext)?"""
+    datei = repo / 'src' / 'robot_navigation' / 'robot_navigation' / 'freikommen_spur.py'
+    for k in ast.parse(datei.read_text(encoding='utf-8')).body:
+        if isinstance(k, ast.AnnAssign) and getattr(k.target, 'id', None) == 'RUECKWAERTS_PROBE':
+            return isinstance(ast.literal_eval(k.value), str)
+    return False
+
+
 def start_ohne_antrieb(schalter: dict = None) -> bool:
-    """Startet die Simulation den Kern ohne Antrieb (nur mit freikommen=true)?"""
-    return (schalter or {}).get('freikommen') == 'true'
+    """Startet die Simulation den Kern ohne Antrieb (nur mit freikommen=true, solange die
+    Antriebsprobe rückwärts nicht belegt ist)?"""
+    return (schalter or {}).get('freikommen') == 'true' and not rueckwaerts_probe_belegt()
 
 
 def start_argumente(karte_yaml, zusatz_datei, schalter: dict = None) -> list:
     """Argumente des Kerns: die heutigen vier, dazu ``name:=wert`` je Schalter, dessen
     Wert von der Vorgabe abweicht (Reihenfolge von PRODUKT_SCHALTER). Alle auf
     Vorgabe: genau die Liste von vorher. Aus dem Manifest kommen nur Name und Wert,
-    nie ein Parameter. Seit Simulation F14 mit freikommen=true antrieb:=false
-    (OHNE_ANTRIEB_GRUND)."""
+    nie ein Parameter. Seit Simulation F14 mit freikommen=true antrieb:=false, solange die
+    Antriebsprobe rückwärts nicht belegt ist (OHNE_ANTRIEB_GRUND)."""
     antrieb = 'false' if start_ohne_antrieb(schalter) else 'true'
     return ([f'karte:={karte_yaml}', f'antrieb:={antrieb}', 'rosbridge:=false',
              f'zusatz_parameter:={zusatz_datei}']
@@ -2763,7 +2836,11 @@ def bewerte(szenario: dict, m: dict):
     if 'mindest_strecke_m' in e:
         v['ziel_weit_genug'] = (m.get('abstand_start_ziel_m') or 0.) >= e['mindest_strecke_m']
     odo = m.get('odometrie') or {}
-    if odo.get('ideal'):
+    if m.get('gerutscht') is not None:
+        # Rutschstellen (KONZEPT 10.44): mindestens einmal gerutscht, sonst prüft der Lauf
+        # nicht, was er vorgibt; die Odometrie weicht danach mit Absicht ab
+        v['gerutscht'] = bool(m['gerutscht'])
+    elif odo.get('ideal'):
         # Stufe getrennt_ideal: Die getrennte Odometrie muss im ganzen Lauf die wahre
         # Lage zeigen (Entwurf 3.1); sonst prüft der Lauf nicht, was er vorgibt
         v['odom_gleich_wahr'] = (odo.get('abweichung_max_m') is not None
@@ -6482,6 +6559,8 @@ def lauf(szenario_id: str, ausgabe: Path, domaene: int, manifest_pfad: Path,
     # wenn das Szenario sie erklärt)
     ergebnis['lage'] = lage_zusammenfassung(lage_verlauf)
     ergebnis['ablauf_s'] = [ablauf.get('t_beginn_s'), ablauf.get('t_ende_s')]
+    if stoerungen_fuer(manifest, szenario).get('rutschen') is not None:
+        ergebnis['gerutscht'] = list(welt.gerutscht)
     if ereignisplan is not None:
         ereignisplan.abschliessen(jetzt_s())
         ergebnis['ereignisplan'] = ereignisplan.bericht()

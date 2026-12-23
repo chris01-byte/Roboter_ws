@@ -285,6 +285,21 @@ def test_jazzy_zusatz_mit_annaeherung():
                for f in rs.zusatz_pruefen(anders, REPO, None, schalter))
 
 
+def test_jazzy_zusatz_mit_beiden_paketen():
+    """Annäherung und Freikommen (KONZEPT 10.44): der Rückhalt aus dem zweiten Overlay, wie der
+    Start ihn lädt (nur bis zum Gehäuse); die Prüfung verlangt genau ihn."""
+    allein = {'einparken': 'true', 'annaeherung': 'true'}
+    beide = dict(allein, freikommen='true', wiederfinden='suchen')
+    zusatz = rs.jazzy_zusatz(REPO, None, beide)
+    assert rs.zusatz_pruefen(zusatz, REPO, None, beide) == []
+    cm = zusatz['collision_monitor']['ros__parameters']
+    assert cm['Annaeherung'] == {'min_points': 4}
+    assert json.loads(cm['StopKontur']['points']) == [[0.31, 0.23], [0.31, -0.23],
+                                                      [-0.11, -0.23], [-0.11, 0.23]]
+    assert any('StopKontur: andere Punkte' in f for f in rs.zusatz_pruefen(
+        rs.jazzy_zusatz(REPO, None, allein), REPO, None, beide))
+
+
 def test_regler_rastet_am_ziel_nicht_ein_wie_humble():
     """Jeder Regler des Laufs; vergisst die Zusatzdatei einen, meldet es die Prüfung."""
     for schalter, namen in ((None, ['FollowPath']),
@@ -1646,7 +1661,10 @@ def test_stand_erfassen_haelt_sha256_und_git_fest(tmp_path, monkeypatch):
         + tuple(m for m in rs.KNOTEN_MODULE_SCHALTER['freikommen']
                 if m not in rs.KNOTEN_MODULE_SCHALTER['wiederfinden'])
         # seit dem Einparken dessen Module, seit KONZEPT 10.42 Sensorprüfung und Weiterfahren
-        + rs.KNOTEN_MODULE_SCHALTER['einparken'] + rs.KNOTEN_MODULE_SCHALTER['sensorheilung']
+        # freikommen_befund (Klemme an einer engen Tür) laden beide Knoten
+        + tuple(m for m in rs.KNOTEN_MODULE_SCHALTER['einparken']
+                if m not in rs.KNOTEN_MODULE_SCHALTER['freikommen'])
+        + rs.KNOTEN_MODULE_SCHALTER['sensorheilung']
         + rs.KNOTEN_MODULE_SCHALTER['weiterfahren'])
     assert 'robot_navigation.cmd_vel_mission_gate' in rs.KNOTEN_MODULE
     assert 'mission_manager.mission_manager_node' in rs.KNOTEN_MODULE
@@ -2042,7 +2060,16 @@ def test_raddrehung_wie_das_fahrtor_sie_liest_nur_mit_freikommen():
     assert 'FREIKOMMEN_RAD_ALTER_S = 0.25' in tor and 0.01 * rs.RAD_TAKT_TEILER * 5 <= 0.25
 
 
-def test_start_argumente_ohne_schalter_genau_wie_vorher(manifest):
+def test_rueckwaerts_probe_aus_dem_quelltext(tmp_path):
+    datei = tmp_path / 'src' / 'robot_navigation' / 'robot_navigation' / 'freikommen_spur.py'
+    datei.parent.mkdir(parents=True)
+    for text, belegt in (('RUECKWAERTS_PROBE: Optional[str] = None', False),
+                         ("RUECKWAERTS_PROBE: Optional[str] = 'docs/x'", True), ('A = 1', False)):
+        datei.write_text(text + '\n', encoding='utf-8')
+        assert rs.rueckwaerts_probe_belegt(tmp_path) is belegt
+
+
+def test_start_argumente_ohne_schalter_genau_wie_vorher(manifest, monkeypatch):
     assert rs.start_argumente('/k/map.yaml', '/z.yaml') == _start_argumente_vorher(
         '/k/map.yaml', '/z.yaml')
     # Jedes Szenario des Auftrags: kein Schalter, Aufruf wie vorher
@@ -2055,12 +2082,15 @@ def test_start_argumente_ohne_schalter_genau_wie_vorher(manifest):
     assert rs.start_argumente('/k', '/z', alle_aus) == _start_argumente_vorher('/k', '/z')
     # Nur Werte ungleich der Vorgabe, in der Reihenfolge der Tabelle
     gesetzt = rs.schalter_fuer({'schalter': {'freikommen': 'true', 'wiederfinden': 'pruefen'}})
-    # Seit Simulation F14: mit freikommen antrieb:=false (der Kern lehnt freikommen mit Antrieb
-    # ohne belegte Antriebsprobe rückwärts ab; OHNE_ANTRIEB_GRUND)
+    # Seit Simulation F14: mit freikommen antrieb:=false, solange die Antriebsprobe rückwärts nicht
+    # belegt ist (der Kern lehnt es sonst ab; OHNE_ANTRIEB_GRUND); seit KONZEPT 10.44 ist sie es
     vorher = _start_argumente_vorher('/k', '/z')
+    dazu = ['wiederfinden:=pruefen', 'freikommen:=true']
+    assert rs.rueckwaerts_probe_belegt()
+    assert rs.start_argumente('/k', '/z', gesetzt) == vorher + dazu
+    monkeypatch.setattr(rs, 'rueckwaerts_probe_belegt', lambda: False)
     assert rs.start_argumente('/k', '/z', gesetzt) == [
-        a if a != 'antrieb:=true' else 'antrieb:=false' for a in vorher] + [
-        'wiederfinden:=pruefen', 'freikommen:=true']
+        a if a != 'antrieb:=true' else 'antrieb:=false' for a in vorher] + dazu
     such = rs.schalter_fuer({'schalter': {'wiederfinden': 'suchen'}})
     assert rs.start_argumente('/k', '/z', such) == vorher + ['wiederfinden:=suchen']
 

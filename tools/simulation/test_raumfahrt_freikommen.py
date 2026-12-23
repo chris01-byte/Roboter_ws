@@ -142,8 +142,13 @@ def test_nachweis_wie_kern_fahrtor_mission_manager_knoten_und_overlay():
     overlay = yaml.safe_load(OVERLAY.read_text(encoding='utf-8'))
     assert p['velocity_smoother'] == {
         'min_velocity': overlay['velocity_smoother']['ros__parameters']['min_velocity']}
-    # Knoten: alle Parameter mit ihren Vorgaben (der Kern übergibt keine)
-    assert p[mg.FREIKOMMEN_KNOTEN] == _knoten_parameter()
+    # Knoten: alle Parameter mit ihren Vorgaben (der Kern übergibt keine; die zwei Themen des
+    # Kollisionsmonitors deklariert er nur mit annaeherung, NACHWEIS_ZUSAMMEN)
+    alle = _knoten_parameter()
+    assert {k: alle.pop(k) for k in ('monitor_ein_topic', 'monitor_aus_topic')} == {
+        k: v for k, v in mg.NACHWEIS_ZUSAMMEN[(('annaeherung', 'true'), FK)]['parameter'][
+            mg.FREIKOMMEN_KNOTEN].items() if k != 'annaeherung'}
+    assert p[mg.FREIKOMMEN_KNOTEN] == alle
     assert p[mg.FREIKOMMEN_KNOTEN]['tor_status_topic'] == mg.FREIKOMMEN_TOR_STAND_THEMA
     assert p[mg.FREIKOMMEN_KNOTEN]['status_topic'] == mg.FREIKOMMEN_STAND_THEMA
     # Voraussetzung wie Kern und Prüfwerkzeug
@@ -154,10 +159,12 @@ def test_nachweis_wie_kern_fahrtor_mission_manager_knoten_und_overlay():
     voll = mg.schalter_voll({'wiederfinden': 'suchen', 'freikommen': 'true'})
     assert rs.schalter_vorab(voll) == []
     assert rs.start_argumente('k', 'z', voll)[-2:] == ['wiederfinden:=suchen', 'freikommen:=true']
-    # Mit freikommen startet die Simulation den Kern ohne Antrieb: Der Kern lehnt freikommen mit
-    # antrieb:=true ab, solange RUECKWAERTS_PROBE leer ist (Entscheidung 4.10)
-    assert 'antrieb:=false' in rs.start_argumente('k', 'z', voll)
-    assert 'RUECKWAERTS_PROBE: Optional[str] = None' in SPUR.read_text(encoding='utf-8')
+    # Der Kern lehnt freikommen mit antrieb:=true ab, solange RUECKWAERTS_PROBE leer ist
+    # (Entscheidung 4.10); seit KONZEPT 10.44 ist sie belegt, die Simulation startet mit Antrieb
+    assert rs.rueckwaerts_probe_belegt()
+    assert 'antrieb:=true' in rs.start_argumente('k', 'z', voll)
+    assert "RUECKWAERTS_PROBE: Optional[str] = 'docs/" in SPUR.read_text(
+        encoding='utf-8').replace('(\n    ', '')
     assert "LaunchConfiguration('antrieb').perform(context) == 'true'" in KERN.read_text(
         encoding='utf-8')
     assert 'antrieb:=true' in rs.start_argumente('k', 'z', mg.schalter_voll(
@@ -230,6 +237,44 @@ def test_kette_wie_raumfahrt_pruefen_mit_freikommen():
     mit = rs.kette_mit_fremdsender(soll)
     assert mg.kette_vergleichen(lesung, {mg.FREIKOMMEN_EINGANG: mit[mg.FREIKOMMEN_EINGANG]}) == []
     assert rst.FREMDSENDER_THEMA == mg.FREIKOMMEN_EINGANG
+
+
+def test_mit_annaeherung_zusammen_wie_start_und_pruefwerkzeug():
+    """Beide Pakete zusammen (KONZEPT 10.44): Nachweis und Kette wie raumfahrt_kern.launch.py
+    und raumfahrt_pruefen; ohne beide Werte bleibt alles, wie es war."""
+    beide = mg.schalter_voll({'wiederfinden': 'suchen', 'einparken': 'true',
+                              'annaeherung': 'true', 'freikommen': 'true'})
+    soll = mg.nachweis_soll(beide)
+    assert mg.ZURUECK_KNOTEN == rp.ZURUECK_KNOTEN and rp.ZURUECK_KNOTEN in soll['knoten']
+    tor = soll['parameter']['cmd_vel_mission_gate']
+    assert {k: tor[k] for k in rp.ZURUECK_TOR_SOLL} == rp.ZURUECK_TOR_SOLL
+    monitor = soll['parameter']['collision_monitor']
+    assert {k: monitor[k] for k in rp.ZURUECK_MONITOR_SOLL} == rp.ZURUECK_MONITOR_SOLL
+    assert monitor['polygons'] == ['Annaeherung', 'StopKontur']      # aus dem Paket allein
+    kern = (REPO / 'src/robot_bringup/launch/raumfahrt_kern.launch.py').read_text(encoding='utf-8')
+    for name, knoten in (('ZURUECK_KNOTEN', mg.FREIKOMMEN_KNOTEN),
+                         ('ZURUECK_PLANER', mg.EINPARKEN_KNOTEN)):
+        wert = ast.literal_eval(next(k.value for k in ast.walk(ast.parse(kern))
+                                     if isinstance(k, ast.Assign)
+                                     and getattr(k.targets[0], 'id', None) == name))
+        for k, v in wert.items():
+            assert soll['parameter'][knoten][k] is v
+    assert mg.EINPARKEN_FREIKOMMEN_BAUM == rp.EINPARKEN_FREIKOMMEN_BAUM
+    for knoten, name in (('mission_manager', 'go_to_room_behavior_tree'),
+                         ('bt_navigator', 'default_nav_to_pose_bt_xml')):
+        assert mg.wert_gleich('/x/' + rp.EINPARKEN_FREIKOMMEN_BAUM, soll['parameter'][knoten][name])
+    kette = mg.kette_soll(beide)
+    for thema, leser in rp.ZURUECK_EMPFAENGER.items():
+        assert set(leser) <= set(kette[thema]['empfaenger']), thema
+    assert mg.schalter_ohne_nachweis(beide) == []
+    # nur eines der Pakete: weder Knoten noch Leser
+    for schalter in ({'freikommen': 'true', 'wiederfinden': 'suchen'},
+                     {'einparken': 'true', 'annaeherung': 'true'}, {}):
+        voll = mg.schalter_voll(schalter)
+        einzeln = mg.nachweis_soll(voll)
+        assert rp.ZURUECK_KNOTEN in einzeln['knoten_fehlen'], schalter
+        assert 'zuruecksetzen' not in einzeln['parameter'].get(mg.EINPARKEN_KNOTEN, {})
+        assert mg.EINPARKEN_KNOTEN not in mg.kette_soll(voll)['/cmd_vel']['empfaenger']
 
 
 def test_module_decken_was_der_knoten_laedt():

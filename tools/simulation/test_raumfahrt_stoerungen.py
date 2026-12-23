@@ -385,6 +385,10 @@ def test_bewerte_odom_gleich_wahr_nur_in_der_idealen_stufe(manifest):
     gestoert = dict(basis, odometrie={'ideal': False, 'abweichung_max_m': 0.3,
                                       'abweichung_max_rad': 0.1})
     assert 'odom_gleich_wahr' not in rs.bewerte(s, gestoert)[2]
+    # Rutschstellen: Die Odometrie weicht mit Absicht ab; dafür muss er gerutscht sein
+    v = rs.bewerte(s, dict(fehlt, gerutscht=[{'t_s': 1.0}]))[2]
+    assert v['gerutscht'] is True and 'odom_gleich_wahr' not in v
+    assert rs.bewerte(s, dict(gut, gerutscht=[]))[2]['gerutscht'] is False
 
 
 def test_stand_haelt_pruefsumme_des_stoerungsmoduls():

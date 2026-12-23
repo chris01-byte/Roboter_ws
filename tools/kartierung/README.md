@@ -1872,6 +1872,29 @@ kill -INT "$(cat "$D/anlernen.pid")"                 # genau ein SIGINT
 - Ohne `--antrieb` lässt sich alles im Stand prüfen (Fahrbefehle erreichen
   niemanden).
 
+### Enge Türen in einer Aufzeichnung nachmessen (KONZEPT 10.44, 23.12.2026)
+
+`tuer_messung.py` liest eine fertige Aufzeichnung von `raumfahrt_messung.py
+aufzeichnen` und nennt je Anfahrt einer engen Tür (laut Karte unter 0,80 m)
+**nur Zahlen, keine Koordinaten**. Kein Knoten, kein Antrieb, kein Build
+nötig, nur die geladene ROS-Umgebung (`rosbag2_py`):
+
+```bash
+python3 tools/kartierung/tuer_messung.py "$D/aufz" --json "$D/tueren.json"
+```
+
+| Zeile | Was sie beantwortet |
+|---|---|
+| Mittellinie gemessen: bis K-6w … %, heute … % | Hätte die berichtigte Messung an denselben Scans getragen? |
+| Breite der Tür laut Laser …, „dort steht etwas“ bei … Scans | Hätte er an einer **leeren** Tür fälschlich gewartet? Erwartet: 0 |
+| Schwelle: Räder … cm, laut Karte … cm | Drehen die Räder durch? |
+| seitlich gerutscht … cm, höchstens … cm je Sekunde | Wie weit schiebt ihn die Schwelle zur Seite? In der Simulation kommt er bis 4 cm fast immer durch, bei 5 cm selten |
+
+Gedacht für die Aufzeichnungen von K-6v und K-6w, bevor das Türpaket am
+Roboter fährt, und danach zum Vergleich vor und nach dem Gummi auf der
+Schwelle. Getestet nur mit gespielten Aufzeichnungen
+(`test_tuer_messung.py`), an echten noch nicht.
+
 ### Antriebsprobe Richtungswechsel, aufgebockt (K-6h, 11.12.2026)
 
 `antriebsprobe_richtung.py` misst, ob ein ESS23-RS einen Vorzeichenwechsel

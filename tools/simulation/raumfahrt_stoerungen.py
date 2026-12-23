@@ -60,7 +60,7 @@ STUFEN = {
 }
 # Schlüssel unter stoerungen (Szenario oder Manifest); weitere Störungen kommen
 # mit ihren Commits dazu
-STOERUNGEN_SCHLUESSEL = frozenset({'odometrie'})
+STOERUNGEN_SCHLUESSEL = frozenset({'odometrie', 'rutschen'})
 ODOMETRIE_SCHLUESSEL = frozenset({'stufe', 'vorzeichen', 'saat'})
 # Freie Zahlen statt Stufe: nur in einem Zusatz zur Analyse ("zusatz": true)
 ODOMETRIE_ZUSATZ_SCHLUESSEL = frozenset({'schlupf', 'kreisel_skala', 'kreisel_bias_radps',
@@ -230,6 +230,55 @@ def odometrie_bauen(eintrag, zusatz: bool = False, radabstand_m: float = RADABST
                      kreisel_skala=k['kreisel_skala'],
                      kreisel_rauschen_radps=k['kreisel_rauschen_radps'],
                      zufall=np.random.default_rng(k['saat']))
+
+
+# Rutschstellen (KONZEPT 10.44): An einer Schwelle greift ein Rad besser als das andere,
+# oder beide drehen durch; Amadeus kommt ein paar Zentimeter zur Seite, und die
+# Radsensoren merken es nicht. Beobachtet an den Türschwellen der Laborwohnung
+# (Projektinhaber 20.12.2026: „immer etwas wegdriftet“), Größe nicht gemessen. Eintrag:
+# von, nach (Strecke in der Welt, die die Antriebsachse vorwärts überquert), weg_m (so viel
+# Fahrweg dauert es), quer_m (links der Fahrt positiv), grad (Drehung, links positiv; der
+# Kreisel sieht sie), wie_oft (höchstens so oft, Vorgabe 1).
+RUTSCH_SCHLUESSEL = frozenset({'von', 'nach', 'weg_m', 'quer_m', 'grad', 'wie_oft'})
+
+
+def rutschen_konfig(eintraege) -> list:
+    """Einträge ``stoerungen.rutschen`` prüfen -> Liste mit Zählern für die Welt."""
+    if eintraege is None:
+        return []
+    if not isinstance(eintraege, list):
+        raise ValueError('stoerungen.rutschen: Liste erwartet')
+    aus = []
+    for k, e in enumerate(eintraege):
+        wo = f'stoerungen.rutschen[{k}]'
+        if not isinstance(e, dict):
+            raise ValueError(f'{wo}: Wörterbuch erwartet')
+        _unbekannt(e, RUTSCH_SCHLUESSEL, wo)
+        punkte = []
+        for name in ('von', 'nach'):
+            p = e.get(name)
+            if not isinstance(p, (list, tuple)) or len(p) != 2:
+                raise ValueError(f'{wo}.{name}: [x, y] erwartet')
+            punkte.append(tuple(_zahl(v, f'{wo}.{name}', -math.inf) for v in p))
+        if punkte[0] == punkte[1]:
+            raise ValueError(f'{wo}: von und nach sind gleich')
+        aus.append({'von': punkte[0], 'nach': punkte[1],
+                    'weg_m': _zahl(e.get('weg_m', 0.10), f'{wo}.weg_m', 0.0, groesser=True),
+                    'quer_m': _zahl(e.get('quer_m', 0.0), f'{wo}.quer_m', -0.3),
+                    'gier_rad': math.radians(_zahl(e.get('grad', 0.0), f'{wo}.grad', -30.0)),
+                    'uebrig': _ganz(e.get('wie_oft', 1), f'{wo}.wie_oft', 100, 1), 'rest_m': 0.0})
+    return aus
+
+
+def ueberquert(a, b, von, nach) -> bool:
+    """Schneidet der Schritt a -> b die Strecke von -> nach (Berührung am Ende von b zählt)?"""
+    def seite(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    s0, s1 = seite(von, nach, a), seite(von, nach, b)
+    if (s0 > 0.0) == (s1 > 0.0) or s0 == 0.0:
+        return False
+    t0, t1 = seite(a, b, von), seite(a, b, nach)
+    return (t0 > 0.0) != (t1 > 0.0) or t0 == 0.0 or t1 == 0.0
 
 
 def odometrie_werte(welt) -> tuple:

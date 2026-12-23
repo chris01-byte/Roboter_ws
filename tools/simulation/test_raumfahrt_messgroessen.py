@@ -1396,11 +1396,11 @@ def test_beobachten_nachweis_wie_kern_und_lokalisierer():
     # Seit Simulation F14: ohne freikommen darf der Knoten freikommen nicht laufen
     s_beob = mg.nachweis_soll(mg.schalter_voll({'wiederfinden': 'beobachten'}))
     assert s_beob == {'knoten': [], 'knoten_fehlen': [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN,
-                                                       mg.EINPARKEN_KNOTEN],
+                                                       mg.ZURUECK_KNOTEN, mg.EINPARKEN_KNOTEN],
                       'parameter': eintrag['parameter']}
     assert mg.nachweis_soll(mg.schalter_voll()) == {
         'knoten': [], 'knoten_fehlen': [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN,
-                                                       mg.EINPARKEN_KNOTEN],
+                                                       mg.ZURUECK_KNOTEN, mg.EINPARKEN_KNOTEN],
         'parameter': {}}
     graph = ['/global_scan_localizer', '/localization_guard']
     assert mg.nachweis_pruefen(s_beob, graph, {'global_scan_localizer': dict(soll)})['wirksam']
@@ -1445,7 +1445,9 @@ def test_beobachten_module_decken_was_der_lokalisierer_laedt():
                                           if m not in module)
         # seit dem Einparken danach dessen Module, seit KONZEPT 10.42 Sensorprüfung und
         # Weiterfahren
-        + mg.KNOTEN_MODULE_SCHALTER['einparken'] + mg.KNOTEN_MODULE_SCHALTER['sensorheilung']
+        + tuple(m for m in mg.KNOTEN_MODULE_SCHALTER['einparken']
+                if m not in mg.KNOTEN_MODULE_SCHALTER['freikommen'])
+        + mg.KNOTEN_MODULE_SCHALTER['sensorheilung']
         + mg.KNOTEN_MODULE_SCHALTER['weiterfahren'])
 
 
@@ -3275,9 +3277,9 @@ def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
                                                mg.HECK_ZUSATZ: 'true'}))
     assert s_ohne['knoten'] == s_mit['knoten'] == [mg.UMSEHEN_KNOTEN]
     # seit Simulation F14: ohne freikommen darf der Knoten freikommen nicht laufen
-    # seit dem Einparken auch tuerweg_planer
-    assert s_ohne['knoten_fehlen'] == s_mit['knoten_fehlen'] == [mg.FREIKOMMEN_KNOTEN,
-                                                                  mg.EINPARKEN_KNOTEN]
+    # seit dem Einparken auch tuerweg_planer, seit KONZEPT 10.44 monitor_kontur
+    assert s_ohne['knoten_fehlen'] == s_mit['knoten_fehlen'] == [
+        mg.FREIKOMMEN_KNOTEN, mg.ZURUECK_KNOTEN, mg.EINPARKEN_KNOTEN]
     assert s_ohne['parameter']['cmd_vel_mission_gate'] == {
         'allow_look_around_unseen_rear': False, 'allow_look_around_step': False}
     assert s_mit['parameter']['cmd_vel_mission_gate']['allow_look_around_unseen_rear'] is True
@@ -3285,7 +3287,8 @@ def test_umsehen_nachweis_wie_kern_waechter_fahrtor_und_knoten():
     assert s_mit['parameter'][mg.UMSEHEN_KNOTEN]['rear_unseen_confirmed'] is True
     for stufe in ('aus', 'beobachten', 'pruefen', 'suchen'):
         assert mg.nachweis_soll(mg.schalter_voll({'wiederfinden': stufe}))['knoten_fehlen'] \
-            == [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN, mg.EINPARKEN_KNOTEN], stufe
+            == [mg.FREIKOMMEN_KNOTEN, mg.UMSEHEN_KNOTEN, mg.ZURUECK_KNOTEN,
+                mg.EINPARKEN_KNOTEN], stufe
     # Wirksam nur mit allen Werten
     graph = ['/global_scan_localizer', '/localization_guard', '/mission_manager',
              '/cmd_vel_mission_gate', '/' + mg.UMSEHEN_KNOTEN]

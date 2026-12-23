@@ -4379,6 +4379,44 @@ spät kommt (Last), echte Lesefehler am RS485-Bus, die Selbstheilung von
 `base_hardware` (läuft hier nicht) und niedrige Gegenstände, die der Laser
 nicht sieht.
 
+## Rutschende Räder an der Schwelle und eine andere Welt als die Karte (KONZEPT 10.44, 23.12.2026)
+
+Anlass: An den Türschwellen kommt Amadeus zur Seite, ohne dass die
+Radsensoren es merken (vom Projektinhaber beobachtet, Größe nicht gemessen);
+und die Küchentür ist breiter, als die Karte sagt. Beides konnte die
+Simulation nicht zeigen.
+
+**`stoerungen.rutschen`** (Vorgabe: fehlt; nur mit `stoerungen.odometrie`):
+eine Liste von Stellen. Überquert die Antriebsachse vorwärts die Strecke
+`von` → `nach` (Welt), kommt über `weg_m` Fahrweg verteilt `quer_m` (links der
+Fahrt positiv) und `grad` (links positiv) dazu, höchstens `wie_oft` Mal
+(Vorgabe 1). Die Räder zählen davon nichts, der Kreisel sieht nur die Drehung.
+
+```json
+"stoerungen": {"odometrie": {"stufe": "normal", "saat": 7},
+               "rutschen": [{"von": [2.0, 1.0], "nach": [3.0, 1.0],
+                             "weg_m": 0.1, "quer_m": 0.06, "grad": 4}]}
+```
+
+`ergebnis.json` nennt unter `gerutscht` Zeit und Lage jedes Mals. Rutschte er
+nie, ist die Vorbedingung `gerutscht` rot: Der Lauf prüft dann nicht, was er
+vorgibt. Die Vorbedingung „Odometrie gleich wahr“ entfällt dafür.
+
+**`welt.raster.karte_welt`**: Die Welt kommt aus einer anderen Karte als der,
+die Amadeus hat (`karte`), etwa mit einer breiteren Tür. Gleiche Auflösung
+nicht nötig; ohne den Schlüssel wie bisher.
+
+**`annaeherung` und `freikommen` zusammen** (vorher ausgeschlossen): Der
+Kollisionsmonitor bekommt beide Overlays, dazu läuft `monitor_kontur`; Module,
+Befehlskette und Nachweise stehen in `raumfahrt_messgroessen.zusammen`. Weil
+die Antriebsprobe rückwärts belegt ist, startet auch die Simulation dann mit
+`antrieb:=true`; den gespielten Antrieb fährt sie in jedem Fall selbst.
+
+**Was die Simulation dabei nicht zeigt:** durchdrehende Räder im Stand (dort
+zählen die Räder Weg, den Amadeus nicht fährt), wie weit und wohin die
+Schwelle ihn wirklich schiebt, und Personen, die sich bewegen (nur
+`auftauchende`, die erscheinen und verschwinden).
+
 ## Tests
 
 ```bash

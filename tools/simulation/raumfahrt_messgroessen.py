@@ -429,7 +429,9 @@ SCHALTER_NACHWEIS[('freikommen', 'true')] = {
             'base_frame': 'base_link',
             'scan_min_valid_points': 50,
             # seit G4: gebogenes Freikommen, Vorgabe false (mit freikommen_gebogen true)
-            'gebogen': False}}}
+            'gebogen': False,
+            # seit KONZEPT 10.44: true nur mit annaeherung zusammen (NACHWEIS_ZUSAMMEN)
+            'annaeherung': False}}}
 # Einparken (KONZEPT 10.32): ein Knoten mehr, tuerweg_planer (bei false darf er nicht laufen),
 # mit art einparken und den Zieltoleranzen des Reglers (raumfahrt_kern.launch.py
 # EINPARKEN_PARAMETER; ein Test hält beide gleich). Die Umbenennung von Aktion und Prüfdienst
@@ -457,6 +459,34 @@ SCHALTER_NACHWEIS[('annaeherung', 'true')] = {
                   'collision_monitor': {'polygons': ['Annaeherung', 'StopKontur']},
                   'controller_server': {'controller_plugins': ['FollowPath', 'Durchfahrt',
                                                                'Gerade']}}}
+# Zwei Pakete zusammen: was der Start erst mit beiden Werten anders setzt (geht den Einträgen
+# der einzelnen Werte vor). Ohne beide Werte dürfen die Knoten hier nicht laufen.
+# - Einparken und Freikommen: der Baum mit beidem (EINPARKEN_FREIKOMMEN_BAUM).
+# - Annäherung und Freikommen (KONZEPT 10.44, Zurücksetzen aus einer Klemme): der Knoten
+#   monitor_kontur, die Schalter an Fahrtor, Knoten und Türweg-Planer (raumfahrt_kern.launch.py
+#   ZURUECK_TOR, ZURUECK_KNOTEN, ZURUECK_PLANER) und das Overlay des Kollisionsmonitors.
+EINPARKEN_FREIKOMMEN_BAUM = 'navigate_to_pose_raumfahrt_freikommen_einparken.xml'
+ZURUECK_KNOTEN = 'monitor_kontur'
+NACHWEIS_ZUSAMMEN = {
+    (('einparken', 'true'), ('freikommen', 'true')): {
+        'knoten': (),
+        'parameter': {
+            'mission_manager': {
+                'go_to_room_behavior_tree': Dateiname(EINPARKEN_FREIKOMMEN_BAUM)},
+            'bt_navigator': {
+                'default_nav_to_pose_bt_xml': Dateiname(EINPARKEN_FREIKOMMEN_BAUM)}}},
+    (('annaeherung', 'true'), ('freikommen', 'true')): {
+        'knoten': (ZURUECK_KNOTEN,),
+        'parameter': {
+            'cmd_vel_mission_gate': {'freikommen_annaeherung': True},
+            FREIKOMMEN_KNOTEN: {'annaeherung': True,
+                                'monitor_ein_topic': '/cmd_vel_smoothed',
+                                'monitor_aus_topic': '/cmd_vel'},
+            EINPARKEN_KNOTEN: {'zuruecksetzen': True},
+            'collision_monitor': {'Annaeherung.footprint_topic': '/kollisionsmonitor_kontur',
+                                  'Annaeherung.polygon_pub_topic': '/kollisionsmonitor_sicht',
+                                  'Annaeherung.visualize': True}}},
+}
 NACHWEIS_SCHLUESSEL = frozenset({'knoten', 'knoten_fehlen', 'parameter'})
 # Weitere Schlüssel der Jazzy-Zusatzdatei, nur mit diesem Schalterwert erlaubt und
 # dann Pflicht: (Name, Wert) -> {(Knoten, Parameterpfad): 'format'}. Nur Format,
@@ -519,12 +549,18 @@ KNOTEN_MODULE_SCHALTER = {
                    'robot_navigation.freikommen_spur', 'mission_manager.freikommen_meldung',
                    'robot_navigation.freikommen_gleichlauf',
                    # seit G2/G4 laden Fahrtor und Knoten auch diese (wirksam nur mit gebogen)
-                   'robot_navigation.freikommen_weg', 'robot_navigation.freikommen_rueckfolger'),
+                   'robot_navigation.freikommen_weg', 'robot_navigation.freikommen_rueckfolger',
+                   # mit annaeherung zusammen (KONZEPT 10.44): die Kontur für den
+                   # Kollisionsmonitor
+                   'robot_navigation.monitor_kontur', 'robot_navigation.rueckfahr_kontur'),
     # Einparken (KONZEPT 10.32): der Knoten (Einstiegspunkt tuerweg_planer) und seine Regel. Ein
     # Test liest die Importe und hält die Liste vollständig.
     'einparken': ('robot_navigation.tuerweg_planer', 'robot_navigation.einparken',
                   'robot_navigation.tuerweg', 'robot_navigation.haltepunkt',
-                  'robot_navigation.durchfahrt', 'robot_navigation.laserbild'),
+                  'robot_navigation.durchfahrt', 'robot_navigation.laserbild',
+                  # seit KONZEPT 10.44: ob der Kollisionsmonitor hält (wirksam mit
+                  # zuruecksetzen)
+                  'robot_navigation.freikommen_befund'),
     # Selbstheilung der Sensoren (KONZEPT 10.42): die Sensorprüfung, die das Fahrtor lädt
     'sensorheilung': ('robot_state_estimation.hwt601_fusion_guard',
                       'robot_state_estimation.hwt601_fusion_health'),
@@ -630,6 +666,13 @@ KETTE_SCHALTER[('sensorheilung', 'true')] = {}
 # Von selbst weiterfahren: Der mission_manager liest /cmd_vel nur mit (steht Amadeus trotz
 # Fahrbefehl, endet die Fahrt); raumfahrt_pruefen erwartet ihn dort mit --weiterfahren.
 KETTE_SCHALTER[('weiterfahren', 'true')] = {'empfaenger': {'/cmd_vel': ('mission_manager',)}}
+# Annäherung und Freikommen zusammen (raumfahrt_pruefen.ZURUECK_EMPFAENGER): Freikommen und
+# Türweg-Planer lesen vor und nach dem Kollisionsmonitor mit, monitor_kontur davor.
+KETTE_ZUSAMMEN = {
+    (('annaeherung', 'true'), ('freikommen', 'true')): {
+        'empfaenger': {'/cmd_vel_smoothed': (FREIKOMMEN_KNOTEN, EINPARKEN_KNOTEN, ZURUECK_KNOTEN),
+                       '/cmd_vel': (FREIKOMMEN_KNOTEN, EINPARKEN_KNOTEN)}},
+}
 KETTE_SCHLUESSEL = frozenset({'sender', 'empfaenger', 'tor_eingaenge', 'empfaenger_mit'})
 # Statusthemen der Pakete, die KETTE_SCHALTER außer /cmd_vel… nennen darf (Teilmenge von
 # raumfahrt_pruefen.WIEDERFINDEN_QUELLEN; ein Test hält das fest). Seit Simulation Commit 34
@@ -682,6 +725,12 @@ def schalter_abweichend(voll: dict) -> list:
     """[(Name, Wert)] ungleich der Vorgabe, in der Reihenfolge der Tabelle."""
     return [(name, voll[name]) for name, (_, vorgabe) in PRODUKT_SCHALTER.items()
             if name in voll and voll[name] != vorgabe]
+
+
+def zusammen(voll: dict, tabelle: dict) -> list:
+    """[(gilt, Eintrag)] je Verbindung zweier Schalterwerte; gilt: beide Werte sind gesetzt."""
+    gesetzt = set(schalter_abweichend(voll or {}))
+    return [(set(verbindung) <= gesetzt, eintrag) for verbindung, eintrag in tabelle.items()]
 
 
 def alle_auf_vorgabe(voll: dict) -> bool:
@@ -856,8 +905,10 @@ def nachweis_soll(voll: dict, nachweis: dict = None) -> dict:
 
     Je Wert ungleich der Vorgabe sein Eintrag; je Schalter dürfen die Knoten
     der übrigen Werte nicht laufen (bei Vorgabe: die aller anderen Werte),
-    außer der gesetzte Wert verlangt sie selbst.
+    außer der gesetzte Wert verlangt sie selbst. Dazu NACHWEIS_ZUSAMMEN (nicht mit
+    einer eigenen Tabelle ``nachweis``).
     """
+    dazu = NACHWEIS_ZUSAMMEN if nachweis is None else {}
     nachweis = SCHALTER_NACHWEIS if nachweis is None else nachweis
     knoten, fehlen, parameter = [], [], {}
     for name, (werte, vorgabe) in PRODUKT_SCHALTER.items():
@@ -871,6 +922,13 @@ def nachweis_soll(voll: dict, nachweis: dict = None) -> dict:
         for anderer in werte:
             if anderer != wert:
                 fehlen += list((nachweis.get((name, anderer)) or {}).get('knoten', ()))
+    for gilt, eintrag in zusammen(voll, dazu):
+        if gilt:
+            knoten += [k for k in eintrag['knoten'] if k not in knoten]
+            for k, p in eintrag['parameter'].items():
+                parameter.setdefault(k, {}).update(p)
+        else:
+            fehlen += list(eintrag['knoten'])
     fehlen = sorted({k for k in fehlen if k not in knoten})
     return {'knoten': knoten, 'knoten_fehlen': fehlen, 'parameter': parameter}
 
@@ -966,6 +1024,7 @@ def kette_soll(voll: dict = None, anlage: str = 'raumfahrt_sim_anlage', rp=None,
     -> {Thema: {'sender': Tupel | None, 'erlaubte_sender': Tupel, 'empfaenger': Tupel | None}}
     """
     rp = rp or pruef_modul()
+    dazu = KETTE_ZUSAMMEN if kette is None else {}
     kette = KETTE_SCHALTER if kette is None else kette
     soll = {}
     for thema, sender in rp.ERWARTETE_SENDER.items():
@@ -979,8 +1038,8 @@ def kette_soll(voll: dict = None, anlage: str = 'raumfahrt_sim_anlage', rp=None,
     soll.setdefault('/cmd_vel', _regel())['empfaenger'] = (anlage,)
     for thema in TOR_EINGAENGE_PAKETE:
         soll.setdefault(thema, _regel())['sender'] = ()
-    for schluessel in schalter_abweichend(voll or {}):
-        eintrag = kette.get(schluessel) or {}
+    for eintrag in [kette.get(schluessel) or {} for schluessel in schalter_abweichend(voll or {})
+                    ] + [e for gilt, e in zusammen(voll, dazu) if gilt]:
         for feld in ('sender', 'empfaenger'):
             for thema, knoten in (eintrag.get(feld) or {}).items():
                 regel = soll.setdefault(thema, _regel())
