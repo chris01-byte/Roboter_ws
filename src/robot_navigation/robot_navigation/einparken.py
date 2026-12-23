@@ -158,6 +158,28 @@ MESSUNG_WEIT = 'Mitte zu weit neben der Karte'
 ANSETZ_M = 0.20
 ANSETZ_AB_M = 0.015
 
+# Paket Annäherung: Durch Engstellen, die laut Karte schmaler sind als so, fährt Amadeus nur
+# gerade auf der Mittellinie (Regler „Gerade“), nicht auf dem Weg des Planers mit dem
+# normalen Regler. Mit dem kam er in der Simulation durch Türen von 0,66 m nie und durch
+# 0,69 m 4-mal von 10, ab 0,72 m durch jede erreichte (KONZEPT 2.28, 2.32); in K-6w stand
+# er so mit 2 und 5 cm Luft gerade in der Küchentür und fuhr nicht weiter (2.49).
+# Findet die Regel keinen Parkpunkt, nennt der Befund dort eine Sperre (SPERRE_*).
+NUR_GERADE_M = 0.72
+# Es liegt an etwas, das nicht zur Karte gehört (etwa einer Person neben der Tür): warten.
+SPERRE_NEUES = 'neues_hindernis'
+# Amadeus steht selbst zu nah: Der Knoten entscheidet, ob es von hier gerade weitergeht
+# (ab_hier), sonst ob er zu einem Parkpunkt weiter weg fährt.
+SPERRE_NAH = 'zu_nah'
+# Was die Regel nah am Start tut (Parameter nah): wie bisher (nur ein Parkpunkt, der nicht
+# hinter Amadeus liegt), die Sperre melden, oder jeden Parkpunkt nehmen.
+NAH_FEST, NAH_MELDEN, NAH_FREI = 'fest', 'melden', 'frei'
+# Schon in der Tür oder dicht davor: von hier gerade hindurch, wenn er höchstens so schräg
+# zur Achse steht (darüber dreht auch der normale Regler auf der Stelle,
+# rotate_to_heading_min_angle 0,35 rad) und mit dem Gehäuse in die gemessene Lücke passt
+# (sie ist mit der gepolsterten Kontur gerechnet: höchstens das Polster daneben).
+AB_HIER_RAD = 0.35
+AB_HIER_RAND_M = 0.02
+
 # Tiefe des Parkpunkts vor der Mitte der Engstelle (entlang der Achse):
 # mindestens so weit, dass die Kontur (0,39 m Drehkreis) aus dem Rahmen ist;
 # höchstens TIEFE_WEIT_M vor dem Rand der Engstelle: ein offenes Türblatt
@@ -539,6 +561,16 @@ def ankunft_frei(karte: Gitter, neu: Gitter, park: Punkt, richtung: Punkt,
     return gerade_frei(karte, neu, park, ende) is None
 
 
+def ankunft_ohne_neues_frei(karte: Gitter, neu: Gitter, park: Dict, richtung: Punkt,
+                            toleranz: float, form: Drehform) -> bool:
+    """Wäre die Ankunft am Parkpunkt (weiter in Ankunftsrichtung, Drehung zur Achse) ohne die
+    neuen Hindernisse frei?"""
+    leer = _leer(neu)
+    return (ankunft_frei(karte, leer, park['park'], richtung, toleranz)
+            and drehung_frei(karte, leer, park['park'], math.atan2(richtung[1], richtung[0]),
+                             gier_der_achse(park['achse']), form))
+
+
 # Steckt die Drehung am Parkpunkt fest (etwa weil der Kollisionsmonitor hält) und
 # steht Amadeus still, gilt die Etappe auch mit größerem Restwinkel als erledigt,
 # solange der Regler danach nicht auf der Stelle drehen müsste
@@ -612,11 +644,107 @@ def vor_der_tuer(start: Punkt, mitte: Punkt, achse: Punkt) -> Optional[float]:
     return None
 
 
+def _leer(g: Gitter) -> Gitter:
+    """Gitter mit denselben Maßen ohne ein belegtes Feld."""
+    hoehe, breite = g.d.shape
+    return Gitter(np.zeros(hoehe * breite, dtype=np.int16), breite, hoehe, g.aufl, g.ox, g.oy,
+                  belegt_ab=100)
+
+
+def _loesung(karte: Gitter, kosten: Gitter, neu: Gitter, st: Dict, tiefe_max: Optional[float],
+             weg: Sequence[Punkt], gier_ankunft: Optional[float], form: Drehform):
+    """Parkpunkt und Punkt dahinter für eine Engstelle: (Grund oder None, Parkpunkt, Punkt
+    dahinter, Versatz der Achse, was der Befund bei einem Grund dazu nennt)."""
+    m = st['mitte']
+    kontur = form.name == DREHFORM_KONTUR.name
+    # Paket Annäherung: die Mittellinie des Durchgangs (beste zuerst); sonst nur die
+    # Mitte der engsten Stelle. Gelingt keine, gilt der Befund ohne Versatz.
+    versaetze = (durchgang_versaetze(karte, m, st['achse'], st['vor'], st['hinter'],
+                                     st['breite']) if kontur else [0.0])
+    ergebnisse = {}
+    for versatz in versaetze:
+        mm = versetzt(m, st['achse'], versatz)
+        e: Dict = {}
+        park = parkpunkt(karte, neu, mm, st['achse'], st['vor'], tiefe_max, weg, st['weg_m'],
+                         e, gier_ankunft, form)
+        if kontur:
+            hinter = dahinter_kontur(kosten, karte, neu, mm, st['achse'], st['hinter'])
+        else:
+            hinter = tuerweg.vorlaufpunkt(kosten, karte, mm, st['achse'], 1.0, st['hinter'])
+        if park is None:
+            grund = GRUND_KEIN_PARKPUNKT
+        elif hinter is None:
+            grund = GRUND_DAHINTER
+        else:
+            grund = gerade_frei(karte, neu, park, hinter)
+        if grund is None:
+            return None, park, hinter, versatz, {}
+        ergebnisse[versatz] = (grund, e)
+    # keiner gelingt: Grund und Platz wie an der Mitte der engsten Stelle (der Versatz 0 ist
+    # immer dabei)
+    grund, e = ergebnisse[0.0]
+    return grund, None, None, 0.0, e
+
+
+def sperre(befund: Sequence[Dict]) -> Optional[Dict]:
+    """Die Engstelle des Befunds, vor der die Regel eine Sperre nennt (SPERRE_*), sonst
+    None. Es ist immer die letzte: Dahinter sucht die Regel nicht weiter."""
+    return befund[-1] if befund and befund[-1].get('sperre') else None
+
+
+def im_rahmen(lage: Sequence[float], st: Dict) -> bool:
+    """Steht Amadeus im Rahmen der Engstelle (st: mitte, achse, breite), also weniger als
+    TIEFE_MIN_M vor ihrer Mitte oder dahinter und zwischen ihren Seiten? Dort kann er nicht
+    wenden, um noch einmal davor einzuparken."""
+    dx, dy = lage[0] - st['mitte'][0], lage[1] - st['mitte'][1]
+    ax, ay = st['achse']
+    return bool(dx * ax + dy * ay > -TIEFE_MIN_M
+                and abs(dx * ay - dy * ax) <= st['breite'] / 2)
+
+
+def ab_hier(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt],
+            lage: Tuple[float, float, float], ziel: Punkt) -> Optional[Dict]:
+    """Paket Annäherung: Steht Amadeus schon in einer engen Tür seines Wegs (schmaler als
+    NUR_GERADE_M) oder so dicht davor, dass er nicht mehr einparkt, und blickt höchstens
+    AB_HIER_RAD schräg zu ihrer Achse, geht es von hier gerade hindurch: Beschreibung wie
+    park von einparken_plan mit der jetzigen Lage als Parkpunkt. Sonst None. Ob er zwischen
+    den Seiten des Durchgangs steht, misst der Knoten mit dem Laser (in_der_luecke)."""
+    neu = tuerweg.neue_hindernisse(kosten, karte)
+    alle, dicht = _engstellen_zusammengefasst(karte, weg)
+    for k, st in enumerate(alle):
+        m, achse = st['mitte'], st['achse']
+        if (st['breite'] >= NUR_GERADE_M or k in dicht or _nah(m, ziel)
+                or not _nah(m, lage[:2])):
+            continue
+        if abs(_winkel(lage[2] - gier_der_achse(achse))) > AB_HIER_RAD:
+            return None
+        for versatz in durchgang_versaetze(karte, m, achse, st['vor'], st['hinter'],
+                                           st['breite']):
+            mm = versetzt(m, achse, versatz)
+            hinter = dahinter_kontur(kosten, karte, neu, mm, achse, st['hinter'])
+            if hinter is not None:
+                return {'park': (float(lage[0]), float(lage[1])), 'achse': tuple(achse),
+                        'mitte': mm, 'breite': st['breite'], 'hinter': hinter,
+                        'mitte_karte': m, 'versatz': versatz, 'vor_m': st['vor'],
+                        'hinter_m': st['hinter']}
+        return None
+    return None
+
+
+def in_der_luecke(lage: Sequence[float], park: Dict, luecke: Sequence[float]) -> bool:
+    """Passt Amadeus dort, wo er quer zur Achse steht, gerade durch die gemessene Lücke
+    (versatz_aus_punkten), höchstens AB_HIER_RAND_M daneben?"""
+    m, (ax, ay) = park['mitte_karte'], park['achse']
+    quer = -(lage[0] - m[0]) * ay + (lage[1] - m[1]) * ax
+    return bool(luecke[0] - AB_HIER_RAND_M <= quer <= luecke[1] + AB_HIER_RAND_M)
+
+
 def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: Punkt,
                    ziel: Punkt, geparkt: Optional[Dict] = None,
                    ausschliessen: Sequence[Punkt] = (), unterwegs: Optional[Punkt] = None,
                    gier_ankunft: Optional[float] = None, haltepunkte: Sequence[Dict] = (),
-                   durchfahrten: Sequence[Dict] = (), form: Drehform = DREHFORM_HALTEBEREICH):
+                   durchfahrten: Sequence[Dict] = (), form: Drehform = DREHFORM_HALTEBEREICH,
+                   nah: str = NAH_FEST):
     """Teilstücke der nächsten Etappe und, was dabei entschieden wurde.
 
     Rückgabe (teile, befund, park). teile ist eine Liste aus ('planer', von,
@@ -661,8 +789,18 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
     form: was beim Drehen am Parkpunkt frei sein muss (DREHFORM_HALTEBEREICH heute,
     DREHFORM_KONTUR im Paket Annäherung); mit DREHFORM_KONTUR gilt auch für den Punkt
     hinter der Engstelle die gepolsterte Kontur (dahinter_kontur) statt der
-    Aufblähung."""
+    Aufblähung.
+
+    Mit DREHFORM_KONTUR gehört eine Engstelle unter NUR_GERADE_M nicht dem normalen Regler.
+    Gelingt das Einparken dort nicht, endet die Suche, und der Befund nennt eine Sperre
+    (sperre): SPERRE_NEUES, wenn es ohne die neuen Hindernisse gelänge; SPERRE_NAH, wenn
+    Amadeus nah davor steht (nur mit nah=NAH_MELDEN; NAH_FREI nimmt dann auch einen
+    Parkpunkt hinter ihm, NAH_FEST lässt es wie ohne das Paket). Nur wo auch die Karte
+    allein kein Einparken zulässt, bleibt der Weg des Planers."""
+    if nah not in (NAH_FEST, NAH_MELDEN, NAH_FREI):
+        raise ValueError(f'nah={nah!r} unbekannt')
     neu = tuerweg.neue_hindernisse(kosten, karte)
+    kontur = form.name == DREHFORM_KONTUR.name
     if geparkt is not None and geparkt.get('weg'):
         geparkt = None      # die angelernte Etappe setzt der Knoten selbst
     alle, dicht = _engstellen_zusammengefasst(karte, weg)
@@ -728,7 +866,11 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
             grund = GRUND_DICHT
         elif _nah(m, ziel):
             grund = GRUND_NAH
-        elif _nah(m, start):
+        # nur gerade hindurch (Paket Annäherung): Gelingt das Einparken nicht, nennt der
+        # Befund eine Sperre
+        nur_gerade = kontur and grund is None and st['breite'] < NUR_GERADE_M
+        zu_nah = grund is None and nah != NAH_FREI and _nah(m, start)
+        if zu_nah:
             # nah am Start: nur, wenn er davor steht; Parkpunkt nicht hinter ihm
             tiefe = vor_der_tuer(start, m, st['achse'])
             if tiefe is None:
@@ -737,47 +879,31 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
                 tiefe_max = tiefe + TIEFE_SCHRITT_M
         if grund is None and any(_nah(m, a, 0.25) for a in ausschliessen):
             grund = GRUND_AUSGESCHLOSSEN
+            nur_gerade = False          # der Knoten hat schon entschieden
         versatz = 0.0
         if grund is None:
-            kontur = form.name == DREHFORM_KONTUR.name
-            # Paket Annäherung: die Mittellinie des Durchgangs (beste zuerst); sonst nur die
-            # Mitte der engsten Stelle. Gelingt keine, gilt der Befund ohne Versatz.
-            versaetze = (durchgang_versaetze(karte, m, st['achse'], st['vor'], st['hinter'],
-                                             st['breite']) if kontur else [0.0])
-            ergebnisse = {}
-            for versatz in versaetze:
-                mm = versetzt(m, st['achse'], versatz)
-                e = {}
-                park = parkpunkt(karte, neu, mm, st['achse'], st['vor'], tiefe_max, weg,
-                                 st['weg_m'], e, gier_ankunft, form)
-                if kontur:
-                    hinter = dahinter_kontur(kosten, karte, neu, mm, st['achse'], st['hinter'])
-                else:
-                    hinter = tuerweg.vorlaufpunkt(kosten, karte, mm, st['achse'], 1.0,
-                                                  st['hinter'])
-                if park is None:
-                    grund = GRUND_KEIN_PARKPUNKT
-                elif hinter is None:
-                    grund = GRUND_DAHINTER
-                else:
-                    grund = gerade_frei(karte, neu, park, hinter)
-                ergebnisse[versatz] = (grund, e)
-                if grund is None:
-                    break
-            if grund is not None:
-                # keiner gelingt: Grund und Platz wie an der Mitte der engsten Stelle (der
-                # Versatz 0 ist immer dabei)
-                grund, e = ergebnisse[0.0]
-                eintrag.update(e)
+            grund, park, hinter, versatz, e = _loesung(karte, kosten, neu, st, tiefe_max, weg,
+                                                       gier_ankunft, form)
+            eintrag.update(e)
         if grund is not None:
             eintrag['bleibt'] = grund
+            if nur_gerade:
+                if zu_nah and nah == NAH_MELDEN:
+                    eintrag['sperre'] = SPERRE_NAH
+                    eintrag['im_rahmen'] = im_rahmen(start, st)
+                elif grund != GRUND_NAH and _loesung(karte, _leer(kosten), _leer(neu), st,
+                                                     tiefe_max, weg, gier_ankunft,
+                                                     form)[0] is None:
+                    eintrag['sperre'] = SPERRE_NEUES
+                if 'sperre' in eintrag:
+                    return teile or None, befund, None
             continue
         eintrag['park'] = [round(park[0], 3), round(park[1], 3)]
         eintrag['hinter'] = [round(hinter[0], 3), round(hinter[1], 3)]
         teile.append(('planer', von, park))
         ergebnis = {'park': park, 'achse': tuple(st['achse']), 'mitte': m,
                     'breite': st['breite'], 'hinter': hinter}
-        if form.name == DREHFORM_KONTUR.name:
+        if kontur:
             # Paket Annäherung: Linie durch den Durchgang (Mitte der Karte plus Versatz) und
             # sein Bereich entlang der Achse (für die Messung mit dem Laser)
             eintrag['versatz_m'] = round(versatz, 3)

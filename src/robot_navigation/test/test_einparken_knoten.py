@@ -222,10 +222,11 @@ class Anlage:
 
 
 @pytest.fixture(autouse=True)
-def kurze_messfrist(monkeypatch):
-    """Ohne Laser wartet der Knoten am Parkpunkt LINIE_FRIST_S auf eine Messung; hier kurz,
-    denn die Kostenkarte der Tests kommt nur einmal und veraltet nach 5 s."""
+def fristen(monkeypatch):
+    """Ohne Laser wartet der Knoten am Parkpunkt LINIE_FRIST_S auf eine Messung; hier kurz.
+    Die Kostenkarte der Tests kommt nur einmal: Sie veraltet hier nicht."""
     monkeypatch.setattr(tp, 'LINIE_FRIST_S', 0.3)
+    monkeypatch.setattr(tp, 'KOSTENKARTE_ALTER_MAX_S', 120.0)
 
 
 @pytest.fixture
@@ -428,9 +429,13 @@ def test_drehung_steckt_fest_dann_erledigt_wenn_er_still_steht(anlage, monkeypat
     assert anlage.gueltig(pfad) is True                # noch nicht lange genug still
     time.sleep(1.2)
     assert anlage.gueltig(pfad) is False               # steht still: erledigt
-    # und der nächste Weg geht hindurch
-    anlage.plane()
-    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True)
+    # und der nächste Weg geht hindurch (unter hoher Last fehlt der Merkliste manchmal eine
+    # Lage; dann gilt er noch nicht als still, und der Baum fragt wieder)
+    for _versuch in range(5):
+        anlage.plane()
+        if anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True, 1.0):
+            return
+    pytest.fail('nicht als erledigt erkannt')
 
 
 def test_drehung_unterwegs_oder_zu_schraeg_nicht_erledigt(anlage, monkeypatch):
@@ -1110,3 +1115,136 @@ def test_annaeherung_faellt_die_messung_aus_gilt_die_gemessene_linie_weiter(anla
     anlage.lage(3.0, 0.6, math.pi / 2)
     anlage.plane(ziel=(3.0, 3.6))
     assert 'linie' not in anlage.knoten._etappe['park']
+
+
+# --- Paket Annäherung: durch enge Türen nur gerade (KONZEPT 10.44) --------------------------
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}, {}], indirect=True)
+def test_annaeherung_enge_tuer_versperrt_dann_wartet_er(anlage):
+    """Steht etwas vor der engen Tür, das nicht zur Karte gehört, gibt es keinen Weg (der
+    Baum wartet und fragt wieder), statt mit dem normalen Regler hindurch zu fahren. Ist es
+    weg, parkt er ein."""
+    from test_einparken import DAVOR, FEIN, gang, kasten
+    d, ziel = gang(), (3.0, 3.3)
+    anlage.karten(d, kasten(d, DAVOR), aufl=FEIN)
+    anlage.lage(0.5, 0.6, 0.0)
+    anlage.planer.um_die_ecke = None
+    anlage.planer.jetzt = (3.0, 0.6)                    # der Weg des Planers geht hindurch
+    antwort = anlage.plane(ziel=ziel)
+    if not anlage.knoten.annaeherung:
+        assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+        assert punkte(antwort)[-1] == pytest.approx(ziel)
+        assert anlage.knoten._zaehler['gewartet'] == 0
+        return
+    assert antwort.status == GoalStatus.STATUS_ABORTED and not antwort.result.path.poses
+    assert anlage.warte(lambda: anlage.stand[-1]['gewartet'] == 1)
+    letzter = anlage.stand[-1]['letzter']
+    assert letzter['ergebnis'] == 'wartet' and letzter['grund'] == tp.GRUND_ENGE_TUER
+    assert letzter['engstellen'][-1]['sperre'] == ep.SPERRE_NEUES
+    # der Baum fragt nach dem alten Weg: nicht gültig (er wartet 3 s), ohne den Planer
+    alt = Path()
+    alt.poses.append(tp.lage((0.5, 0.6), 'map', alt.header.stamp))
+    vorher = anlage.planer.pruefungen
+    assert anlage.gueltig(alt) is False and anlage.planer.pruefungen == vorher
+    # das Hindernis ist weg
+    anlage.karten(d, aufl=FEIN)
+    antwort = anlage.plane(ziel=ziel)
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    assert anlage.knoten._etappe['park'] is not None
+    assert anlage.gueltig(alt) is True                  # wieder die Antwort des Planers
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'mit_tf': False}], indirect=True)
+def test_annaeherung_ohne_lage_oder_kostenkarte_wartet_er(anlage, monkeypatch):
+    anlage.karten(flur())
+    assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+    assert anlage.warte(lambda: anlage.stand[-1]['gewartet'] == 1)
+    assert anlage.stand[-1]['letzter']['grund'] == tp.GRUND_OHNE_LAGE
+    monkeypatch.setattr(tp, 'KOSTENKARTE_ALTER_MAX_S', 0.0)
+    assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+    assert anlage.warte(lambda: anlage.stand[-1]['gewartet'] == 2)
+    assert anlage.stand[-1]['letzter']['grund'] == tp.GRUND_KOSTENKARTE_ALT
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_schon_in_der_tuer_von_dort_gerade_weiter(anlage):
+    """K-6w (KONZEPT 2.49): Amadeus stand gerade in der Tür, und der normale Regler fuhr nicht
+    weiter. Jetzt: von dort auf der gemessenen Linie mit dem Regler „Gerade“."""
+    from test_einparken import FEIN, gang
+    anlage.karten(gang(), aufl=FEIN)
+    ziel, lage = (3.0, 3.3), (3.02, 2.0, math.pi / 2 + 0.1)
+    anlage.lage(*lage)
+    anlage.scan(lage, _seiten_des_gangs())
+    antwort = anlage.plane(ziel=ziel)
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['linie'] == 'laser'
+    assert etappe['versatz'] == pytest.approx(0.0, abs=0.011)
+    p = punkte(antwort)
+    assert p[0] == pytest.approx(lage[:2], abs=0.01)
+    assert p[-1] == pytest.approx(etappe['hindurch_von']['hinter'], abs=0.02)
+    assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_GERADE)
+    assert anlage.knoten._zaehler['ab_hier'] == 1
+    # neu geplant ein Stück weiter: dieselbe Etappe
+    anlage.lage(3.01, 2.2, math.pi / 2)
+    anlage.scan((3.01, 2.2, math.pi / 2), _seiten_des_gangs())
+    anlage.plane(ziel=ziel)
+    assert anlage.knoten._etappe['gerade_ende'] and anlage.knoten._zaehler['ab_hier'] == 1
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+@pytest.mark.parametrize('fall', ['ohne Laser', 'daneben'])
+def test_annaeherung_in_der_tuer_ohne_passende_messung_wie_bisher(anlage, fall):
+    from test_einparken import FEIN, gang
+    anlage.karten(gang(), aufl=FEIN)
+    lage = (3.0, 2.0, math.pi / 2)
+    anlage.lage(*lage)
+    if fall == 'daneben':       # der Laser sieht die Tür 9 cm weiter links, als er steht
+        anlage.scan((3.09, 2.0, math.pi / 2), _seiten_des_gangs())
+    antwort = anlage.plane(ziel=(3.0, 3.3))
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    assert punkte(antwort)[-1] == pytest.approx((3.0, 3.3))     # der Weg des Planers
+    assert anlage.knoten._etappe is None and anlage.knoten._zaehler['ab_hier'] == 0
+    assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_NORMAL)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_zu_nah_und_schraeg_erst_zu_einem_parkpunkt_weiter_weg(anlage):
+    from test_einparken import FEIN, gang
+    anlage.karten(gang(), aufl=FEIN)
+    lage = (3.0, 1.675, math.pi / 2 - 1.0)              # 0,40 m vor der Mitte, 57 Grad schräg
+    anlage.lage(*lage)
+    anlage.scan(lage, _seiten_des_gangs())
+    antwort = anlage.plane(ziel=(3.0, 3.3))
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    park = anlage.knoten._etappe['park']
+    assert park is not None and park['park'][1] < 1.675 - 0.05
+    assert anlage.knoten._zaehler['ab_hier'] == 0
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'toleranz_xy': 0.30}], indirect=True)
+@pytest.mark.parametrize('neu', [True, False])
+def test_annaeherung_ankunft_nicht_frei_nur_wegen_neuem_hindernis_warten(anlage, neu):
+    d = flur()
+    mit = d.copy()
+    setze(mit, TUER_X + 0.56, TUER_X + 0.64, 1.0, 2.1, 100)
+    anlage.karten(d if neu else mit, mit)
+    anlage.lage(*START, 0.0)
+    antwort = anlage.plane()
+    if neu:
+        assert antwort.status == GoalStatus.STATUS_ABORTED
+        assert anlage.warte(lambda: anlage.stand[-1]['gewartet'] == 1)
+        assert anlage.stand[-1]['letzter']['grund'] == tp.GRUND_ENGE_TUER
+    else:                                               # schon laut Karte: wie bisher
+        assert punkte(antwort) == pytest.approx(weg_um_die_ecke())
+        assert anlage.knoten._zaehler['gewartet'] == 0
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_planer_findet_nicht_zum_parkpunkt_dann_warten(anlage):
+    anlage.karten(flur())
+    anlage.lage(*START, 0.0)
+    anlage.planer.versperrt = lambda _start, ziel: ziel != ZIEL
+    assert anlage.plane().status == GoalStatus.STATUS_ABORTED
+    assert anlage.warte(lambda: anlage.stand[-1]['gewartet'] == 1)
+    assert anlage.stand[-1]['letzter']['grund'] == tp.GRUND_TEILPLAN

@@ -578,9 +578,12 @@ def test_zwei_tueren_dicht_versetzt_bleiben_wie_geplant():
     d = vorraum(versatz=0.30)
     weg = (tw.gerade(START, (2.6, 1.55)) + tw.gerade((2.6, 1.55), (3.0, 2.15))[1:]
            + tw.gerade((3.0, 2.15), (3.3, 2.65))[1:] + tw.gerade((3.3, 2.65), (3.3, 3.4))[1:])
-    teile, befund, park = plan(d, weg=weg, ziel=(3.3, 3.4))
-    assert park is None and teile is None
-    assert len(befund) == 2 and all(e['bleibt'] == ep.GRUND_DICHT for e in befund)
+    # auch im Paket Annäherung: Warten hilft hier nicht (keine Sperre)
+    for form in (ep.DREHFORM_HALTEBEREICH, ep.DREHFORM_KONTUR):
+        teile, befund, park = plan(d, weg=weg, ziel=(3.3, 3.4), form=form, nah=ep.NAH_MELDEN)
+        assert park is None and teile is None
+        assert len(befund) == 2 and all(e['bleibt'] == ep.GRUND_DICHT for e in befund)
+        assert all('sperre' not in e for e in befund)
 
 
 # --- Paket Annäherung (KONZEPT 10.40): Drehform aus der gepolsterten Kontur ----------------
@@ -923,3 +926,185 @@ def test_zieltoleranz_wie_im_realprofil():
     text = datei.read_text(encoding='utf-8')
     assert re.search(r'xy_goal_tolerance: 0\.15\b', text)
     assert ep.ZIEL_TOLERANZ_M == pytest.approx(0.15)
+
+
+# --- Paket Annäherung: durch enge Türen nur gerade (KONZEPT 10.44) --------------------------
+
+def kasten(d, *rechtecke, wert=100, aufl=FEIN):
+    """Kopie des Rasters mit belegten Rechtecken (x von, bis, y von, bis)."""
+    d = d.copy()
+    X, Y = mitten(d, aufl)
+    for x0, x1, y0, y1 in rechtecke:
+        d[(X >= x0) & (X <= x1) & (Y >= y0) & (Y <= y1)] = wert
+    return d
+
+
+# etwas, das vor der Tür steht, so lang, dass kein Parkpunkt frei bleibt, und etwas dahinter
+DAVOR = (2.90, 3.20, 0.12, 1.90)
+DAHINTER = (2.7, 3.3, 2.40, 3.9)
+
+
+def gang_eng(neues=(), d=None, start=None, form=ep.DREHFORM_KONTUR, weg=None, ziel=None, **kw):
+    """Regel im Gang: gespeicherte Karte d, neue Hindernisse nur in der Kostenkarte."""
+    d = gang() if d is None else d
+    weg = GANG_WEG if weg is None else weg
+    if start is not None:
+        weg = tw.gerade(start, ziel or GANG_WEG[-1])
+    return ep.einparken_plan(karte(d, FEIN), kosten(kasten(d, *neues), FEIN), weg, weg[0],
+                             ziel or weg[-1], form=form, **kw)
+
+
+@pytest.mark.parametrize('neues, grund', [((DAVOR,), ep.GRUND_KEIN_PARKPUNKT),
+                                          ((DAHINTER,), ep.GRUND_DAHINTER)])
+def test_enge_tuer_mit_neuem_hindernis_nennt_die_sperre(neues, grund):
+    """Steht jemand im Weg, fährt Amadeus nicht mit dem normalen Regler durch die enge Tür:
+    Die Regel nennt die Sperre, und der Knoten wartet."""
+    teile, befund, park = gang_eng(neues)
+    assert teile is None and park is None
+    assert befund[-1]['bleibt'] == grund and befund[-1]['sperre'] == ep.SPERRE_NEUES
+    assert ep.sperre(befund) is befund[-1]
+    # ohne das Hindernis: einparken, keine Sperre
+    _t, befund, park = gang_eng()
+    assert park is not None and ep.sperre(befund) is None
+    # ohne das Paket: wie bisher
+    _t, befund, _p = gang_eng(neues, form=ep.DREHFORM_HALTEBEREICH)
+    assert all('sperre' not in e for e in befund)
+
+
+@pytest.mark.parametrize('neues', [(), (DAVOR,)])
+def test_laesst_schon_die_karte_kein_einparken_zu_bleibt_der_weg_des_planers(neues):
+    """Ein Flur vor der Tür, in dem Amadeus nie zur Tür drehen könnte: Warten hilft nicht,
+    auch wenn dort gerade noch etwas steht."""
+    d = kasten(tuer_breit(0.66), (0.0, 6.0, 0.0, 1.48))     # Flur 0,62 m breit
+    weg = tw.gerade((0.5, 1.79), (3.0, 1.79)) + tw.gerade((3.0, 1.79), (3.0, 3.3))[1:]
+    teile, befund, park = gang_eng(neues, d=d, weg=weg)
+    assert teile is None and park is None
+    tuer = [e for e in befund if abs(e['mitte'][0] - 3.0) < 0.1][0]
+    assert tuer['bleibt'] == ep.GRUND_KEIN_PARKPUNKT and ep.sperre(befund) is None
+
+
+def tuer_breit(breite):
+    """Wie gang(), aber ohne Laibungen und mit einer Tür dieser Breite."""
+    d = gang()
+    X, Y = mitten(d, FEIN)
+    d[(Y >= 1.95) & (Y < 2.1)] = 0
+    d[(Y >= 2.1) & (Y <= 2.2)] = 100
+    d[(Y >= 2.1) & (Y <= 2.2) & (np.abs(X - 3.0) < breite / 2)] = 0
+    return d
+
+
+def test_sperre_nur_unter_der_breite_die_der_normale_regler_schafft():
+    assert ep.NUR_GERADE_M == pytest.approx(0.72) and ep.NUR_GERADE_M < ep.BREITE_MAX_M
+    for breite, sperrt in ((0.66, True), (0.70, True), (0.74, False), (0.78, False)):
+        d = tuer_breit(breite)
+        _t, befund, park = gang_eng(d=d)
+        assert park is not None and befund[-1]['breite_m'] == pytest.approx(breite, abs=0.011)
+        _t, befund, park = gang_eng((DAVOR,), d=d)
+        assert park is None and befund[-1]['bleibt'] == ep.GRUND_KEIN_PARKPUNKT
+        assert ('sperre' in befund[-1]) is sperrt
+
+
+def test_sperre_beendet_die_suche_auch_nach_der_geraden_strecke():
+    """Zwei enge Türen hintereinander: Vor der ersten versperrt, sucht die Regel nicht an der
+    zweiten weiter (sonst führe er durch die erste ohne Einparken). Ist er an der ersten
+    geparkt, bleibt die gerade Strecke durch sie, auch wenn die zweite versperrt ist."""
+    d = np.vstack([gang()[:-1], gang()])            # 8 m tief: Türen bei y 2,1 und 6,1
+    X, Y = mitten(d, FEIN)
+    d[(Y > 3.95) & (Y < 4.25)] = 0
+    weg = GANG_WEG + tw.gerade(GANG_WEG[-1], (3.0, 7.2))[1:]
+    _t, befund, erste = gang_eng(d=d, weg=weg)
+    assert erste is not None and len(befund) == 1
+    _t, befund, park = gang_eng((DAVOR,), d=d, weg=weg)
+    assert park is None and len(befund) == 1 and befund[0]['sperre'] == ep.SPERRE_NEUES
+    zweite = (2.90, 3.20, 4.2, 5.88)
+    teile, befund, park = gang_eng((zweite,), d=d, geparkt=erste,
+                                   weg=tw.gerade(erste['park'], (3.0, 7.2)))
+    assert [t[0] for t in teile] == ['gerade'] and park is None
+    assert befund[0]['durch'] and befund[1]['sperre'] == ep.SPERRE_NEUES
+
+
+def test_keine_sperre_am_ziel_oder_ausgeschlossen():
+    # das Fahrziel liegt dicht vor oder hinter der Tür: wie bisher
+    for ziel in ((3.0, 1.6), (3.0, 2.5)):
+        _t, befund, park = gang_eng((DAVOR,), start=(3.0, 0.5), ziel=ziel)
+        assert park is None and all('sperre' not in e for e in befund)
+    # vom Knoten ausgeschlossen (er hat schon entschieden, dass warten nicht hilft)
+    _t, befund, _p = gang_eng()
+    _t, befund, park = gang_eng(ausschliessen=[befund[0]['mitte']])
+    assert park is None and befund[-1]['bleibt'] == ep.GRUND_AUSGESCHLOSSEN
+    assert ep.sperre(befund) is None
+
+
+def test_zu_nah_an_der_engen_tuer():
+    """0,40 m vor der Mitte ist kein Platz zum Drehen, im Rahmen erst recht nicht."""
+    _t, befund, _p = gang_eng()
+    my = befund[0]['mitte'][1]
+    # wie bisher (Vorgabe): kein Parkpunkt hinter ihm, der Weg des Planers; warten hilft nicht
+    for y in (my - 0.40, my - 0.10):
+        teile, befund, park = gang_eng(start=(3.0, y))
+        assert teile is None and park is None and ep.sperre(befund) is None
+    # gemeldet: davor oder im Rahmen
+    for y, rahmen in ((my - 0.40, False), (my - 0.10, True), (my + 0.10, True)):
+        teile, befund, park = gang_eng(start=(3.0, y), nah=ep.NAH_MELDEN)
+        assert teile is None and park is None
+        s = ep.sperre(befund)
+        assert s['sperre'] == ep.SPERRE_NAH and s['im_rahmen'] is rahmen
+    # frei: auch ein Parkpunkt hinter ihm
+    teile, befund, park = gang_eng(start=(3.0, my - 0.40), nah=ep.NAH_FREI)
+    assert park is not None and park['park'][1] < my - 0.40 - 0.05
+    # findet er davor einen Parkpunkt, der nicht hinter ihm liegt, bleibt es dabei
+    _t, befund, park = gang_eng(start=(3.0, my - 0.59), nah=ep.NAH_MELDEN)
+    assert park is not None and park['park'][1] >= my - 0.59 - ep.TIEFE_SCHRITT_M - 1e-6
+    # neues Hindernis: auch weiter weg kein Parkpunkt, dann warten
+    _t, befund, park = gang_eng((DAVOR,), start=(3.0, my - 0.40), nah=ep.NAH_FREI)
+    assert park is None and ep.sperre(befund)['sperre'] == ep.SPERRE_NEUES
+    with pytest.raises(ValueError):
+        gang_eng(nah='irgendwie')
+
+
+def test_im_rahmen_nur_zwischen_den_seiten():
+    st = {'mitte': (3.0, 2.0), 'achse': (0.0, 1.0), 'breite': 0.62}
+    assert ep.im_rahmen((3.0, 2.0, 0.0), st) and ep.im_rahmen((3.30, 1.75), st)
+    assert ep.im_rahmen((2.70, 2.5), st)
+    assert not ep.im_rahmen((3.0, 1.69), st)            # davor
+    assert not ep.im_rahmen((3.33, 1.9), st) and not ep.im_rahmen((2.67, 1.9), st)
+
+
+def test_ab_hier_gerade_hindurch():
+    d = gang()
+    g, k = karte(d, FEIN), kosten(d, FEIN)
+    _t, befund, geparkt = gang_eng()
+    my = befund[0]['mitte'][1]
+    nord = math.pi / 2
+
+    def hier(x, y, gier=nord, ziel=GANG_WEG[-1], kost=k, gitter=g):
+        return ep.ab_hier(gitter, kost, tw.gerade((x, y), ziel), (x, y, gier), ziel)
+    for y in (my - 0.45, my, my + 0.10):
+        park = hier(3.02, y)
+        assert park is not None and park['park'] == (3.02, y)
+        assert set(park) == set(geparkt)                # wie vom Parkpunkt aus
+        # (beginnt der Weg im Rahmen, rückt ihre Mitte längs der Achse etwas)
+        assert park['hinter'] == pytest.approx(geparkt['hinter'], abs=0.12)
+        assert park['mitte_karte'][0] == pytest.approx(geparkt['mitte_karte'][0], abs=0.02)
+        assert ep.noch_hindurch((3.02, y), park)
+    # höchstens 20 Grad schräg, zu beiden Seiten
+    assert hier(3.0, my, nord + 0.34) and hier(3.0, my, nord - 0.34)
+    assert hier(3.0, my, nord + 0.36) is None and hier(3.0, my, nord - 0.36) is None
+    # zu weit davor, schon hindurch, Fahrziel dicht dahinter
+    assert hier(3.0, my - 0.65) is None
+    assert hier(3.0, my + 0.30) is None
+    assert hier(3.0, my, ziel=(3.0, my + 0.5)) is None
+    # breitere Tür: das kann der normale Regler
+    assert ep.ab_hier(karte(tuer_breit(0.78), FEIN), kosten(tuer_breit(0.78), FEIN),
+                      tw.gerade((3.0, 2.1), GANG_WEG[-1]), (3.0, 2.1, nord), GANG_WEG[-1]) is None
+    # dahinter steht etwas: kein Punkt, bis zu dem es gerade geht
+    assert hier(3.0, my, kost=kosten(kasten(d, DAHINTER), FEIN)) is None
+
+
+def test_in_der_luecke():
+    park = {'mitte_karte': (3.0, 2.1), 'achse': (0.0, 1.0)}
+    luecke = (-0.03, 0.05)                              # rechts 3 cm, links (Westen) 5 cm
+    for x, passt in ((3.0, True), (2.95, True), (2.931, True), (2.929, False), (3.03, True),
+                     (3.049, True), (3.051, False)):
+        assert ep.in_der_luecke((x, 1.9, 0.3), park, luecke) is passt, x
+    assert ep.AB_HIER_RAND_M == pytest.approx(0.02)     # das Polster der Kontur

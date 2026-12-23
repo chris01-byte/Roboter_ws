@@ -142,6 +142,9 @@ LINIE_NACHFUEHR_M = 0.02
 LINIE_FRIST_S = 3.0
 LINIE_TAKT_S = 0.1
 MESSUNG_OHNE_LASER = 'kein frischer Laser'
+# Steht Amadeus schon in der engen Tür, geht es von dort gerade weiter, sobald der Laser den
+# Durchgang misst; höchstens so lange wird es versucht (einzelne Scans fallen aus).
+AB_HIER_FRIST_S = 1.0
 # Führung am Laserbild vom Anlernen (Stufe D-2, KONZEPT 2.41): Der Laser (so alt
 # höchstens) wird auf das Laserbild der Durchfahrt gelegt; der Weg für den Regler wird
 # neu gesetzt, sobald er um NACHFUEHR_* neben dem angelernten läge. Spur: Hinter dem
@@ -155,6 +158,7 @@ SPUR_ANLAUF_M = 0.40
 SPUR_MAX_M = 0.05
 SPUR_MAX_RAD = math.radians(10.0)
 GRUND_ANKUNFT = 'Ankunft an keinem Parkpunkt frei'
+GRUND_ENGE_TUER = 'enge Tür: etwas im Weg, das nicht zur Karte gehört'
 
 
 def gitter_aus_nachricht(nachricht, belegt_ab=tuerweg.KARTE_BELEGT_AB) -> tuerweg.Gitter:
@@ -320,7 +324,10 @@ class TuerwegPlaner(Node):
                          'etappen_durchfahrt': 0, 'durchfahrt_belegt': 0,
                          'durchfahrt_spur': 0, 'durchfahrt_ohne_fuehrung': 0,
                          'nachgefuehrt': 0, 'etappen_gerade': 0, 'linie_laser': 0,
-                         'linie_gemerkt': 0, 'linie_karte': 0, 'linie_nachgefuehrt': 0}
+                         'linie_gemerkt': 0, 'linie_karte': 0, 'linie_nachgefuehrt': 0,
+                         'gewartet': 0, 'ab_hier': 0}
+        # Paket Annäherung: der letzte Plan wartet vor einer engen Tür (kein Weg)
+        self._wartet = False
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(OccupancyGrid, KARTE_THEMA, self._karte_neu, fest,
@@ -438,7 +445,7 @@ class TuerwegPlaner(Node):
                 laserbild.in_welt(punkte, lage_karte), park['mitte_karte'], park['achse'],
                 park.get('vor_m', 0.0), park.get('hinter_m', 0.0), bezug, befund=befund)
             if luecke is not None:
-                park['linie'] = (luecke[0] + luecke[1]) / 2
+                park['linie'], park['luecke'] = (luecke[0] + luecke[1]) / 2, tuple(luecke)
                 return park['linie'], 'laser'
             park['messung'] = befund.get('messung', '')
         if park.get('linie') is not None:
@@ -612,6 +619,7 @@ class TuerwegPlaner(Node):
         anfrage = auftrag.request
         start_vorgabe = anfrage.start if anfrage.use_start else None
         erst = None
+        self._wartet = False
         if self.art == 'einparken':
             if self._am_parkpunkt_ruhe_abwarten(anfrage.goal, auftrag):
                 self._linie_messen(anfrage.goal, auftrag)
@@ -653,6 +661,14 @@ class TuerwegPlaner(Node):
         if auftrag.is_cancel_requested:
             auftrag.canceled()
             return erst
+        if letzter['ergebnis'] == 'wartet':
+            # Paket Annäherung: vor einer engen Tür warten, statt mit dem normalen Regler
+            # hindurch zu fahren. Kein Weg; der Baum wartet und fragt wieder (_pfad_gueltig)
+            self._wartet = True
+            self._zaehlen('gewartet')
+            self._melden(letzter)
+            auftrag.abort()
+            return leer
         if pfad is not None:
             self._zaehlen('mit_tuerweg')
             erst.path = pfad
@@ -953,6 +969,33 @@ class TuerwegPlaner(Node):
         with self._schloss:
             self._etappe = etappe
 
+    def _warten(self, grund, befund=()):
+        """Paket Annäherung: vor einer engen Tür kein Weg (None, Befund). Die Etappe bleibt,
+        damit er danach dort weitermacht, wo er war."""
+        self.get_logger().warn(f'Einparken: wartet, kein Weg ({grund}'
+                               + (f'; {befund_text(befund)}' if befund else '') + ').',
+                               throttle_duration_sec=5.0)
+        return None, {'ergebnis': 'wartet', 'grund': grund, 'engstellen': list(befund)}
+
+    def _ab_hier(self, karte, kosten, weg, rahmen, ziel, auftrag):
+        """Paket Annäherung: Steht Amadeus schon zur Tür gedreht in einer engen Tür oder dicht
+        davor und misst der Laser den Durchgang so, dass er gerade hindurch passt: die Tür
+        als geparkt (einparken.ab_hier), sonst None."""
+        ende = time.monotonic() + AB_HIER_FRIST_S
+        while True:
+            jetzt = self._roboterlage(rahmen)
+            if jetzt is not None:
+                park = einparken.ab_hier(karte, kosten, weg, jetzt, ziel)
+                if park is None:
+                    return None
+                if (self._gerade_linie(park, jetzt)[1] == 'laser'
+                        and einparken.in_der_luecke(jetzt, park, park['luecke'])):
+                    self._zaehlen('ab_hier')
+                    return park
+            if time.monotonic() >= ende or auftrag.is_cancel_requested:
+                return None
+            time.sleep(LINIE_TAKT_S)
+
     def _einparken(self, weg_planer, anfrage, start_vorgabe, auftrag):
         """(Weg der nächsten Etappe oder None, Befund für den Stand)."""
         rahmen, stempel = weg_planer.header.frame_id, weg_planer.header.stamp
@@ -961,6 +1004,8 @@ class TuerwegPlaner(Node):
         lage_jetzt = self._roboterlage(rahmen) if grund is None else None
         if grund is None and lage_jetzt is None:
             grund = GRUND_OHNE_LAGE
+        if grund is not None and self.annaeherung:
+            return self._warten(grund)          # ob eine enge Tür kommt, ist unbekannt
         if grund is not None:
             self._etappe_setzen(None)
             self.get_logger().warn(f'Einparken: Weg des Planers ({grund}).',
@@ -993,11 +1038,13 @@ class TuerwegPlaner(Node):
         halte = self._haltepunkte_holen()
         angelernt = self._durchfahrten_holen()
         gerade_ende = False         # Paket Annäherung: Etappe gerade durch die Tür
+        nah = einparken.NAH_MELDEN if self.annaeherung else einparken.NAH_FEST
         while True:
             try:
                 teile, befund, park = einparken.einparken_plan(
                     karte, kosten, weg, weg[0], ziel, geparkt, ausschliessen, unterwegs,
-                    gier_fest, haltepunkte=halte, durchfahrten=angelernt, form=self.drehform)
+                    gier_fest, haltepunkte=halte, durchfahrten=angelernt, form=self.drehform,
+                    nah=nah)
                 # Paket Annäherung: nur die gerade Strecke durch die Tür, an der er
                 # geparkt hat, als eigene Etappe (Regler „Gerade“); danach plant der
                 # Planer weiter. Liegt diese Tür nicht mehr auf dem Weg (erstes Teil
@@ -1006,6 +1053,17 @@ class TuerwegPlaner(Node):
                                    and teile[0][0] == 'gerade')
                 if gerade_ende:
                     teile, park = teile[:1], None
+                # Paket Annäherung: enge Tür, an der er jetzt nicht einparken kann
+                sperre = None if gerade_ende else einparken.sperre(befund)
+                if sperre is not None and sperre['sperre'] == einparken.SPERRE_NAH:
+                    # er steht selbst zu nah: von hier gerade hindurch, sonst zu einem
+                    # Parkpunkt weiter weg; im Rahmen kann er nicht wenden (dann wie bisher)
+                    geparkt = self._ab_hier(karte, kosten, weg, rahmen, ziel, auftrag)
+                    nah = (einparken.NAH_FEST if geparkt is not None or sperre['im_rahmen']
+                           else einparken.NAH_FREI)
+                    continue
+                if sperre is not None:
+                    return self._warten(GRUND_ENGE_TUER, befund)
             except Exception as fehler:  # noqa: BLE001 - im Zweifel der Weg des Planers
                 self._etappe_setzen(None)
                 self.get_logger().error(
@@ -1017,6 +1075,8 @@ class TuerwegPlaner(Node):
                 return None, {'ergebnis': 'planer', 'grund': GRUND_KEINE, 'engstellen': befund}
             punkte = self._zusammensetzen(teile, weg[0], anfrage, start_vorgabe, auftrag,
                                           rahmen, stempel)
+            if punkte is None and self.annaeherung and park is not None:
+                return self._warten(GRUND_TEILPLAN, befund)
             if punkte is None:
                 self._etappe_setzen(None)
                 self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_TEILPLAN}).')
@@ -1043,6 +1103,10 @@ class TuerwegPlaner(Node):
                 gier_fest = gier_an
                 continue
             gier_fest = None
+            if (self.annaeherung and park['breite'] < einparken.NUR_GERADE_M
+                    and einparken.ankunft_ohne_neues_frei(karte, neu, park, richtung,
+                                                          self.toleranz_xy, self.drehform)):
+                return self._warten(GRUND_ENGE_TUER, befund)
             ausschliessen.append(park['mitte'])
             if len(ausschliessen) >= AUSSCHLUSS_MAX:
                 self._etappe_setzen(None)
@@ -1128,6 +1192,11 @@ class TuerwegPlaner(Node):
         """Dienst is_path_valid: die beendete Etappe zum Parkpunkt ist erledigt
         (ungültig); alles andere fragt den Planer. Ohne Antwort des Planers:
         ungültig (der Baum plant neu, wie wenn der Dienst fehlte)."""
+        if self._wartet:
+            # Paket Annäherung: vor einer engen Tür wartet er; der Baum wartet und fragt
+            # dann wieder nach einem Weg
+            antwort.is_valid = False
+            return antwort
         with self._schloss:
             etappe = self._etappe
         if ist_etappe(anfrage.path, etappe):
