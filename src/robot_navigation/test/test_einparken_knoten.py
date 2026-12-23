@@ -221,6 +221,13 @@ class Anlage:
             n.destroy_node()
 
 
+@pytest.fixture(autouse=True)
+def kurze_messfrist(monkeypatch):
+    """Ohne Laser wartet der Knoten am Parkpunkt LINIE_FRIST_S auf eine Messung; hier kurz,
+    denn die Kostenkarte der Tests kommt nur einmal und veraltet nach 5 s."""
+    monkeypatch.setattr(tp, 'LINIE_FRIST_S', 0.3)
+
+
 @pytest.fixture
 def anlage(request):
     # Unter hoher Last finden sich Kunde und Knoten manchmal nicht; das ist nicht, was hier
@@ -1020,17 +1027,86 @@ def test_annaeherung_gerade_auf_der_linie_aus_dem_laser(anlage):
     assert anlage.knoten._etappe['versatz'] == pytest.approx(0.0, abs=0.011)
 
 
-@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
-def test_annaeherung_ohne_laser_die_linie_der_karte(anlage):
+def _am_parkpunkt(anlage, ziel):
+    """Etappe zum Parkpunkt im Gang geplant, Amadeus steht zur Tür gedreht dort."""
     from test_einparken import FEIN, gang
     anlage.karten(gang(), aufl=FEIN)
-    ziel = (3.0, 3.3)
     anlage.lage(3.0, 0.6, math.pi / 2)
     anlage.plane(ziel=ziel)
     park = anlage.knoten._etappe['park']
-    anlage.lage(park['park'][0], park['park'][1], ep.gier_der_achse(park['achse']))
+    lage = (park['park'][0], park['park'][1], ep.gier_der_achse(park['achse']))
+    anlage.lage(*lage)
+    return park, lage
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_ohne_laser_die_linie_der_karte(anlage, monkeypatch):
+    monkeypatch.setattr(tp, 'LINIE_FRIST_S', 2.0)
+    ziel = (3.0, 3.3)
+    park, _lage = _am_parkpunkt(anlage, ziel)
+    vorher = time.monotonic()
     anlage.plane(ziel=ziel)
+    dauer = time.monotonic() - vorher
     etappe = anlage.knoten._etappe
     assert etappe['gerade_ende'] and etappe['linie'] == 'karte'
     assert etappe['versatz'] == park['versatz']
     assert anlage.warte(lambda: anlage.knoten._zaehler['linie_karte'] == 1)
+    # erst nach der Frist für die Messung im Stand, mit dem Grund
+    assert dauer >= tp.LINIE_FRIST_S
+    assert park['messung'] == tp.MESSUNG_OHNE_LASER and 'linie' not in park
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_wartet_am_parkpunkt_auf_die_messung(anlage, monkeypatch):
+    """Die gerade Etappe beginnt erst mit einer gemessenen Linie: Der Laser misst die Tür
+    zunächst nicht (nur eine Seite), dann doch."""
+    monkeypatch.setattr(tp, 'LINIE_FRIST_S', 20.0)
+    ziel = (3.0, 3.3)
+    park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    seiten = _seiten_des_gangs()
+    anlage.scan((px + 0.03, py, g), seiten[seiten[:, 0] < 3.0])
+    spaeter = threading.Timer(1.5, lambda: anlage.scan((px + 0.03, py, g), seiten))
+    spaeter.start()
+    vorher = time.monotonic()
+    anlage.plane(ziel=ziel)
+    spaeter.join()
+    assert time.monotonic() - vorher >= 1.4
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['linie'] == 'laser'
+    assert etappe['versatz'] == pytest.approx(0.03, abs=0.011)
+    assert park['messung'] == ep.MESSUNG_PUNKTE        # der Grund davor
+    # noch nicht zur Tür gedreht: gemessen wird erst danach (kein Warten)
+    anlage.knoten._etappe_setzen({**etappe, 'park': park, 'ende': (px, py), 'gerade_ende': False,
+                                  'gier_achse': g})
+    del park['linie']
+    anlage.lage(px, py, g + 1.0)
+    anlage.knoten._linie_messen(tp.lage(ziel, 'map', anlage.hilfe.get_clock().now().to_msg()),
+                                None)
+    assert 'linie' not in park
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_annaeherung_faellt_die_messung_aus_gilt_die_gemessene_linie_weiter(anlage):
+    """K-6w (KONZEPT 2.49): Misst der Laser die Tür unterwegs einmal nicht, springt der Weg
+    nicht auf die Linie der Karte zurück."""
+    ziel = (3.0, 3.3)
+    park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    seiten = _seiten_des_gangs()
+    anlage.scan((px + 0.03, py, g), seiten)
+    antwort = anlage.plane(ziel=ziel)
+    gemessen = anlage.knoten._etappe['versatz']
+    assert gemessen == pytest.approx(0.03, abs=0.011)
+    # nur noch eine Seite zu sehen: der Weg gilt weiter, neu geplant bleibt die Linie
+    anlage.scan((px + 0.03, py, g), seiten[seiten[:, 0] < 3.0])
+    assert anlage.gueltig(antwort.result.path) is True
+    anlage.lage(px, py + 0.10, g)
+    anlage.plane(ziel=ziel)
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['linie'] == 'gemerkt'
+    assert etappe['versatz'] == pytest.approx(gemessen)
+    assert anlage.warte(lambda: anlage.knoten._zaehler['linie_gemerkt'] == 1)
+    assert anlage.knoten._zaehler['linie_karte'] == 0
+    # ein neuer Auftrag beginnt ohne Erinnerung
+    anlage.lage(3.0, 0.6, math.pi / 2)
+    anlage.plane(ziel=(3.0, 3.6))
+    assert 'linie' not in anlage.knoten._etappe['park']

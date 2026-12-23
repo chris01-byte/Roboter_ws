@@ -820,19 +820,57 @@ def test_versatz_aus_punkten_mitte_der_luecke():
 
 def test_versatz_aus_punkten_misst_nur_einen_engen_gang():
     mitte, achse = (3.0, 2.15), (0.0, 1.0)
-    # nur eine Seite gesehen
-    einseitig = np.array([p for p in laserpunkte_gang() if p[0] < 3.0])
-    assert ep.versatz_aus_punkten(einseitig, mitte, achse, 0.05, 0.05) is None
-    # breiter Gang: die Lücke endet an der Grenze der Suche
-    assert ep.versatz_aus_punkten(laserpunkte_gang(0.40, -0.40), mitte, achse, 0.05,
-                                  0.05) is None
+
+    def grund(punkte, **mehr):
+        befund = {}
+        assert ep.versatz_aus_punkten(punkte, mitte, achse, 0.05, 0.05, befund=befund,
+                                      **mehr) is None
+        return befund['messung']
+    # nur eine Seite gesehen, oder auf der anderen nur zwei Punkte
+    links = np.array([p for p in laserpunkte_gang() if p[0] < 3.0])
+    rechts = np.array([p for p in laserpunkte_gang() if p[0] > 3.0])
+    assert grund(links) == grund(rechts) == ep.MESSUNG_PUNKTE
+    assert grund(np.vstack([links, rechts[20:22]])) == ep.MESSUNG_PUNKTE
+    assert grund(np.vstack([rechts, links[20:22]])) == ep.MESSUNG_PUNKTE
+    assert ep.versatz_aus_punkten(np.vstack([links, rechts[20:23]]), mitte, achse, 0.05,
+                                  0.05) is not None
+    # breiter Gang: eine Wand liegt außerhalb dessen, was gesucht wird
+    weit = ep.LASER_FENSTER_M + tw.KONTUR_HALB_M
+    assert grund(laserpunkte_gang(weit + 0.01, -weit - 0.01)) == ep.MESSUNG_PUNKTE
+    assert grund(laserpunkte_gang(0.31, -weit - 0.01)) == ep.MESSUNG_PUNKTE
     # zu eng für die Kontur
-    assert ep.versatz_aus_punkten(laserpunkte_gang(0.24, -0.24), mitte, achse, 0.05,
-                                  0.05) is None
+    assert grund(laserpunkte_gang(0.24, -0.24)) == ep.MESSUNG_KEINE_LUECKE
+    # die Lücke endet nur an der Grenze der Suche (schmalere Kontur, beide Seiten nah)
+    assert grund(laserpunkte_gang(0.03, -0.21), halb=0.20) == ep.MESSUNG_OFFEN
     # Punkte außerhalb des Durchgangs zählen nicht
-    weit = laserpunkte_gang() + np.array([0.0, 3.0])
-    assert ep.versatz_aus_punkten(weit, mitte, achse, 0.05, 0.05) is None
-    assert ep.versatz_aus_punkten(np.zeros((0, 2)), mitte, achse, 0.05, 0.05) is None
+    assert grund(laserpunkte_gang() + np.array([0.0, 3.0])) == ep.MESSUNG_PUNKTE
+    assert grund(np.zeros((0, 2))) == ep.MESSUNG_PUNKTE
+
+
+def test_versatz_aus_punkten_tuer_breiter_als_auf_der_karte_und_ortung_daneben():
+    """K-6w (KONZEPT 2.49): Die Grenze gilt für die Mitte der Lücke, nicht für ihre Ränder.
+    Eine Tür, die in Wirklichkeit einige Zentimeter breiter ist als auf der Karte, wird auch
+    gemessen, wenn die Ortung einige Zentimeter daneben liegt."""
+    mitte, achse = (3.0, 2.15), (0.0, 1.0)
+
+    def messen(links, rechts, bezug=0.0):
+        befund = {}
+        lu = ep.versatz_aus_punkten(laserpunkte_gang(links, rechts), mitte, achse, 0.05, 0.05,
+                                    bezug, befund=befund)
+        return (None if lu is None else sum(lu) / 2), befund.get('messung')
+    # 0,68 statt 0,62 m, die Ortung 4 cm daneben: Ränder bei -2 und +16 cm, Mitte 7 cm
+    assert messen(0.41, -0.27) == (pytest.approx(0.07), None)
+    assert messen(0.27, -0.41) == (pytest.approx(-0.07), None)
+    # die ganze Breite, vor der eingeparkt wird, mittig und bis zur Grenze versetzt
+    halb = ep.BREITE_MAX_M / 2
+    for d in (0.0, 0.05, -0.05, 0.09, -0.09):
+        assert messen(halb + d, -halb + d) == (pytest.approx(d), None)
+    # die Mitte weiter als LASER_VERSATZ_MAX_M neben der Linie der Karte: keine Messung
+    d = ep.LASER_VERSATZ_MAX_M + 0.01
+    assert messen(0.31 + d, -0.31 + d) == (None, ep.MESSUNG_WEIT)
+    assert messen(0.31 - d, -0.31 - d) == (None, ep.MESSUNG_WEIT)
+    # gemessen ab der Linie der Karte, nicht ab der Mitte der engsten Stelle
+    assert messen(0.31 + d, -0.31 + d, bezug=0.03) == (pytest.approx(d), None)
 
 
 def test_linie_ecken_erst_auf_die_linie_dann_gerade():

@@ -137,11 +137,22 @@ ZIEL_TOLERANZ_M = 0.15          # xy_goal_tolerance im Realprofil (ein Test häl
 # als die gepolsterte Kontur.
 VERSATZ_SCHRITT_M = 0.01
 # Aus dem Laser (Knoten tuerweg_planer, gerade Strecke): je Seite der Linie mindestens so
-# viele Punkte im Gang, sonst misst der Laser den Gang nicht (dann gilt die Linie der Karte);
-# höchstens so weit neben der Linie der Karte (Ortung und Wände der Karte weichen um einige
-# Zentimeter ab, gemessen 2 bis 6 cm), sonst gilt ebenfalls die Karte.
+# viele Punkte im Gang, sonst misst der Laser den Gang nicht; die gemessene Mitte höchstens
+# so weit neben der Linie der Karte (Ortung und Wände der Karte weichen um einige Zentimeter
+# ab, gemessen 2 bis 7 cm). Diese Grenze gilt für die Mitte, nicht für die Ränder der
+# Lücke: Gesucht wird bis LASER_FENSTER_M neben der Linie der Karte, also um den
+# Spielraum der breitesten Engstelle weiter, vor der eingeparkt wird. Mit der Grenze an den
+# Rändern (bis K-6w) fiel die Messung gerade dann weg, wenn die Tür breiter war als auf der
+# Karte oder die Ortung daneben lag, und Amadeus fuhr auf der Linie der Karte auf die Zarge
+# zu (KONZEPT 2.49).
 LASER_PUNKTE_JE_SEITE_MIN = 3
 LASER_VERSATZ_MAX_M = 0.10
+LASER_FENSTER_M = LASER_VERSATZ_MAX_M + SPIEL_JE_SEITE_M
+# Gründe, aus denen der Laser die Mittellinie nicht misst (Protokoll des Knotens)
+MESSUNG_PUNKTE = 'zu wenig Laserpunkte neben der Linie'
+MESSUNG_KEINE_LUECKE = 'keine Lücke, durch die die Kontur passt'
+MESSUNG_OFFEN = 'kein enger Gang'
+MESSUNG_WEIT = 'Mitte zu weit neben der Karte'
 # Erst auf die Linie, dann gerade hindurch: Steht Amadeus mehr als ANSETZ_AB_M neben der
 # Linie, führt der Weg über ANSETZ_M auf sie (wie der Vorausblick des Reglers „Gerade“).
 ANSETZ_M = 0.20
@@ -345,31 +356,37 @@ def durchgang_versaetze(karte: Gitter, mitte: Punkt, achse: Punkt, vor: float,
 
 
 def versatz_aus_punkten(punkte, mitte: Punkt, achse: Punkt, vor: float, hinter: float,
-                        bezug: float = 0.0,
-                        halb: float = tuerweg.KONTUR_HALB_M) -> Optional[Tuple[float, float]]:
+                        bezug: float = 0.0, halb: float = tuerweg.KONTUR_HALB_M,
+                        befund: Optional[Dict] = None) -> Optional[Tuple[float, float]]:
     """Paket Annäherung: freier Bereich (unten, oben) der seitlichen Versätze der Achse nach
     Laserpunkten (im Rahmen der Karte).
 
     Ein Punkt im Durchgang (durchgang_bereich) an der Querlage q sperrt die Versätze
-    zwischen q - halb und q + halb. Gesucht höchstens LASER_VERSATZ_MAX_M neben ``bezug``
-    (der Linie der Karte); genommen wird die Lücke, in der ``bezug`` liegt, sonst die
-    nächste. None, wenn auf einer Seite der Linie weniger als LASER_PUNKTE_JE_SEITE_MIN
-    Punkte im Durchgang liegen, wenn keine Lücke bleibt oder wenn die Lücke nur an der
-    Grenze der Suche endet (dann misst der Laser keinen engen Gang)."""
+    zwischen q - halb und q + halb. Gesucht bis LASER_FENSTER_M neben ``bezug`` (der Linie
+    der Karte); genommen wird die Lücke, in der ``bezug`` liegt, sonst die nächste. None,
+    wenn auf einer Seite der Linie weniger als LASER_PUNKTE_JE_SEITE_MIN Punkte im
+    Durchgang liegen, wenn keine Lücke bleibt, wenn die Lücke nur an der Grenze der Suche
+    endet (dann misst der Laser keinen engen Gang) oder wenn ihre Mitte mehr als
+    LASER_VERSATZ_MAX_M neben ``bezug`` liegt. In ``befund`` steht dann der Grund
+    (``messung``, MESSUNG_*)."""
+    def nicht(grund):
+        if befund is not None:
+            befund['messung'] = grund
+
     p = np.asarray(punkte, dtype=float).reshape(-1, 2)
     if p.size == 0:
-        return None
+        return nicht(MESSUNG_PUNKTE)
     davor, dahinter = durchgang_bereich(vor, hinter)
     dx, dy = p[:, 0] - mitte[0], p[:, 1] - mitte[1]
     laengs = dx * achse[0] + dy * achse[1]
     quer = -dx * achse[1] + dy * achse[0]
-    unten, oben = bezug - LASER_VERSATZ_MAX_M, bezug + LASER_VERSATZ_MAX_M
-    nah = np.abs(quer - bezug) < LASER_VERSATZ_MAX_M + halb
+    unten, oben = bezug - LASER_FENSTER_M, bezug + LASER_FENSTER_M
+    nah = np.abs(quer - bezug) < LASER_FENSTER_M + halb
     im = (laengs >= -davor) & (laengs <= dahinter) & nah
     q = quer[im]
     if int((q > bezug).sum()) < LASER_PUNKTE_JE_SEITE_MIN or \
             int((q < bezug).sum()) < LASER_PUNKTE_JE_SEITE_MIN:
-        return None
+        return nicht(MESSUNG_PUNKTE)
     luecken, a = [], unten
     for s0, s1 in sorted(zip(q - halb, q + halb)):
         if s1 <= a:
@@ -383,11 +400,13 @@ def versatz_aus_punkten(punkte, mitte: Punkt, achse: Punkt, vor: float, hinter: 
         luecken.append((a, oben))
     luecken = [(x, y) for x, y in luecken if y > x]
     if not luecken:
-        return None
+        return nicht(MESSUNG_KEINE_LUECKE)
     luecke = min(luecken, key=lambda lu: 0.0 if lu[0] <= bezug <= lu[1]
                  else min(abs(bezug - lu[0]), abs(bezug - lu[1])))
     if luecke[0] <= unten or luecke[1] >= oben:
-        return None
+        return nicht(MESSUNG_OFFEN)
+    if abs((luecke[0] + luecke[1]) / 2 - bezug) > LASER_VERSATZ_MAX_M:
+        return nicht(MESSUNG_WEIT)
     return luecke
 
 

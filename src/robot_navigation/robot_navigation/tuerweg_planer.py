@@ -135,6 +135,13 @@ REGLER_GERADE = 'Gerade'
 # die gemessene Linie um mehr als so viel gegenüber der des Wegs, wird der Weg neu gesetzt
 # (Laser rauscht um etwa 1 cm; der Spielraum in einer engen Tür beträgt wenige Zentimeter).
 LINIE_NACHFUEHR_M = 0.02
+# Am Parkpunkt wird die Linie im Stand gemessen, bevor die gerade Etappe beginnt: höchstens so
+# lange, je Versuch ein neuer Scan (10 Hz). Ohne Messung gilt die Linie der Karte; auf ihr
+# blieb Amadeus vor einer engen Tür zweimal von zweimal hängen (KONZEPT 2.49). Fällt später
+# eine einzelne Messung aus, gilt die zuletzt gemessene Linie dieser Tür, nicht die der Karte.
+LINIE_FRIST_S = 3.0
+LINIE_TAKT_S = 0.1
+MESSUNG_OHNE_LASER = 'kein frischer Laser'
 # Führung am Laserbild vom Anlernen (Stufe D-2, KONZEPT 2.41): Der Laser (so alt
 # höchstens) wird auf das Laserbild der Durchfahrt gelegt; der Weg für den Regler wird
 # neu gesetzt, sobald er um NACHFUEHR_* neben dem angelernten läge. Spur: Hinter dem
@@ -313,7 +320,7 @@ class TuerwegPlaner(Node):
                          'etappen_durchfahrt': 0, 'durchfahrt_belegt': 0,
                          'durchfahrt_spur': 0, 'durchfahrt_ohne_fuehrung': 0,
                          'nachgefuehrt': 0, 'etappen_gerade': 0, 'linie_laser': 0,
-                         'linie_karte': 0, 'linie_nachgefuehrt': 0}
+                         'linie_gemerkt': 0, 'linie_karte': 0, 'linie_nachgefuehrt': 0}
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(OccupancyGrid, KARTE_THEMA, self._karte_neu, fest,
@@ -416,17 +423,52 @@ class TuerwegPlaner(Node):
     def _gerade_linie(self, park, lage_karte) -> Tuple[float, str]:
         """Paket Annäherung: Versatz der Linie für die gerade Strecke durch die Tür (zur Mitte
         der engsten Stelle laut Karte, park['mitte_karte']): gemessen mit dem Laser, die
-        Mitte der Lücke (einparken.versatz_aus_punkten), sonst die Linie der Karte
-        (park['versatz']). -> (Versatz, 'laser' oder 'karte')"""
+        Mitte der Lücke (einparken.versatz_aus_punkten); fällt die Messung aus, die zuletzt
+        gemessene Linie dieser Tür (park['linie']; park lebt vom Parkpunkt bis hinter die
+        Tür), und nur wenn nie eine gelang, die Linie der Karte (park['versatz']).
+        -> (Versatz, 'laser', 'gemerkt' oder 'karte'); park['messung'] nennt den Grund der
+        letzten ausgefallenen Messung."""
         bezug = float(park.get('versatz', 0.0))
         punkte = self._laserpunkte() if lage_karte is not None else None
-        if punkte is not None and len(punkte):
+        if punkte is None:
+            park['messung'] = MESSUNG_OHNE_LASER
+        else:
+            befund: Dict = {}
             luecke = einparken.versatz_aus_punkten(
                 laserbild.in_welt(punkte, lage_karte), park['mitte_karte'], park['achse'],
-                park.get('vor_m', 0.0), park.get('hinter_m', 0.0), bezug)
+                park.get('vor_m', 0.0), park.get('hinter_m', 0.0), bezug, befund=befund)
             if luecke is not None:
-                return (luecke[0] + luecke[1]) / 2, 'laser'
+                park['linie'] = (luecke[0] + luecke[1]) / 2
+                return park['linie'], 'laser'
+            park['messung'] = befund.get('messung', '')
+        if park.get('linie') is not None:
+            return float(park['linie']), 'gemerkt'
         return bezug, 'karte'
+
+    def _linie_messen(self, ziel, auftrag):
+        """Paket Annäherung: Steht Amadeus am Parkpunkt (Etappe beendet), im Stand die
+        Mittellinie messen, bevor die gerade Etappe beginnt; höchstens LINIE_FRIST_S."""
+        with self._schloss:
+            etappe = self._etappe
+        park = etappe.get('park') if etappe is not None else None
+        if not self.annaeherung or not gleiches_ziel(etappe, ziel) or park is None \
+                or 'mitte_karte' not in park:
+            return
+        rahmen = ziel.header.frame_id or 'map'
+        ende = time.monotonic() + LINIE_FRIST_S
+        while True:
+            jetzt = self._roboterlage(rahmen)
+            if jetzt is not None:
+                if not self._erledigt(etappe, jetzt):
+                    return                      # noch nicht zur Tür gedreht
+                if self._gerade_linie(park, jetzt)[1] == 'laser':
+                    return
+            if time.monotonic() >= ende or auftrag.is_cancel_requested:
+                break
+            time.sleep(LINIE_TAKT_S)
+        self.get_logger().warn(
+            'Einparken: Mittellinie am Parkpunkt nicht gemessen '
+            f"({park.get('messung') or GRUND_OHNE_LAGE}); es gilt die Linie der Karte.")
 
     def _gerade_ecken(self, park, jetzt: Punkt, versatz: float) -> List[Punkt]:
         """Paket Annäherung: Ecken des Wegs gerade durch die Tür auf der Linie mit dem
@@ -571,7 +613,8 @@ class TuerwegPlaner(Node):
         start_vorgabe = anfrage.start if anfrage.use_start else None
         erst = None
         if self.art == 'einparken':
-            self._am_parkpunkt_ruhe_abwarten(anfrage.goal, auftrag)
+            if self._am_parkpunkt_ruhe_abwarten(anfrage.goal, auftrag):
+                self._linie_messen(anfrage.goal, auftrag)
             # am Anfang einer angelernten Durchfahrt oder schon darauf: ihr Weg, ohne Planer
             stufe = self._durchfahrt_stufe(anfrage)
             if stufe is not None:
@@ -832,7 +875,7 @@ class TuerwegPlaner(Node):
             return None
         neu = tuerweg.neue_hindernisse(kosten, karte)
         if self.annaeherung and 'mitte_karte' in durch:
-            # Paket Annäherung: auf der Mittellinie des Durchgangs (Laser, sonst Karte)
+            # Paket Annäherung: auf der Mittellinie des Durchgangs (_gerade_linie)
             versatz, _quelle = self._gerade_linie(durch, jetzt)
             ecken = self._gerade_ecken(durch, jetzt, versatz)
             if einparken.linie_frei(karte, neu, ecken) is not None:
@@ -1008,13 +1051,13 @@ class TuerwegPlaner(Node):
                               'engstellen': befund}
         linie = {}
         if gerade_ende and 'mitte_karte' in geparkt:
-            # Paket Annäherung: auf der Mittellinie des Durchgangs (Laser, sonst Karte); steht
-            # er daneben, zuerst auf sie (einparken.linie_ecken)
+            # Paket Annäherung: auf der Mittellinie des Durchgangs (Laser, sonst die zuletzt
+            # gemessene, sonst Karte); steht er daneben, zuerst auf sie (linie_ecken)
             versatz, quelle = self._gerade_linie(geparkt, lage_jetzt)
             punkte = einparken.punkte_der_ecken(self._gerade_ecken(geparkt, lage_jetzt,
                                                                    versatz))
             linie = {'versatz': versatz, 'linie': quelle}
-            self._zaehlen('linie_laser' if quelle == 'laser' else 'linie_karte')
+            self._zaehlen(f'linie_{quelle}')
         if park is None and not gerade_ende and not tuerweg.umweg_zulaessig(weg, punkte):
             self._etappe_setzen(None)
             self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_UMWEG}).')
@@ -1052,7 +1095,10 @@ class TuerwegPlaner(Node):
             self._zaehlen('etappen_hindurch')
         was = ('gerade durch die Tür bis dahinter'
                + (f" auf der Linie ({linie['linie']}, Versatz "
-                  f"{linie['versatz'] * 100:+.0f} cm)" if linie else '') if gerade_ende
+                  f"{linie['versatz'] * 100:+.0f} cm"
+                  + ('' if linie['linie'] == 'laser' else
+                     f"; Messung: {geparkt.get('messung', '')}") + ')'
+                  if linie else '') if gerade_ende
                else 'bis zum Ziel' if park is None
                else f"bis zum Anfang der Durchfahrt {park['durchfahrt']}"
                if park.get('durchfahrt')
