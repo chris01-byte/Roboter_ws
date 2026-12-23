@@ -1,8 +1,35 @@
 # Handkartierung in der App – aktueller Status
 
+**23.12.2026 (abends): Der Auftrag für den Roboter ist geschrieben: K-6x,
+Türpaket mit 30 Durchfahrten durch die Küchentür (KONZEPT 10.45). Noch keine
+Fahrt freigegeben; der Antrieb bleibt gesperrt, bis Christopher vor Ort
+freigibt.**
+- **Auftrag** (Christopher, 23.12.2026): „ja“ auf die Frage, ob der Auftrag für
+  diese Sitzung geschrieben werden soll. Die Fahrten gibt Christopher erst vor
+  Ort frei.
+- **Voraussetzung:** Das Gummiband klebt auf der ganzen Breite der
+  Küchenschwelle und über beiden Kanten. Ohne Gummi geht nur der Teil ohne Fahrt.
+- **Ablauf:** neuer Build, Tests, alte Aufzeichnungen nachmessen, Start ohne
+  Antrieb, dann fünf Runden Küche, Wohnzimmer, Küche, Flur, Küche, Labor. Etwa
+  zweieinhalb Stunden mit Christopher, auf zwei Tage teilbar.
+- **Grenze:** ab 28 von 30 ohne Hilfe ist die Tür erledigt; 25 bis 27
+  auswerten; unter 25 endet dort die Arbeit an der Software.
+- **Geprobt in der Simulation:** Aufzeichner, Beobachtung, Prüfzeilen und
+  Auswertungen des Auftrags liefen an zwei gespielten Fahrten durch die
+  Küchentür, seine Testblöcke wörtlich in der Cloud. Dabei zwei Fehler gefunden
+  und behoben, die die Sitzung gestoppt hätten; zwölf weitere Punkte fand ein
+  unabhängiger Leser, alle eingearbeitet (10.45).
+- **Fehler im Türpaket gefunden und behoben** (10.44, 2.50): Erstmals fuhr die
+  Simulation eine ganze Runde in einem Start. Gleich hinter der Küchentür
+  übernahm der normale Regler zu früh, mit dem Heck noch in der Tür, und stand
+  bis zu zwei Minuten still. Jetzt fährt er gerade weiter, bis auch das Heck
+  hindurch ist: 12 von 12 Fahrten in zwei Reihen angekommen, ohne Warten und ohne
+  Berührung; in den zwei erfundenen Wohnungen 7 von 8, wie vorher.
+- **Nächster Schritt:** Christopher klebt das Gummi und gibt den Auftrag an den
+  Agenten am Jetson.
+
 **23.12.2026 (nachmittags): Türpaket gebaut und in der Simulation geprüft
-(KONZEPT 10.44, 2.50). Am Roboter ist davon nichts gelaufen. Kein aktueller
-Auftrag.**
+(KONZEPT 10.44, 2.50). Am Roboter ist davon nichts gelaufen.**
 - **Auftrag** (Christopher, 23.12.2026): „Türpaket bauen“, also Bau und
   Simulation, keine Fahrt.
 - **Gebaut**, wirksam nur mit `--einparken --annaeherung`: Mittellinie der Tür
@@ -34,11 +61,7 @@ Auftrag.**
   den Aufzeichnungen von K-6v und K-6w nach, wie oft die neue Regel die
   Mittellinie gemessen hätte, wie weit er an der Schwelle rutschte und ob er
   an der leeren Tür fälschlich gewartet hätte.
-- **Nächster Schritt (vorgeschlagen, nicht freigegeben):** Gummi auf die
-  Schwelle (ganze Breite, beide Kanten), dann eine Sitzung am Roboter: neuer
-  Build, Tests, Start ohne Antrieb, die alten Aufzeichnungen nachmessen,
-  danach 30 Durchfahrten aus Labor, Wohnzimmer und Flur. Ab 28 ohne Hilfe ist
-  die Tür erledigt, unter 25 endet die Arbeit an der Software für diese Tür.
+- **Nächster Schritt:** Gummi und die Sitzung am Roboter, siehe oben (K-6x).
 
 **23.12.2026: K-6w ausgewertet (KONZEPT 2.49). Kein aktueller Auftrag.**
 - **Ergebnis:** 15 Raumfahrten, 9 angekommen (K-6v: 4 von 31), keine

@@ -2068,6 +2068,40 @@ einmal zurückzusetzen:
    Jetzt fragt der Türplaner sofort den zweiten Rechenweg (10.44); damit kam er
    dort an.
 
+**Eine ganze Runde in einem Start (nachgeholt am 23.12.2026, abends).** Bis
+dahin war jede Fahrt einzeln gestartet. Für K-6x fuhr die Simulation die Runde
+des Auftrags am Stück: sechs Fahrten, bei jeder Durchfahrt 2 cm / 2° Rutschen an
+der Schwelle, dazu zweimal 6 cm / 4° vor der Küchentür. Alle kamen an, aber
+Küche → Labor stand gleich hinter der Küchentür zwei Minuten lang still. Neunmal
+verweigerte der normale Regler dort („collision ahead“): Er hatte zu früh
+übernommen (10.44). In meinen Einzelfahrten kam diese Strecke nicht vor; hinaus
+aus der Küche ging es in drei von sechs Fahrten so, 15 bis 128 s lang.
+
+| Fahrt der Runde | vorher | nach der Behebung |
+|---|---|---|
+| Labor → Küche | 226 s, 1-mal zurück | 237 s, 1-mal zurück |
+| Küche → Wohnzimmer | 248 s | 290 s |
+| Wohnzimmer → Küche | 260 s | 262 s |
+| Küche → Flur | 106 s, davon 15 s verweigert | 101 s |
+| Flur → Küche | 100 s | 90 s |
+| Küche → Labor | 298 s, davon 128 s verweigert, 10 Anläufe | 186 s |
+
+Dazu eine zweite Reihe, dreimal Flur → Küche und zurück mit 3 cm Rutschen: 6 von
+6 in 88 bis 102 s. Zusammen 16 enge Türen, keine Weigerung, kein Warten, keine
+Berührung, kleinster Abstand 2,7 cm. Die erste Fassung der Behebung (gerade
+weiter, aber mit neuer Messung) war schlechter: Er drehte hinter der Tür bis zu
+90 s hin und her. **Lehre:** Was am Roboter als Reihe läuft, auch hier als Reihe
+fahren.
+
+In den erfundenen Wohnungen kam der behobene Stand 7 von 8 Mal an, wie vorher,
+ohne Berührung (kleinster Abstand 4,3 cm). Nord → Süd in Wohnung 1 scheiterte
+wieder am zu schmalen Startzimmer. Süd → Ost kam an, brauchte aber 389 statt
+193 s. **Offen:** Vor der dritten Tür (0,72 m) fand er unterwegs keinen freien
+Parkpunkt, nahm den normalen Weg und stand davor drei Minuten; dieselbe Meldung
+gab es schon in einer Reihe ohne diese Änderung. Das betrifft Türen von 0,72 bis
+0,80 m, in der Laborwohnung also Labor und Wohnzimmer; dort trat es in keiner
+der Runden auf.
+
 **Grenzen:** Rutschen ist angenommen, nicht gemessen. Durchdrehende Räder im
 Stand und gehende Personen zeigt die Simulation nicht (eine Person steht
 plötzlich da und ist plötzlich weg). Je Fall eine oder wenige Fahrten; das sind
@@ -4118,6 +4152,19 @@ dicht hintereinander, Ziel gleich hinter der Tür); und wenn er schon im
 Türrahmen steht, dabei mehr als 20° schräg oder ohne brauchbare Messung (dort
 kann er weder wenden noch gerade hindurch).
 
+**Gerade, bis auch das Heck hindurch ist (neu nach der ersten ganzen Runde,
+eigener Commit).** Sobald Amadeus an der engsten Stelle vorbei war, fehlte die
+Tür auf seinem Weg, und der normale Regler übernahm schon 6 bis 25 cm hinter
+ihrer Mitte: Das Heck steckte noch im Rahmen, er wollte drehen, und die eigene
+Vorausschau verbot es ihm (2.50). Jetzt fährt er gerade weiter bis zum freien
+Punkt hinter der Tür (an der Küchentür 53 bis 61 cm hinter der Mitte); bis dahin
+darf er auch zurücksetzen. Sind seine Räder aus dem Rahmen,
+misst er die Tür nicht mehr nach, sondern fährt parallel zu ihrer Achse, dort, wo
+er steht: Die Zargen hinter ihm sieht der Laser schlecht, und so kurz vor dem
+Ende der Strecke heißen wenige Zentimeter daneben große Winkel. Mit der Messung
+drehte er dort bis zu 90 s hin und her. Rutschen an der Schwelle ist dann vorbei,
+denn es entsteht unter den Rädern; im Rechenmodell kostet die Regel nichts.
+
 **Woran er etwas Neues in der Tür erkennt.** Weil die Ortung bis zu 20 cm
 daneben liegen darf, zählt in der Kostenkarte erst als neu, was mehr als 20 cm
 von jeder Wand der Karte entfernt ist. Wer dicht an der Zarge steht, fällt
@@ -4216,6 +4263,73 @@ der Prüfer hat ihn nicht gesehen.
 setzt dann **von selbst** bis zu 24 cm zurück; niemand hinter ihm, nichts
 hinter ihm abstellen, Funk-Not-Halt in der Hand. Vorher Build, Tests und ein
 Start ohne Antrieb mit `--zustand`.
+
+### 10.45 Auftrag: 30 Durchfahrten durch die Küchentür mit dem Türpaket (23.12.2026)
+
+Auf die Frage des Agenten „Soll ich den Auftrag für diese Sitzung am Roboter
+schreiben?“ hat Christopher am 23.12.2026 geantwortet (wörtlich): „ja“. In der
+Frage stand dazu: „Mit dem Auftrag fährt noch nichts: Die Fahrten gibst du wie
+beim letzten Mal erst vor Ort frei.“ **Beschlossen ist damit der Auftrag K-6x,
+keine Fahrt.**
+
+- **Freigabe vor Ort:** Die Überschrift des Auftrags endet mit „(mit Antrieb,
+  Freigabe folgt vor Ort)“ und sperrt damit jeden Start mit Antrieb. Der Agent am
+  Jetson trägt das Datum erst ein, wenn Christopher in dieser Sitzung auf die
+  Nachricht A „Fahrt freigegeben“ geschrieben hat, und nimmt es an ihrem Ende
+  immer wieder heraus. Jede weitere Sitzung braucht eine neue Freigabe. LAB-1
+  deckt diese Fahrten nicht.
+- **Ablauf:** neuer Build, Tests unter Humble, die Aufzeichnungen von K-6v und
+  K-6w mit der neuen Messung nachrechnen (trägt sie an der echten Tür nicht,
+  fährt nichts), ein Start ohne Antrieb mit allen Schaltern. Erst dann die
+  Reihe.
+- **Voraussetzung:** Das dünne Gummiband klebt auf der ganzen Breite der
+  Küchenschwelle und über beiden Kanten.
+- **Bereich und Bedingungen:** Küche, Wohnzimmer, Flur und Labor der
+  präparierten Wohnung (10.6); Schlafzimmer (10.24) und Bad bleiben außen vor.
+  Niemand außer Christopher, kein Tier; Türen gesichert; einen halben Meter vor
+  und hinter den Türen von Küche, Labor und Wohnzimmer steht gar nichts; kein
+  Ladekabel; Funk-Not-Halt in der Hand; ein Meter Abstand, **nie hinter ihm**: An
+  diesen drei Türen (alle unter 0,80 m) setzt er von selbst bis zu 24 cm zurück
+  und sieht nach hinten nichts. **Ein gedrückter Not-Halt bleibt gedrückt**, bis
+  der Agent etwas anderes schreibt: Unter 3 s zählt er als Aussetzer, und
+  Amadeus fährt nach dem Lösen von selbst weiter (10.42).
+- **Die Reihe:** fünf Runden Küche, Wohnzimmer, Küche, Flur, Küche, Labor, also
+  30 Durchfahrten, 15 hinein und 15 hinaus, aus drei Räumen.
+  **Geschafft** heißt: ganz durch die Küchentür ohne Hilfe; eigenes
+  Zurücksetzen und mehrere Anläufe in derselben Fahrt sind erlaubt.
+  **Nicht geschafft:** Er war an der Tür, und die Fahrt endete davor oder darin,
+  oder jemand half. Endet eine Fahrt, bevor er an der Küchentür war, zählt sie
+  nicht und wird wiederholt.
+- **Grenze, vorher festgelegt** (wie in 10.44): ab 28 ist die Tür erledigt. 25
+  bis 27: Christopher entscheidet nach der Auswertung. Unter 25 endet an dieser
+  Tür die Arbeit an der Software, und etwas Mechanisches ändert sich. Nach der
+  sechsten nicht geschafften steht das fest, dann ist die Reihe zu Ende.
+- **Was 28 von 30 heißt und was nicht:** Bei 30 Versuchen ist damit zu 95 %
+  belegt, dass er mehr als 80 von 100 Durchfahrten schafft, nicht dass er immer
+  durchkommt (30 von 30: mehr als 90 von 100).
+- **Zwei Dinge ändern sich zugleich,** das Gummi und das Türpaket. Welches von
+  beiden hilft, zeigt die Reihe allein nicht. Darum vergleicht
+  `tuer_messung.py`, wie weit er an der Schwelle vorher und nachher rutscht.
+- **Nach der ersten eigenen Rückfahrt** hält die Reihe an: Christopher sagt, ob
+  er gerade fuhr, hinten Platz blieb und nichts wackelte. Sonst endet die
+  Sitzung.
+
+**Beim Proben der Werkzeuge gefunden** (Simulation, 23.12.2026), sonst hätte es
+die Sitzung am Roboter gestoppt: `raumauftrag.py` zählte die beiden neuen
+Mitleser auf `/cmd_vel` als fremde Empfänger, und ein Test ließ in der
+Überschrift nur eine schon datierte Freigabe zu. Beides ist behoben. Neu ist
+eine Prüfzeile im Stand: `--zustand` meldet jetzt, ob der Kollisionsmonitor
+laufend mit der vollen Kontur rechnet. Fehlt diese Meldung, ließe das Fahrtor
+Amadeus nicht losfahren, und das fiele sonst erst bei der ersten Fahrt auf.
+
+**Unabhängig gegengelesen (23.12.2026):** zwölf Punkte am ersten Text, alle
+eingearbeitet. Die wichtigsten: Schon die erste Klemme hätte die Sitzung beendet
+(„NICHT BEREIT“ wegen Laserpunkten an der Kontur; in K-6w kam das 18-mal vor).
+Nach einem vorzeitigen Ende wäre die Sperre 14 Tage lang offen geblieben. Nach
+hinten frei bleiben müssen auch die Türen von Labor und Wohnzimmer. Und ein
+abgebrochenes Zurücksetzen hätte nicht mitgezählt. Seither kennt der Auftrag nur
+zwei Ausgänge, „Neuer Start“ und „Ende der Sitzung“; der zweite schließt die
+Sperre immer.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

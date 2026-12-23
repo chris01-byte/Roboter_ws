@@ -3414,3 +3414,20 @@ die lehnte sie nach dem Rutschen ab. (3) Eine Schutzbedingung hört auf den, der
 schützt, nicht auf den, der ihm etwas schickt: Das Fahrtor glaubt jetzt dem
 Kollisionsmonitor, mit welcher Kontur er rechnet, statt dem Knoten, der sie
 sendet.
+
+**Nachtrag 23.12.2026 – Lehren aus dem Schreiben von K-6x** (Handkartierung,
+KONZEPT 10.45). (1) **Einen Fahrauftrag vor der Übergabe wörtlich
+durchspielen:** alle Blöcke in einer Attrappe der Jetson-Ordner, mit Protokollen
+und Aufzeichnungen der Simulation. Das fand zwei Fehler, die die Sitzung gestoppt
+hätten und beim Lesen nicht auffielen. (2) **Danach unabhängig gegenlesen
+lassen, mit dem letzten echten Bericht daneben.** Nach dem ersten Text hätte
+schon die erste Klemme die Sitzung beendet, obwohl dieselbe Meldung in K-6w
+18-mal kam. (3) **Wenige feste Ausgänge statt vieler Einzelfälle:** Jede
+Abbruchregel führt zu „Neuer Start“ oder „Ende der Sitzung“, und das Ende
+schließt die Sperre immer. (4) **Eine Entscheidung nie an eine Summe knüpfen, die
+ein einzelnes langes Ereignis bestimmt:** Drei Minuten Klemme zählen so viele
+Laserscans wie viele Durchfahrten; gerechnet wird jetzt je Anfahrt. (5) **Was am
+Roboter als Reihe läuft, in der Simulation auch als Reihe fahren.** In 25
+Einzelfahrten fiel ein Fehler nicht auf, den die erste ganze Runde zeigte: Der
+normale Regler übernahm hinter der engen Tür zu früh und verweigerte dort bis zu
+zwei Minuten lang.
