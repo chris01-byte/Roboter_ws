@@ -1891,7 +1891,9 @@ python3 tools/kartierung/tuer_messung.py "$D/aufz" --json "$D/tueren.json"
 Mehrere Aufzeichnungen hintereinander angeben geht auch. Am Ende steht je
 Klasse von Türen (unter 0,72 m laut Karte und darüber) eine Zeile
 „Zusammen, Türen …“: Anfahrten, wie viele hindurch, Anteil der gemessenen
-Scans, Rutschen im Mittel und höchstens. Die Regel lädt das Werkzeug immer aus
+Scans (über alle Scans und als Median je Anfahrt), Rutschen im Mittel und
+höchstens. Wer daran etwas entscheidet, nimmt den Median je Anfahrt: Eine lange
+Klemme mit jemandem in der Tür verzerrt sonst die Summe. Die Regel lädt das Werkzeug immer aus
 diesem Quellbaum, auch wenn noch die Umgebung eines älteren Builds geladen ist.
 
 | Zeile | Was sie beantwortet |

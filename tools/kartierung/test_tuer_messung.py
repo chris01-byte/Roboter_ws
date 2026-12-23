@@ -202,6 +202,15 @@ def test_summe_je_klasse_von_tueren(spiele):
     # wie viele Scans er gewartet hätte, als Anteil
     a = dict(eng, luecke=dict(eng['luecke'], haette_gewartet=eng['scans'] // 2))
     assert tm.zusammen([a])[0]['haette_gewartet'] == pytest.approx(0.5, abs=0.02)
+    # eine lange Klemme mit jemandem in der Tür: Der Anteil über alle Scans kippt, der Median
+    # je Anfahrt nicht (daran hängt im Auftrag, ob gefahren wird)
+    lang = dict(eng, scans=20 * eng['scans'], gemessen_neu=0.1,
+                luecke=dict(eng['luecke'], haette_gewartet=20 * eng['scans']))
+    s = tm.zusammen([eng, lang, eng])[0]
+    assert s['haette_gewartet'] > 0.9 and s['gemessen_neu'] < 0.2
+    assert s['je_anfahrt_gewartet'] == 0 and s['je_anfahrt_neu'] == eng['gemessen_neu'] > 0.9
+    assert re.search(r'je Anfahrt im Mittel \(Median\) heute \d+ % gemessen, „dort steht etwas“ '
+                     r'bei 0,0 %', tm.zusammen_text([s]))
     text = tm.zusammen_text([schmal, weit])
     assert 'Zusammen, Türen unter 0,72 m laut Karte: 2 Anfahrt(en), 1 hindurch' in text
     assert 'Türen ab 0,72 m laut Karte: 1 Anfahrt(en), 1 hindurch' in text

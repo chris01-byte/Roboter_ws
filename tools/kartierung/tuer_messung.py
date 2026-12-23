@@ -328,7 +328,11 @@ def bericht_text(e: dict) -> str:
 
 
 def zusammen(anfahrten) -> list:
-    """Je Klasse von Türen (unter NUR_GERADE_M laut Karte und darüber) eine Summe."""
+    """Je Klasse von Türen (unter NUR_GERADE_M laut Karte und darüber) eine Summe.
+
+    Die Anteile über alle Scans hängen an den langen Anfahrten: Eine Klemme von drei Minuten,
+    bei der jemand in der Tür stand, zählt so viel wie viele Durchfahrten. Darum dazu der
+    Median je Anfahrt; an ihm macht ein Auftrag seine Entscheidung fest."""
     ep, _tw = einparken()
     aus = []
     for name, dazu in ((f'unter {ep.NUR_GERADE_M:.2f} m', lambda b: b < ep.NUR_GERADE_M),
@@ -346,6 +350,9 @@ def zusammen(anfahrten) -> list:
             'gemessen_alt': sum(a['gemessen_alt'] * a['scans'] for a in teil) / scans,
             'gemessen_neu': sum(a['gemessen_neu'] * a['scans'] for a in teil) / scans,
             'haette_gewartet': sum(a['luecke'].get('haette_gewartet', 0) for a in teil) / scans,
+            'je_anfahrt_neu': float(np.median([a['gemessen_neu'] for a in teil])),
+            'je_anfahrt_gewartet': float(np.median(
+                [a['luecke'].get('haette_gewartet', 0) / a['scans'] for a in teil])),
             'quer_m': [float(np.median(quer)), float(max(quer))] if quer else None,
             'raeder_zu_viel_m': float(max(leer)) if leer else None})
     return aus
@@ -357,7 +364,9 @@ def zusammen_text(summen) -> str:
         zeile = (f"Zusammen, Türen {s['name']} laut Karte: {s['anfahrten']} Anfahrt(en), "
                  f"{s['hindurch']} hindurch; Mittellinie gemessen: bis K-6w "
                  f"{s['gemessen_alt'] * 100:.0f} %, heute {s['gemessen_neu'] * 100:.0f} % von "
-                 f"{s['scans']} Scans; „dort steht etwas“ bei {s['haette_gewartet'] * 100:.1f} %")
+                 f"{s['scans']} Scans; „dort steht etwas“ bei {s['haette_gewartet'] * 100:.1f} %; "
+                 f"je Anfahrt im Mittel (Median) heute {s['je_anfahrt_neu'] * 100:.0f} % gemessen, "
+                 f"„dort steht etwas“ bei {s['je_anfahrt_gewartet'] * 100:.1f} %")
         if s['quer_m']:
             zeile += (f"; seitlich gerutscht im Mittel (Median) {s['quer_m'][0] * 100:.1f} cm, "
                       f"höchstens {s['quer_m'][1] * 100:.1f} cm")
