@@ -3431,3 +3431,12 @@ Roboter als Reihe läuft, in der Simulation auch als Reihe fahren.** In 25
 Einzelfahrten fiel ein Fehler nicht auf, den die erste ganze Runde zeigte: Der
 normale Regler übernahm hinter der engen Tür zu früh und verweigerte dort bis zu
 zwei Minuten lang.
+
+**Nachtrag 23.12.2026 – Lehren aus der Prüfung des Schreibtakts** (Handkartierung,
+KONZEPT 2.51). (1) **Bevor ein Modell etwas vorhersagt, an den vorhandenen echten
+Messungen prüfen**, mit derselben Auswertung wie am Roboter. Das Antriebsmodell
+schien erst um das Zehnfache zu träge; mit dem wirklichen Takt und leicht
+zitternden Befehlen traf es. (2) **Eine eingestellte Zeit ist nicht die
+wirkliche:** `modbus_write_period_s` 0,05 ergibt in einer 20-ms-Schleife 60 ms.
+(3) **Eine Kennzahl kann blind sein:** Der „Verzug“ der Räder blieb bei zitternden
+Befehlen gleich klein, obwohl ein Richtungswechsel doppelt so lange dauerte.

@@ -2111,6 +2111,102 @@ verspätet weiter (die Reihenfolge stimmte), und drei Läufe starteten gar
 nicht, weil der Startverwalter von Nav2 einen Knoten nicht erreichte; sie
 wurden wiederholt.
 
+### 2.51 Antrieb nur alle 100 ms ansteuern: Rechnung und Simulation (Cloud, 23.12.2026, ohne Roboter)
+
+**Anlass:** Vorschlag aus einer anderen Sitzung (HomeMY-Fahrsimulation), von
+Christopher weitergegeben und mit „In Simulation prüfen“ beauftragt. An der
+Software, am Roboter und am Auftrag K-6x ist nichts geändert.
+
+**Worum es geht.** Der Antrieb verteilt jede neue Drehzahl auf 100 ms (AT-1b).
+`base_hardware` schickt ihm die nächste aber schon vorher: eingestellt sind
+50 ms (`modbus_write_period_s`), wegen der 20-ms-Schleife werden daraus 60 ms.
+Jeder Schritt wird abgebrochen, bevor er fertig ist, und die Räder laufen dem
+Befehl hinterher, am stärksten beim Richtungswechsel. Kommt der nächste Schritt
+erst nach 100 ms, ist der vorige fertig.
+
+**Passt das Antriebsmodell zum Roboter?** Dieselben Messgrößen wie am Roboter,
+aus dem Modell gerechnet (Fahrten: alte Fahrbefehle der Simulation; aufgebockt:
+Programm und Auswertung von K-6h):
+
+| Größe | am Roboter gemessen | Modell, 60 ms (heute) | Modell, 100 ms |
+|---|---|---|---|
+| Richtungswechsel am Rad in Fahrten, Median (K-6j) | 0,50 bis 1,05 s | 0,71 s (0,55 bis 1,05) | 0,33 s (0,30 bis 0,55) |
+| Verzug der Drehung in Fahrten (K-6j) | meist 0,15 s | 0,20 s | 0,20 s |
+| aufgebockt, Bremszeit 400 ms: Drehrichtung wechseln (K-6h) | 2,60 bis 3,05 s | 2,80 s | – |
+| aufgebockt, Bremszeit 400 ms: vom Drehen ins Fahren (K-6h) | 1,25 bis 2,45 s | 1,75 s | – |
+| aufgebockt, Bremszeit 100 ms wie heute: Drehrichtung wechseln | nicht gemessen | 1,90 s | 1,00 s |
+
+Mit 60 ms trifft das Modell die Messungen. Für die Fahrten gilt das nur, wenn die
+Drehbefehle leicht zittern (0,03 rad/s angenommen, nicht gemessen); ohne Zittern
+sagt es 0,50 s Verzug. Mit den bisher simulierten 50 ms ist es zu träge.
+
+**Volle Simulation**, heutige Software, Karte der Laborwohnung, Rutschen wie in
+2.50; Median je enger Tür, vom Beginn der geraden Etappe bis zur Übergabe:
+
+| | heute, 50 ms simuliert (15 Türen) | heute, 60 ms (6 Türen) | 100 ms (16 Türen) |
+|---|---|---|---|
+| Pendeln um die Türachse (quadratisches Mittel) | 5,5° | 7,2° | **3,5°** |
+| größter Ausschlag | 19° | 24° | 11° |
+| Umkehrungen | 7 | 8 | 4 |
+| Dauer | 55 s | 55 s | 47 s |
+| kleinster Abstand des Gehäuses | 4,5 cm | 4,0 cm | 4,5 cm |
+
+Zufall ist beim Pendeln unwahrscheinlich (Mann-Whitney p = 0,010 gegen 50 ms,
+0,002 gegen 60 ms). Die Runde dauerte 979 statt 1166 s, dreimal Flur ↔ Küche 533
+statt 561 s (50 ms) und 590 s (60 ms). Auf dieser Strecke allein pendelte er 6,0°
+(50 ms), 7,2° (60 ms) und 3,7° (100 ms). Alle Fahrten kamen an, ohne Berührung.
+
+**Zwei erfundene Wohnungen** (je vier Fahrten, dieselben mit 50 und 100 ms):
+Pendeln 5,7° → 4,5°, Umkehrungen 5,5 → 2 (14 und 11 Türen). Das zeigt in dieselbe
+Richtung, beweist für sich allein aber nichts (p = 0,57 und 0,05). Sieben von
+acht kamen an, wie bisher, jede gleich schnell oder schneller. Nord → Süd in
+Wohnung 1 scheiterte beide Male am zu schmalen Startzimmer (2.50); der kleinste
+Abstand war dabei mit 100 ms 2,4 statt 5,4 cm, ohne Berührung. **Alle Türen
+zusammen:** 5,5° → 3,7° (p = 0,02), Umkehrungen 6 → 3 (p = 0,001).
+
+**Schnelles Rechenmodell** (Türen 62 und 68 cm, 0 bis 4 cm Rutschen, je 16
+Fahrten): 11 bis 28 % weniger Pendeln als mit 60 ms, alle Fahrten durch. 120 ms
+ist gleich gut wie 100 ms; ebenso 60 ms mit 60-ms-Rampe. Es kommt also darauf an,
+dass der Schreibtakt nicht kürzer ist als die Rampe.
+
+**Nachteile:** keine gefunden.
+- **Anhalten:** Ein Nullbefehl wartet nicht auf den Schreibtakt. Nur das
+  Abbremsen auf ein kleineres Tempo kommt bis zu 40 ms später, bei 5 cm/s 2 mm.
+- **Zurücksetzen:** Die Gleichlaufprüfung des Fahrtors lässt die Rückfahrt mit 50,
+  60, 100 und 120 ms durch (gerechnet, je 40 von 40, auch wenn ein Rad 1,2 s
+  später anläuft). In der vollen Simulation kam es mit 100 ms nicht vor: Auch
+  nach 6 bis 14 cm Rutschen vor der Tür klemmte er in sechs Fahrten nie; mit
+  60 ms einmal in zwei Fahrten.
+
+**Nebenbefund, unabhängig vom Schreibtakt:** In dieser einen Klemme brach das
+Fahrtor das Zurücksetzen sofort ab („anlauf“). Der Kollisionsmonitor hatte kurz
+davor für einen Takt eine Drehung durchgelassen, und die Räder zuckten noch, als
+die Prüfung begann. Er wartete 3 s, fuhr von selbst weiter und kam an. Das kann
+auch in K-6x vorkommen. Abhilfe wäre, vor dem Zurücksetzen kurz auf ruhige Räder
+zu warten; Schutzbereich, eigene Änderung, erst nach K-6x.
+
+**Grenze:** Vorschlag und Simulation beruhen auf demselben Antriebsmodell. Es
+stimmt beim heutigen Takt; wie der Motor auf 100 ms reagiert, hat niemand
+gemessen. Wie stark Amadeus in der Tür wirklich pendelt, ist auch nicht gemessen;
+das ließe sich aus den Aufzeichnungen von K-6x ablesen.
+
+**Prüfung am Roboter, in dieser Reihenfolge** (Vorschlag, erst nach K-6x):
+1. **Ohne zusätzliche Fahrt:** Der Bericht von K-6x nennt den Richtungswechsel am
+   Rad ohnehin (`messung.txt`). Das Modell erwartet für diese Fahrten im Median
+   etwa 0,8 s, mit 100 ms wären es 0,35 s. Liegt der echte Wert unter 0,5 s, ist
+   wenig zu gewinnen, und der Vorschlag ist erledigt.
+2. **Aufgebockt**, mit eigenem Auftrag und eigener Freigabe: Werkzeug von K-6h,
+   je drei Durchgänge mit heutigem Takt und mit 100 ms, sonst alles gleich.
+   Vorhersage für den Wechsel der Drehrichtung (Phase R): 1,9 s heute, 1,0 s mit
+   100 ms; K-6h streute um 0,45 s. Bleibt er über 1,4 s, ist der Vorschlag
+   erledigt. Einzustellen wären 90 ms, weil die 20-ms-Schleife aus 100 ms mal
+   100, mal 120 ms macht, und nur im Start der Raumfahrt, wie die Bremszeit
+   (10.12).
+3. Danach eine eigene Fahrt mit genau dieser Änderung (Motorsteuerung).
+
+**Für die Simulation:** Der Schreibtakt steht dort auf 50 ms; am Roboter sind es
+60 ms. Nach K-6x anpassen.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

@@ -1,5 +1,23 @@
 # Handkartierung in der App – aktueller Status
 
+**23.12.2026 (spät): Vorschlag „Antrieb nur alle 100 ms ansteuern“ in der
+Simulation geprüft (KONZEPT 2.51). An der Software, am Roboter und am Auftrag
+K-6x ist nichts geändert.**
+- **Auftrag** (Christopher, 23.12.2026): „In Simulation prüfen“. Der Vorschlag kam
+  aus der Sitzung zur HomeMY-Fahrsimulation.
+- **Ergebnis:** In engen Türen pendelt er um ein Drittel weniger (5,5° → 3,7° über
+  alle Türen) und kehrt halb so oft um. Dieselben Fahrten kommen an, keine
+  Berührung. In den zwei erfundenen Wohnungen allein ist der Unterschied noch
+  kein Beweis.
+- **Das Antriebsmodell passt** zu den Messungen K-6h und K-6j, wenn man mit dem
+  wirklichen Takt rechnet: 60 ms, nicht 50 ms. Wie der Motor auf 100 ms reagiert,
+  hat niemand gemessen.
+- **Nebenbefund:** Einmal verweigerte das Fahrtor das Zurücksetzen („anlauf“), weil
+  die Räder noch zuckten; er fuhr nach 3 s von selbst weiter und kam an. Das kann
+  auch in K-6x vorkommen. Abhilfe erst danach.
+- **Nächster Schritt:** unverändert K-6x. Sein Bericht zeigt, ob sich ein kurzer
+  aufgebockter Versuch mit 100 ms lohnt.
+
 **23.12.2026 (abends): Der Auftrag für den Roboter ist geschrieben: K-6x,
 Türpaket mit 30 Durchfahrten durch die Küchentür (KONZEPT 10.45). Noch keine
 Fahrt freigegeben; der Antrieb bleibt gesperrt, bis Christopher vor Ort
