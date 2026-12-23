@@ -3386,3 +3386,17 @@ die aus „nichts gehört“ etwas schließt, wird auch so geprüft. (8) Simulat
 (Jazzy) und Roboter (Humble 1.1.20) haben verschiedene Nav2-Stände: Ein
 endloses Pendeln am Ziel gab es nur im neueren. Auffälliges Verhalten erst an
 beiden Quelltexten prüfen, dann deuten.
+
+**Nachtrag 23.12.2026 – Lehren aus K-6w** (Handkartierung, KONZEPT 2.49).
+Heilen, warten und selbst suchen trugen am Roboter (9 von 15 Fahrten
+angekommen, keine Sperre mehr); übrig blieb die Küchentür. Drei Lehren: (1)
+**Eine Messung nie gerade dann verwerfen, wenn sie weit vom Erwarteten liegt.**
+Die Regel für die Mittellinie einer Tür prüfte die Ränder der Lücke statt ihre
+Mitte gegen eine Grenze und fiel bei ungenauer Ortung auf die Karte zurück,
+also auf den Wert mit genau diesem Fehler. (2) **Die Simulation muss die Wege
+des Roboters fahren und eine Welt haben, die von der Karte abweicht.** Sie kam
+immer aus derselben Richtung an die Küchentür, und ihre Tür war so breit wie auf
+der Karte; 28 von 28 Fahrten sagten darum nichts über Labor → Küche. (3) „In der
+Simulation nie gebraucht“ ist kein Grund, eine verlangte Fähigkeit wegzulassen:
+Zurücksetzen hatte der Projektinhaber am 20.12.2026 verlangt (KONZEPT 10.40);
+im Bau der Annäherung blieb es deshalb weg und fehlte am Roboter.

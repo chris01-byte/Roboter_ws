@@ -526,6 +526,22 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 22./23.12.2026, Handkartierung **K-6w** (21:34 bis etwa 00:20, **mit
+Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `d399d1d` auf
+`23f4cd8`; neues Release `~/.local/share/amadeus/releases/k6w-20261222_2139`
+mit `~/roboter_worktrees/k6w.env` (Build rc=0, 174 s, 14 Pakete; Tests 221,
+873, 872, 1046 und 288 bestanden). Darin zum ersten Mal am Roboter die
+Schalter `sensorheilung`, `weiterfahren` und die Stufe `wiederfinden:=selbst`
+(Vorgabe aus) und, immer aktiv, der wiederholte Stopp-Befehl des Antriebs
+(13fbe97). Ein Start ohne Antrieb, dann fünf mit Antrieb (Lauf 1 dreimal, Lauf 2
+zweimal; zwei davon wurden nicht bereit); beendet je mit genau einem SIGINT. 15
+Raumfahrten, 9 angekommen, keine Berührung gemeldet, keine Verriegelung der
+Sensorprüfung; einmal drehte sich Amadeus ohne Auftrag um 87° und fand so
+seinen Standort. Neu am Jetson: das Release (darin `pruefung/k6w/` mit drei
+Aufzeichnungen, zusammen 2,1 GB, und der neu ausgewertete Lauf 3 von K-6v),
+`k6w.env`, der Bericht `~/handkartierung_bericht_k6w.md`. Rückfall: mit
+`k6v.env` und dem Stand `d399d1d` starten, oder diese Dateien löschen.
+
 Nachtrag 21.12.2026, Handkartierung **K-6v** (18:42 bis etwa 20:30, **mit
 Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `e400ce1`
 auf `d399d1d`; neues Release

@@ -87,15 +87,17 @@ mit eigenem Schalter (Vorgabe aus); die Stufe `suchen` lief mit K-6l
 erstmals am Roboter, ohne Antrieb.
 Mit K-6v (21.12.2026, `--einparken --annaeherung`) fuhr Amadeus erstmals
 durch die Küchentür hin und zurück, kam aber nur in 4 von 31 Fahrten an,
-weil er nach einem Halt nicht wieder losfuhr (KONZEPT 2.47). Seither sind in
-der Cloud drei Schalter gebaut und in der Simulation geprüft (Vorgabe aus,
-KONZEPT 10.42, 2.48), am Roboter noch nicht gelaufen (Probe K-6w am
-22.12.2026 freigegeben, KONZEPT 10.43): `--sensorheilung`,
+weil er nach einem Halt nicht wieder losfuhr (KONZEPT 2.47). Dagegen gibt es
+drei Schalter (Vorgabe aus, KONZEPT 10.42, 2.48): `--sensorheilung`,
 `--weiterfahren` und `--wiederfinden selbst`. **Mit ihnen fährt Amadeus nach
 einem Halt von selbst wieder an und bewegt sich mit `selbst` auch gleich nach
 dem Start ohne Auftrag;** wer sie startet, sagt das vorher jedem im Raum.
 Nach NOT-AUS, „Fahrt abbrechen“ oder Not-Halt bewegt er sich erst wieder mit
-einem neuen Raumauftrag.
+einem neuen Raumauftrag. Mit K-6w (22./23.12.2026) liefen sie erstmals am
+Roboter: 9 von 15 Fahrten angekommen, keine Sperre der Radsensoren. Offen ist
+die Küchentür (KONZEPT 2.49): Dreimal hing er vor oder in ihr und kam nicht
+frei, weil die Messung der Mittellinie ausfiel und das Zurücksetzen mit dem
+Paket Annäherung nicht gebaut ist.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Sitzung mit Antrieb braucht eine eigene festgehaltene Freigabe

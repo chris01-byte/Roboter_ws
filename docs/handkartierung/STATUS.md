@@ -1,5 +1,34 @@
 # Handkartierung in der App – aktueller Status
 
+**23.12.2026: K-6w ausgewertet (KONZEPT 2.49). Kein aktueller Auftrag.**
+- **Ergebnis:** 15 Raumfahrten, 9 angekommen (K-6v: 4 von 31), keine
+  Berührung gemeldet. Selbstheilung der Radsensoren: 4 Halte, 4-mal geheilt,
+  keine Verriegelung. Eigene Standortsuche: nach dem Verschieben von Hand mit
+  einer Drehung wiedergefunden.
+- **Küchentür:** Eingeparkt und auf der mit dem Laser gemessenen Linie 6 von 6
+  durch (K-6v und K-6w); auf der Linie der Karte 0 von 2; nicht eingeparkt 0
+  von 1. Zweimal hing er **vor** der Tür am Wandstück links, einmal gerade in
+  der Tür, weil der normale Regler verweigerte. Die Räder standen zweimal noch
+  vor der Schwelle.
+- **Ursache (eigener Code):** Die Messung der Mittellinie wird verworfen, wenn
+  die Tür breiter ist als auf der Karte und die Ortung einige Zentimeter
+  daneben liegt; dann gilt die Linie der Karte.
+- **Zurücksetzen** war in K-6w aus und an das Paket Annäherung nicht
+  angepasst; nach der Karte wäre in allen drei Klemmen hinter ihm Platz
+  gewesen.
+- **Schwelle:** versetzt ihn und lässt die Räder durchdrehen (einmal rund 35 cm
+  Radweg ohne Fahrt). Christopher hat ein dünnes klebendes Gummiband bestellt.
+- **Rechenmodell:** mit der heutigen Messung kommen 73 % der Anfahrten durch
+  (Ortung 4 cm daneben), mit der berichtigten alle, auch an erfundenen, gleich
+  engen Türen. Zurücksetzen allein hülfe wenig (82 %).
+- **Volle Simulation** (erstmals Labor → Küche und Wohnzimmer → Küche): nie
+  hängen geblieben, auch mit der heutigen Messung (8 von 8); sie springt dort
+  aber wie am Roboter zwischen Karte und Laser, mit der berichtigten nicht.
+- **Nächster Schritt (Vorschlag, nicht entschieden):** ein begrenztes Paket
+  „Neu ansetzen“ (Messung berichtigen, erst mit gemessener Linie losfahren,
+  in der Klemme zurücksetzen, enge Tür nie mit dem normalen Regler), danach
+  Gummi und eine Reihe Referenzfahrten mit vorher festgelegter Grenze.
+
 **22.12.2026 (nachmittags): Probe von Selbstheilung, Weiterfahren und eigener
 Standortsuche am Roboter freigegeben (KONZEPT 10.43); aktueller Auftrag ist
 K-6w (mit Antrieb).**
@@ -9,7 +38,7 @@ K-6w (mit Antrieb).**
   gleich nach dem Start. Niemand außer Christopher in der Wohnung,
   Funk-Not-Halt in der Hand, kein Ladekabel, nichts Niedriges im Umkreis von
   1 m, nie direkt hinter ihm.
-- **[K-6w](AUFTRAG.md):** neuer Build (Release `k6w-…`), Tests unter Humble,
+- **[K-6w](archiv/20261222-k6w-selbst-heilen-weiterfahren-suchen/AUFTRAG.md):** neuer Build (Release `k6w-…`), Tests unter Humble,
   Start ohne Antrieb mit allen Schaltern; klappt das nicht, fährt nichts.
   Dann Lauf 1 (Selbstheilung, Weiterfahren) und nur, wenn er sicher verlief,
   Lauf 2 (dazu eigene Standortsuche). Dazu misst er die Rechenlast und wie

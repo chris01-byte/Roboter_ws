@@ -1804,6 +1804,154 @@ kommt (Last), wie stark die Türleiste ihn versetzt, niedrige Gegenstände und
 die Selbstheilung des Antriebsknotens. Die Aussetzer sind häufiger als am
 Roboter gewählt (dort etwa drei je Lauf).
 
+### 2.49 Ergebnis K-6w (Jetson, 22./23.12.2026, mit Antrieb): Selbstheilung trägt, die Küchentür scheitert vor der Tür
+
+Zahlen und Wortlaut im
+[Archiv](archiv/20261222-k6w-selbst-heilen-weiterfahren-suchen/); hier, was
+daraus folgt. Deutungen sind als solche gekennzeichnet.
+
+**15 Raumfahrten, 9 angekommen** (K-6v: 4 von 31), keine Berührung gemeldet.
+Von den sechs übrigen brach Christopher eine auf freier Strecke ab; die
+anderen fünf gehören zu drei Klemmen an der Küchentür. Labor und Wohnzimmer
+gelangen 4 von 4.
+
+**Was die neuen Schalter gebracht haben:** Die Sensorprüfung hielt viermal an
+und heilte jedes Mal nach 1,1 s; keine Verriegelung (K-6v: in drei von vier
+Läufen). Nach dem Verschieben von Hand fand Amadeus seinen Standort mit einer
+eigenen Drehung wieder, nach einem Verlust in der Küchentür im Stand.
+
+**Küchentür, alle Durchfahrten mit dem Paket Annäherung** (K-6v und K-6w):
+
+| Lage | Fahrten | durch |
+|---|---|---|
+| eingeparkt, zuletzt auf der mit dem Laser gemessenen Linie | 6 (3 hinein, 3 hinaus) | 6 |
+| eingeparkt, zuletzt auf der Linie der Karte | 2 (hinein) | 0 |
+| nicht eingeparkt („Weg des Planers“) | 1 (hinein) | 0 |
+
+**Wo er hing** (Lage aus Abstand zum Ziel, Blick und Laserabständen an der
+gespeicherten Karte nachgerechnet, auf etwa 3 cm genau):
+
+1. **Zweimal an derselben Stelle vor der Tür** (aus Wohnzimmer und Labor
+   kommend): 33 cm nach dem Parkpunkt, die Achse noch 65 cm vor der Türmitte,
+   vorn links an dem Wandstück vor der Tür, rechts gut 20 cm frei. Die Räder
+   hatten die Schwelle noch nicht erreicht. **Die Schwelle war hier nicht die
+   Ursache.**
+2. **Einmal in der Tür** (aus dem Flur): Er parkte nicht ein, folgte dem Weg
+   des Planers auf 1,3 cm genau und stand mit 2 und 5 cm Luft gerade in der
+   Tür, geradeaus 2,3 m frei. Der normale Regler verweigerte jede Bewegung
+   („collision ahead“). Warum die Regel nicht einparkte, steht nur im
+   Protokoll am Jetson; auf der gespeicherten Karte parkt sie von dort immer
+   ein. Möglich ist eine Person neben der Tür: Stand sie in der Nachrechnung
+   höchstens 0,6 m neben dem Parkpunkt, fand die Regel in 5 von 11 Fällen
+   „kein Platz zum Drehen davor“, und dann fährt der normale Regler.
+
+**Ursache zu 1 (Fehler im eigenen Code).** Dass er zuletzt auf der Linie der
+Karte fuhr, steht im Protokoll. Warum die Messung dort ausfiel, steht nicht
+darin; nachgerechnet ist es und sehr wahrscheinlich: Die Mittellinie wird mit
+dem Laser gemessen; misst er sie nicht, gilt die Linie der Karte. Die Regel
+sucht die Wände nur in einem Fenster von 10 cm Spielraum neben der Linie der
+Karte (`LASER_VERSATZ_MAX_M`) und verwirft die Messung, sobald ein **Rand**
+der Lücke außerhalb liegt; gemeint war diese Grenze für die **Mitte**. Ist die
+Tür breiter als auf der Karte (Christopher maß 68 cm, die Karte hat 62) und
+liegt die Ortung ein paar Zentimeter daneben, fällt die Messung also gerade
+dann weg, wenn sie gebraucht wird. Nachgerechnet an der Karte (Parkpunkt, 40
+Proben je Feld):
+
+| Ortung quer daneben | Tür wie Karte | je Seite 1 cm breiter | 2 cm | 3 cm |
+|---|---|---|---|---|
+| 0 cm | 100 % gemessen | 100 % | 100 % | 100 % |
+| 3 cm | 100 % | 98 % | 80 % | 30 % |
+| 4 cm | 98 % | 80 % | 30 % | 0 % |
+| 5 cm | 80 % | 30 % | 0 % | 0 % |
+| dieselben Felder, Fenster berichtigt | 100 % | 100 % | 100 % | 100 % |
+
+Die Ortung lag in der Simulation beim Anfahren 4 bis 5 cm daneben, am Roboter
+wichen gemessene Linie und Linie der Karte bis zu 7 cm voneinander ab. Auf
+der Linie der Karte fährt er dann genau auf das Wandstück zu.
+
+**Warum er nicht zurückgefahren ist:** Zurücksetzen war in K-6w nicht
+eingeschaltet, und in den zwei Klemmen vor der Tür hätte es auch eingeschaltet
+nicht gegriffen. (a) Nav2 darf in der Raumfahrt nur vorwärts fahren und
+drehen; zurück kann nur das Paket Freikommen (Schalter `--freikommen`), das
+mit Antrieb noch gesperrt ist. (b) Es verweigert die Rückfahrt, sobald vor ihm
+etwas im alten Haltebereich (12 cm) liegt; dort lagen 28 bis 36 Laserpunkte.
+(c) An das Paket Annäherung wurde es nicht angepasst, weil es in der
+Simulation nie gebraucht wurde (2.46, Punkt 6); dort hatte kein Lauf die
+Anfahrt aus Labor oder Wohnzimmer. „Weiterfahren“ wiederholt nur denselben Weg
+von derselben Stelle, in den drei Klemmen zusammen 41-mal ohne einen
+Zentimeter Bewegung.
+
+Möglich wäre es gewesen: Nach der Karte war in allen drei Klemmen gerade
+zurück mindestens 60 cm frei, nach 10 cm konnte er sich in den zwei Klemmen
+vor der Tür wieder drehen; und 40 cm gerade zurück mit 2 mm Versatz hat er am
+19.12.2026 am Boden gezeigt (K-6s). Zu beachten: In einer Klemme lagen 5
+Laserpunkte in der gepolsterten Kontur; ab 3 hält der Kollisionsmonitor auch
+das Zurücksetzen an.
+
+**Was die Schwelle tut:** Sie versetzt ihn und lässt die Räder durchdrehen,
+hat ihn an diesem Abend aber nicht festgesetzt. Beim Verlassen der Küche
+(Lauf 2) stand er etwa 20 s an der Schwelle, während die Räder rund 35 cm Weg
+zählten; darauf verlor er den Standort und fand ihn 29 cm weiter hinten
+wieder. In drei der sechs gelungenen Durchfahrten lag die langsamste Stelle
+dort, wo die Antriebsräder die Schwelle erreichen.
+
+**Rechenmodell** (keine volle Simulation: echte Regeln für Messung und Weg,
+vereinfachter Regler, Monitor und Nachlauf; Türen in Wirklichkeit je Seite 0
+bis 3 cm weiter als auf der Karte; Ortung im Mittel um den genannten Wert quer
+daneben). Anteil der Anfahrten, die hindurchkommen:
+
+| Fassung | Küchentür, Ortung 2 cm | 4 cm | 6 cm | erfundene, gleich enge Türen, 4 cm |
+|---|---|---|---|---|
+| heute (K-6w) | 95 % | 73 % | 25 % | 72 % |
+| heute und Zurücksetzen (höchstens 3-mal) | 98 % | 82 % | 35 % | 86 % |
+| Messung berichtigt | 100 % | 100 % | 100 % | 100 % |
+
+(Küchentür je 60 Anfahrten, erfunden 29.) Versetzt zusätzlich die Schwelle
+Amadeus zufällig um einige Zentimeter und Grad (Annahme, am Roboter nicht
+gemessen; Ortung 4 cm):
+
+| Fassung | Schwelle 0 cm | 2 cm | 4 cm |
+|---|---|---|---|
+| heute (K-6w) | 73 % | 65 % | 53 % |
+| Messung berichtigt | 100 % | 100 % | 88 % |
+
+Am Roboter kamen bisher 3 von 5 eingeparkten Einfahrten durch; das passt zu
+„heute“. Reihenfolge der Hebel im Modell: erst die Messung, dann die Schwelle.
+**Zurücksetzen allein hilft wenig:** Er setzt zurück und fährt dieselbe falsche
+Linie noch einmal. Es ist das Netz für alles, was dann noch schiefgeht (Klemme
+in der Tür, etwas steht im Weg). Das Modell zeigt den Hebel, nicht die Quote am
+Roboter: Durchdrehende Räder, die Anfahrt zum Parkpunkt und Fahrten ohne
+Einparken enthält es nicht.
+
+**Volle Simulation** (mit Nav2, Karte der Laborwohnung, erstmals die Anfahrten
+Labor → Küche und Wohnzimmer → Küche): Hängen geblieben ist Amadeus dort nicht,
+mit der heutigen Messung kamen 8 von 8 Anfahrten durch, mit der berichtigten 4
+von 4 (Versuchsstand außerhalb des Repositorys), keine Berührung. Den Mechanismus
+zeigt sie aber: Ist die Tür in der Simulation 68 cm breit und liegen die 6 cm
+mehr auf einer Seite, springt die Linie mit der heutigen Regel dreimal
+zwischen Karte (−2 cm) und Laser (−7 cm) hin und her, so wie im Protokoll des
+Roboters; Amadeus schwenkt vor der Tür zwischen +8° und −15° und kommt mit
+4,0 cm Luft durch. Mit der berichtigten Regel bleibt sie auf dem Laser (−6
+bis −9 cm), er schwenkt dort höchstens 7° und hat 6,2 cm Luft (je eine Fahrt).
+Die Fahrten zur Küche in 2.46 und 2.48 begannen alle am damaligen Fahrziel im
+Flur, dicht vor der Tür.
+
+**Folgerungen (Agent, nicht entschieden):**
+
+1. Die Durchfahrt selbst ist gut; geändert werden sollte nur, was vor ihr
+   geschieht: Messung berichtigen, erst mit gemessener Linie losfahren, in der
+   Klemme zurücksetzen und neu ansetzen, und eine enge Tür nie mit dem
+   normalen Regler.
+2. Das Gummi auf der Schwelle ist sinnvoll gegen Versatz und Durchdrehen; die
+   zwei Klemmen vor der Tür hätte es sicher nicht verhindert, für die dritte
+   gibt es keinen Hinweis auf die Schwelle. Es muss über die ganze Breite und
+   beide Kanten gehen, sonst greift ein Rad besser als das andere und dreht
+   ihn. Für das Produkt darf es keine Voraussetzung sein (10.14).
+3. Referenzfahrten erst danach, mit vorher festgelegter Grenze. 30 Durchfahrten
+   ohne Fehlschlag belegen mit 95 % Sicherheit mindestens 90 %, 10 nur 74 %.
+   Startpunkte mischen (Labor, Wohnzimmer, Flur): Der Fehler zeigte sich nur
+   aus zwei Richtungen.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
