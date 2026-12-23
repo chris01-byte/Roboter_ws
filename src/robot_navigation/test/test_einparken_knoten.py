@@ -20,10 +20,10 @@ pytest.importorskip('nav2_msgs')
 tf2_ros = pytest.importorskip('tf2_ros')
 
 from action_msgs.msg import GoalStatus  # noqa: E402
-from geometry_msgs.msg import TransformStamped  # noqa: E402
+from geometry_msgs.msg import TransformStamped, Twist  # noqa: E402
 from nav2_msgs.action import ComputePathToPose  # noqa: E402
 from nav2_msgs.srv import IsPathValid  # noqa: E402
-from nav_msgs.msg import OccupancyGrid, Path  # noqa: E402
+from nav_msgs.msg import OccupancyGrid, Odometry, Path  # noqa: E402
 import numpy as np  # noqa: E402
 from rclpy.action import ActionClient, ActionServer, CancelResponse  # noqa: E402
 from rclpy.callback_groups import ReentrantCallbackGroup  # noqa: E402
@@ -90,8 +90,9 @@ class PlanerNachgestellt(Node):
 
 class Anlage:
     def __init__(self, art='einparken', mit_tf=True, toleranz_xy=0.15, haltepunkte_ordner='',
-                 durchfahrten_ordner='', annaeherung=None):
-        mehr = [] if annaeherung is None else [Parameter('annaeherung', value=annaeherung)]
+                 durchfahrten_ordner='', annaeherung=None, zuruecksetzen=None):
+        mehr = [Parameter(name, value=wert) for name, wert in (
+            ('annaeherung', annaeherung), ('zuruecksetzen', zuruecksetzen)) if wert is not None]
         self.knoten = tp.TuerwegPlaner(parameter_overrides=[
             Parameter('art', value=art), Parameter('ziel_toleranz_xy', value=toleranz_xy),
             Parameter('ziel_toleranz_gier', value=0.15),
@@ -116,6 +117,9 @@ class Anlage:
                                                     qos_profile_sensor_data)
         self._scan = None
         self.hilfe.create_timer(0.1, self._scan_senden)
+        self.rueckzug = []                # Erlaubnis zum Zurücksetzen (für freikommen)
+        self.hilfe.create_subscription(String, tp.RUECKZUG_THEMA,
+                                       lambda m: self.rueckzug.append(json.loads(m.data)), 10)
         self.regler = []                  # Wahl des Reglers (wie der Baum sie liest)
         self.hilfe.create_subscription(String, tp.REGLER_WAHL_THEMA,
                                        lambda m: self.regler.append(m.data), FEST)
@@ -128,8 +132,12 @@ class Anlage:
         self.faden.start()
 
     def verbunden(self):
-        """Haben sich Kunde und Knoten gefunden (DDS)? Unter hoher Last manchmal nicht."""
-        return self.kunde.wait_for_server(timeout_sec=10.0)
+        """Haben sich Kunde, Knoten und Planer gefunden (DDS)? Unter hoher Last manchmal
+        nicht."""
+        return (self.kunde.wait_for_server(timeout_sec=10.0)
+                and self.knoten._planer.wait_for_server(timeout_sec=10.0)
+                and (self.knoten.art != 'einparken'
+                     or self.pruef_kunde.wait_for_service(timeout_sec=10.0)))
 
     def warte(self, bedingung, frist_s=10.0):
         ende = time.monotonic() + frist_s
@@ -431,7 +439,7 @@ def test_drehung_steckt_fest_dann_erledigt_wenn_er_still_steht(anlage, monkeypat
     assert anlage.gueltig(pfad) is False               # steht still: erledigt
     # und der nächste Weg geht hindurch (unter hoher Last fehlt der Merkliste manchmal eine
     # Lage; dann gilt er noch nicht als still, und der Baum fragt wieder)
-    for _versuch in range(5):
+    for _versuch in range(12):
         anlage.plane()
         if anlage.warte(lambda: anlage.stand[-1]['letzter'].get('hindurch') is True, 1.0):
             return
@@ -983,6 +991,12 @@ def test_ohne_annaeherung_bleibt_es_bei_gerade_hindurch_und_weiter(anlage):
     assert anlage.knoten._zaehler['etappen_gerade'] == 0
 
 
+def _quer(park, punkt):
+    """Querlage eines Punkts zur Achse der Tür durch ihre Mitte laut Karte (links positiv)."""
+    (mx, my), (ax, ay) = park['mitte_karte'], park['achse']
+    return -(punkt[0] - mx) * ay + (punkt[1] - my) * ax
+
+
 def _seiten_des_gangs():
     """Laserpunkte (Welt) an den Laibungen des Durchgangs aus test_einparken.gang()."""
     from test_laserbild import strecke
@@ -1179,10 +1193,13 @@ def test_annaeherung_schon_in_der_tuer_von_dort_gerade_weiter(anlage):
     assert antwort.status == GoalStatus.STATUS_SUCCEEDED
     etappe = anlage.knoten._etappe
     assert etappe['gerade_ende'] and etappe['linie'] == 'laser'
-    assert etappe['versatz'] == pytest.approx(0.0, abs=0.011)
+    durch = etappe['hindurch_von']
+    assert -0.005 <= etappe['versatz'] <= 0.03          # er steht 2 cm rechts: gegenlenken
+    assert etappe['versatz'] == durch['tuer_linie']
     p = punkte(antwort)
     assert p[0] == pytest.approx(lage[:2], abs=0.01)
-    assert p[-1] == pytest.approx(etappe['hindurch_von']['hinter'], abs=0.02)
+    assert _quer(durch, p[-1]) == pytest.approx(etappe['versatz'], abs=0.002)
+    assert p[-1] == pytest.approx(durch['hinter'], abs=0.03)
     assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_GERADE)
     assert anlage.knoten._zaehler['ab_hier'] == 1
     # neu geplant ein Stück weiter: dieselbe Etappe
@@ -1215,7 +1232,7 @@ def test_annaeherung_zu_nah_und_schraeg_erst_zu_einem_parkpunkt_weiter_weg(anlag
     lage = (3.0, 1.675, math.pi / 2 - 1.0)              # 0,40 m vor der Mitte, 57 Grad schräg
     anlage.lage(*lage)
     anlage.scan(lage, _seiten_des_gangs())
-    antwort = anlage.plane(ziel=(3.0, 3.3))
+    antwort = _plane_bis(anlage, lambda _a: anlage.knoten._etappe is not None, ziel=(3.0, 3.3))
     assert antwort.status == GoalStatus.STATUS_SUCCEEDED
     park = anlage.knoten._etappe['park']
     assert park is not None and park['park'][1] < 1.675 - 0.05
@@ -1248,3 +1265,478 @@ def test_annaeherung_planer_findet_nicht_zum_parkpunkt_dann_warten(anlage):
     assert anlage.plane().status == GoalStatus.STATUS_ABORTED
     assert anlage.warte(lambda: anlage.stand[-1]['gewartet'] == 1)
     assert anlage.stand[-1]['letzter']['grund'] == tp.GRUND_TEILPLAN
+
+
+# --- Klemme: zurücksetzen und versetzt neu ansetzen (KONZEPT 10.44) -------------------------
+
+def test_zuruecksetzen_vorgabe_aus_und_nur_mit_annaeherung():
+    rclpy.init()
+    try:
+        knoten = tp.TuerwegPlaner(parameter_overrides=[Parameter('art', value='einparken')])
+        assert knoten.get_parameter('zuruecksetzen').value is False
+        assert knoten._monitor_halt is None
+        themen = {s.topic_name for s in knoten.subscriptions}
+        assert not themen & set(tp.KLEMME_THEMEN)
+        knoten.destroy_node()
+        for falsch in ([Parameter('zuruecksetzen', value=True)],
+                       [Parameter('zuruecksetzen', value='ja'),
+                        Parameter('annaeherung', value=True)]):
+            with pytest.raises((ValueError, rclpy.exceptions.InvalidParameterTypeException)):
+                tp.TuerwegPlaner(parameter_overrides=[Parameter('art', value='einparken')]
+                                 + falsch)
+    finally:
+        rclpy.shutdown()
+
+
+class Antrieb:
+    """Befehl vor und nach dem Kollisionsmonitor und Odometrie, 20-mal je Sekunde."""
+
+    def __init__(self, anlage, durch):
+        n = anlage.hilfe
+        self.durch = durch
+        self.vor = n.create_publisher(Twist, tp.KLEMME_THEMEN[0], 10)
+        self.nach = n.create_publisher(Twist, tp.KLEMME_THEMEN[1], 10)
+        self.odom = n.create_publisher(Odometry, tp.KLEMME_THEMEN[2], 10)
+        n.create_timer(0.05, self.senden)
+
+    def senden(self):
+        m = Twist()
+        m.linear.x = 0.05
+        o = Odometry()
+        o.pose.pose.orientation.w = 1.0
+        self.odom.publish(o)
+        self.vor.publish(m)
+        m = Twist()
+        m.linear.x = 0.05 * self.durch
+        self.nach.publish(m)
+
+
+def _plane_bis(anlage, gut, **plan):
+    """Planen, bis ``gut(antwort)`` gilt, höchstens fünfmal (wie der Baum, der wieder fragt):
+    Unter Last rechnet der erste Plan noch mit dem vorigen Laserbild."""
+    for _ in range(5):
+        antwort = anlage.plane(**plan)
+        if antwort.status == GoalStatus.STATUS_SUCCEEDED and gut(antwort):
+            break
+    return antwort
+
+
+def _in_der_klemme(anlage, durch=0.0):
+    """Amadeus auf der geraden Etappe, etwa an einer Schwelle 8,3 cm nach links gerutscht: Die
+    linke Laibung liegt 2,3 cm in seiner Kontur, dicht vor dem Bug. Die Linie stimmt."""
+    ziel = (3.0, 3.3)
+    park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    antwort = anlage.plane(ziel=ziel)
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['linie'] == 'laser'
+    lage = (3.0 - 0.083, 1.61, math.pi / 2)
+    anlage.lage(*lage)
+    anlage.scan(lage, _seiten_des_gangs())
+    antrieb = Antrieb(anlage, durch)
+    return ziel, antwort.result.path, antrieb
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
+                         indirect=True)
+def test_klemme_zuruecksetzen_statt_warten_dann_versetzt(anlage):
+    """Der Ablauf des Baums: Weg ungültig, der Plan scheitert, „versperrt?“ nein (also gleich
+    das Freikommen, ohne 3 s zu warten), danach ein versetzter Weg."""
+    ziel, pfad, antrieb = _in_der_klemme(anlage)
+    vorher = anlage.knoten._etappe['versatz']
+    anlage.gueltig(pfad)
+    assert anlage.knoten._zaehler['klemmen'] == 0       # der Monitor hält noch nicht lange
+    assert anlage.warte(lambda: anlage.gueltig(pfad) is False
+                        and anlage.knoten._zaehler['klemmen'] == 1, 6.0)
+    durch = anlage.knoten._etappe['hindurch_von']
+    assert durch['klemme'][1] == pytest.approx(-0.023, abs=0.004)
+    assert 'zusatz' not in durch                        # gilt erst nach der Rückfahrt
+    assert anlage.warte(lambda: anlage.rueckzug and anlage.rueckzug[-1]['erlaubt'] is True)
+    antwort = anlage.plane(ziel=ziel)
+    assert antwort.status == GoalStatus.STATUS_ABORTED
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'] == {'ergebnis': 'klemme'})
+    leer = Path()                                       # nach dem Scheitern ist der Weg leer
+    anlage.planer.gueltig = False
+    assert anlage.gueltig(leer) is True                 # genau einmal
+    assert anlage.gueltig(leer) is False
+    # nach dem Zurücksetzen: dieselbe Tür, versetzt nach rechts, höchstens bis 1 cm an den Rand
+    antrieb.durch = 1.0
+    park = durch['park']
+    anlage.lage(park[0], park[1] + 0.15, math.pi / 2)
+    anlage.scan((park[0], park[1] + 0.15, math.pi / 2), _seiten_des_gangs())
+    antwort = _plane_bis(anlage, lambda a: anlage.gueltig(a.result.path) is True, ziel=ziel)
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['hindurch_von'] is durch
+    assert etappe['versatz'] == pytest.approx(vorher - 0.023, abs=0.008)
+    assert etappe['versatz'] >= durch['luecke'][0] + ep.KLEMME_RAND_M - 1e-9
+    assert anlage.gueltig(antwort.result.path) is True
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
+                         indirect=True)
+def test_keine_klemme_wenn_er_faehrt_oder_etwas_neues_im_weg_steht(anlage):
+    from test_einparken import FEIN, gang, kasten
+    _ziel, pfad, antrieb = _in_der_klemme(anlage, durch=1.0)
+    time.sleep(2.6)
+    anlage.gueltig(pfad)
+    assert anlage.knoten._zaehler['klemmen'] == 0       # der Monitor lässt ihn fahren
+    # jetzt hält er, aber auf der Strecke steht etwas, das nicht zur Karte gehört
+    antrieb.durch = 0.0
+    anlage.karten(gang(), kasten(gang(), (2.9, 3.1, 2.3, 2.5)), aufl=FEIN)
+    from test_laserbild import strecke
+    anlage.scan((3.0 - 0.083, 1.61, math.pi / 2),
+                np.vstack([_seiten_des_gangs(), strecke((2.9, 2.3), (3.1, 2.3), 0.01)]))
+    time.sleep(2.6)
+    assert anlage.gueltig(pfad) is False                # versperrt: warten wie bisher
+    assert anlage.knoten._zaehler['klemmen'] == 0 and anlage.knoten._klemme is None
+
+
+# Rutscht Amadeus an der Schwelle zur Seite, merken es die Räder nicht: Er glaubt sich
+# mitten vor der Tür, steht aber daneben. Dann passt die Linie, die der Laser misst, nicht
+# mehr durch die Tür der Karte (62 cm: 6 cm Spiel je Seite), und die Zarge steht in der
+# Kostenkarte an einer Stelle, an der laut Karte nichts ist (Simulation 23.12.2026).
+def _verrutscht(anlage, daneben=0.09, y=1.2):
+    """Amadeus auf der geraden Etappe ``daneben`` weiter rechts, als er glaubt (er sieht die
+    Tür also so weit links); der Planer findet aus der engen Stelle selbst keinen Weg."""
+    from test_einparken import FEIN, gang
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    anlage.plane(ziel=ziel)
+    assert anlage.knoten._etappe['linie'] == 'laser'
+    zelle = int(round(daneben / FEIN))
+    anlage.karten(gang(), np.maximum(gang(), np.roll(gang(), -zelle, axis=1)), aufl=FEIN)
+    lage = (3.0, y, math.pi / 2)
+    anlage.lage(*lage)
+    anlage.scan((3.0 + daneben, y, math.pi / 2), _seiten_des_gangs())
+    anlage.planer.versperrt = lambda start, _ziel: start is None or start[1] < 2.0
+    return ziel
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+@pytest.mark.parametrize('daneben', [0.09, -0.16])
+def test_auf_der_gemessenen_linie_gilt_der_laser_nicht_die_karte(anlage, daneben):
+    ziel = _verrutscht(anlage, daneben)
+    antwort = _plane_bis(anlage, lambda _a: anlage.knoten._etappe['versatz'] * daneben > 0,
+                         ziel=ziel)
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['linie'] == 'laser'
+    assert etappe['versatz'] == pytest.approx(daneben, abs=0.012)
+    assert punkte(antwort)[-1][0] == pytest.approx(3.0 - daneben, abs=0.02)
+    assert anlage.gueltig(antwort.result.path) is True
+
+
+# Rutscht er mitten in der Tür: Wie weit er noch zur Mitte lenkt, rechnet er mit den
+# Laserpunkten nach (einparken.quer_im_durchgang; Lücke hier ±6 cm um die Mitte).
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+@pytest.mark.parametrize('y, quer, zurueck', [
+    (1.95, 0.02, True), (1.95, -0.02, True),       # Zarge neben dem Bug: gegenlenken
+    (2.22, 0.05, False), (2.22, -0.05, False)])    # neben dem Heck: fast geradeaus
+def test_in_der_tuer_lenkt_er_nur_mit_genug_luft_gegen(anlage, y, quer, zurueck):
+    from test_laserbild import strecke
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    anlage.plane(ziel=ziel)
+    durch = anlage.knoten._etappe['hindurch_von']
+    # noch vor der Tür: zur Mitte
+    anlage.lage(3.0 - quer, 1.45, g)
+    anlage.scan((3.0 - quer, 1.45, g), _seiten_des_gangs())
+    _plane_bis(anlage, lambda _a: True, ziel=ziel)
+    assert anlage.knoten._etappe['versatz'] == pytest.approx(0.0, abs=0.012)
+    assert durch['tuer_linie'] is None
+    lage = (3.0 - quer, y, g)
+    anlage.lage(*lage)
+    anlage.scan(lage, _seiten_des_gangs())
+    antwort = _plane_bis(anlage, lambda _a: durch.get('tuer_linie') is not None, ziel=ziel)
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['linie'] == 'laser'
+    soll = etappe['versatz']
+    if zurueck:                                         # doppelt so weit wie zur Mitte
+        hier = _quer(durch, lage)
+        assert soll == pytest.approx(hier + 2 * (durch['linie'] - hier), abs=1e-6)
+    else:
+        assert abs(soll - _quer(durch, lage)) <= 0.0251 and abs(soll) >= 0.024
+    assert _quer(durch, punkte(antwort)[-1]) == pytest.approx(soll, abs=0.002)
+    assert anlage.gueltig(antwort.result.path) is True
+    # fällt die Messung aus, bleibt es dabei
+    anlage.scan(lage, strecke((2.69, 1.95), (2.69, 2.2), 0.01))
+    assert anlage.warte(lambda: anlage.gueltig(antwort.result.path) is True)
+    anlage.plane(ziel=ziel)
+    assert anlage.knoten._etappe['linie'] == 'gemerkt'
+    assert anlage.knoten._etappe['versatz'] == pytest.approx(soll, abs=1e-6)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+@pytest.mark.parametrize('y, neu', [(1.95, True), (1.2, False)])
+def test_im_durchgang_schon_ab_1_cm_neu_auf_die_linie(anlage, y, neu):
+    """Rutscht er an der Schwelle, merken es die Räder nicht: Die Tür wandert im Laser. In der
+    Tür gilt der Weg schon ab 1 cm nicht mehr, davor erst ab 2 cm (der Laser rauscht)."""
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    anlage.plane(ziel=ziel)
+    anlage.lage(3.0, y, g)
+    anlage.scan((3.0, y, g), _seiten_des_gangs())
+    pfad = _plane_bis(anlage, lambda _a: anlage.gueltig(_a.result.path) is True,
+                      ziel=ziel).result.path
+    vorher = anlage.knoten._zaehler['linie_nachgefuehrt']
+    anlage.scan((3.0 + 0.015, y, g), _seiten_des_gangs())       # glaubt sich noch in der Mitte
+    if neu:
+        assert anlage.warte(lambda: anlage.gueltig(pfad) is False)
+        assert anlage.knoten._zaehler['linie_nachgefuehrt'] > vorher
+    else:
+        time.sleep(0.3)
+        assert anlage.gueltig(pfad) is True
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_waende_neben_der_karte_kein_grund_zu_warten(anlage):
+    """Liegt die Ortung 12 cm daneben, stehen die Wände in der Kostenkarte an anderer Stelle
+    als in der Karte. Das ist kein neues Hindernis; eine Person am Parkpunkt schon."""
+    from test_einparken import FEIN, gang, kasten
+    versetzt = np.maximum(gang(), np.roll(gang(), -int(round(0.12 / FEIN)), axis=0))
+    anlage.karten(gang(), versetzt, aufl=FEIN)
+    anlage.lage(3.0, 0.6, math.pi / 2)
+    antwort = anlage.plane(ziel=(3.0, 3.3))
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    assert anlage.knoten._etappe['park'] is not None and anlage.knoten._zaehler['gewartet'] == 0
+    anlage.karten(gang(), kasten(versetzt, (2.7, 3.3, 0.3, 1.8)), aufl=FEIN)
+    assert anlage.plane(ziel=(3.0, 3.3)).status == GoalStatus.STATUS_ABORTED
+    assert anlage.knoten._zaehler['gewartet'] == 1
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_gemerkte_linie_gilt_ohne_neue_messung_weiter(anlage):
+    from test_einparken import FEIN, gang, kasten
+    ziel = _verrutscht(anlage)
+    antwort = _plane_bis(anlage, lambda _a: anlage.knoten._etappe['versatz'] > 0.07, ziel=ziel)
+    pfad = antwort.result.path
+    # der Laser sieht nur noch die linke Seite: keine Messung, die gemerkte Linie gilt weiter
+    from test_laserbild import strecke
+    anlage.scan((3.09, 1.2, math.pi / 2), strecke((2.69, 1.95), (2.69, 2.2), 0.01))
+    assert anlage.gueltig(pfad) is True
+    # steht dort eine Person in der Tür (30 cm breit, in Karte und Messung nicht), wartet er
+    anlage.karten(gang(), kasten(gang(), (2.75, 3.05, 2.0, 2.25)), aufl=FEIN)
+    assert anlage.gueltig(pfad) is False
+    assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_ABORTED
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_hinter_der_tuer_steht_etwas_neues_dann_nicht_weiter(anlage):
+    from test_einparken import FEIN, gang, kasten
+    ziel = _verrutscht(anlage)
+    antwort = _plane_bis(anlage, lambda _a: anlage.knoten._etappe['versatz'] > 0.07, ziel=ziel)
+    pfad = antwort.result.path
+    ende = punkte(antwort)[-1][1]
+    # hinter dem vermessenen Durchgang: Die Messung sieht es nicht, die Kostenkarte schon
+    anlage.karten(gang(), kasten(gang(), (2.8, 3.1, ende - 0.1, ende + 0.1)), aufl=FEIN)
+    assert anlage.gueltig(pfad) is False
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
+                         indirect=True)
+def test_klemme_auch_wenn_die_ortung_daneben_liegt(anlage):
+    """Die Zarge, an der er hängt, sieht wegen der Ortung wie ein neues Hindernis aus; sie
+    ist trotzdem keins."""
+    ziel = _verrutscht(anlage, y=1.61)
+    antwort = _plane_bis(anlage, lambda _a: anlage.knoten._etappe['versatz'] > 0.07, ziel=ziel)
+    pfad = antwort.result.path
+    Antrieb(anlage, 0.0)
+    assert anlage.warte(lambda: anlage.gueltig(pfad) is False
+                        and anlage.knoten._zaehler['klemmen'] == 1, 6.0)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
+                         indirect=True)
+def test_klemme_auch_nach_einem_haltepunkt(anlage, monkeypatch):
+    """Die Etappe ab einem Haltepunkt kennt keine Mittellinie (kein mitte_karte)."""
+    from test_einparken import FEIN, gang
+    anlage.karten(gang(), aufl=FEIN)
+    lage = (3.0, 1.6, math.pi / 2)
+    anlage.lage(*lage)
+    monkeypatch.setattr(anlage.knoten._monitor_halt, 'haelt', lambda _t: True)
+    karte, kosten, grund = anlage.knoten._gitter('map')
+    durch = {'mitte': (3.0, 2.1), 'achse': (0.0, 1.0), 'hinter': (3.0, 2.6), 'breite': 0.62}
+    etappe = {'ziel': (3.0, 3.3), 'ende': (3.0, 2.6), 'gerade_ende': True, 'hindurch_von': durch}
+    assert grund is None and anlage.knoten._klemmt(etappe, lage, karte, kosten) is True
+    assert durch['klemme'][0] == pytest.approx(-0.5) and anlage.knoten._klemme_stufe() == 1
+    anlage.knoten._klemme_uebernehmen(durch, (3.0, 1.5, math.pi / 2))
+    assert durch['klemme'] is None
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_ohne_zuruecksetzen_keine_klemme(anlage):
+    ziel, pfad, _antrieb = _in_der_klemme(anlage)
+    time.sleep(2.6)
+    anlage.gueltig(pfad)
+    assert anlage.knoten._zaehler['klemmen'] == 0
+    assert anlage.rueckzug == []                        # fragt auch niemanden danach
+    assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_SUCCEEDED
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
+                         indirect=True)
+def test_versatz_waechst_je_klemme_hoechstens_bis_8_cm(anlage, monkeypatch):
+    _ziel, pfad, _antrieb = _in_der_klemme(anlage)
+    monkeypatch.setattr(ep, 'klemme_versatz', lambda _p: -0.03)
+    durch = anlage.knoten._etappe['hindurch_von']
+    hier = anlage.knoten._roboterlage('map')
+    erreicht = []
+    for k in range(4):
+        assert anlage.warte(lambda: anlage.gueltig(pfad) is False
+                            and anlage.knoten._zaehler['klemmen'] == k + 1, 6.0)
+        # steht er noch, oder kam er kaum zurück, gilt der Versatz nicht
+        for weg in (0.0, tp.KLEMME_ZURUECK_M - 0.005):
+            anlage.knoten._klemme_uebernehmen(durch, (hier[0], hier[1] - weg, hier[2]))
+            assert round(durch.get('zusatz', 0.0), 3) == (erreicht[-1] if erreicht else 0.0)
+        for _ in range(2):                              # und je Klemme nur einmal
+            anlage.knoten._klemme_uebernehmen(
+                durch, (hier[0], hier[1] - tp.KLEMME_ZURUECK_M - 0.005, hier[2]))
+        erreicht.append(round(durch['zusatz'], 3))
+        anlage.knoten._klemme_setzen(None)
+    assert erreicht == [-0.03, -0.06, -0.08, -0.08]
+    # eine gemeldete Klemme verfällt
+    anlage.knoten._klemme = (1, time.monotonic() - tp.KLEMME_FRIST_S - 0.1)
+    assert anlage.knoten._klemme_stufe() == 0
+
+
+# --- Jemand in der Tür (KONZEPT 10.44): warten, nicht darauf zufahren und nicht zurück ------
+
+def _jemand_an_der_zarge(breit):
+    """Die Laibungen des Gangs und jemand, ``breit`` von links in die Tür hinein."""
+    from test_laserbild import strecke
+    return np.vstack([_seiten_des_gangs(),
+                      strecke((2.69, 2.05), (2.69 + breit, 2.05), 0.01),
+                      strecke((2.69 + breit, 2.05), (2.69 + breit, 2.2), 0.01)])
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
+                         indirect=True)
+@pytest.mark.parametrize('breit', [0.10, 0.25])
+def test_jemand_an_der_zarge_dann_wartet_er(anlage, breit, monkeypatch):
+    """Dicht an der Zarge ist eine Person in der Kostenkarte nicht von der Wand zu
+    unterscheiden; die gemessene Breite der Tür zeigt sie (10 cm: er passte noch knapp
+    hindurch, 25 cm: gar nicht mehr)."""
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    antwort = anlage.plane(ziel=ziel)
+    pfad = antwort.result.path
+    assert anlage.knoten._etappe['linie'] == 'laser' and anlage.gueltig(pfad) is True
+    durch = anlage.knoten._etappe['hindurch_von']
+    anlage.scan((px, py, g), _jemand_an_der_zarge(breit))
+    assert anlage.warte(lambda: anlage.gueltig(pfad) is False)
+    assert durch['lichte'].schmaler is True
+    assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_ABORTED
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('grund') == tp.GRUND_ENGE_TUER)
+    nicht = {'schema': tp.RUECKZUG_SCHEMA, 'erlaubt': False, 'grund': 'etwas Neues vor ihm'}
+    assert anlage.warte(lambda: anlage.rueckzug[-1] == nicht)
+    # passt er noch hindurch, gilt nach LICHTE_FRIST_S die Tür, wie sie jetzt ist, sonst nie
+    monkeypatch.setattr(ep, 'LICHTE_FRIST_S', 0.5)
+    time.sleep(0.6)
+    if breit > 0.12:
+        for _ in range(3):
+            assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_ABORTED
+        return
+    antwort = _plane_bis(anlage, lambda _a: not durch['lichte'].schmaler, ziel=ziel)
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    assert anlage.knoten._etappe['linie'] == 'laser'
+    # hält ihn dann der Kollisionsmonitor an, ist das keine Klemme, und zurück geht er nicht
+    monkeypatch.setattr(anlage.knoten._monitor_halt, 'haelt', lambda _t: True)
+    n = len(anlage.rueckzug)
+    assert anlage.gueltig(antwort.result.path) is True
+    assert anlage.knoten._zaehler['klemmen'] == 0
+    assert anlage.warte(lambda: len(anlage.rueckzug) > n and anlage.rueckzug[-1] == nicht)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_wer_schon_in_der_tuer_steht_faellt_auch_auf(anlage, monkeypatch):
+    monkeypatch.setattr(tp, 'LINIE_FRIST_S', 0.5)
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _jemand_an_der_zarge(0.10))
+    assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_ABORTED
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('grund') == tp.GRUND_ENGE_TUER)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    assert _plane_bis(anlage, lambda _a: True, ziel=ziel).status == GoalStatus.STATUS_SUCCEEDED
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_die_messung_nimmt_die_lage_zum_zeitpunkt_des_scans(anlage):
+    """Er dreht mit 0,2 rad/s, und der letzte Scan ist 0,3 s alt: Mit der jetzigen Lage läge
+    die Tür 90 cm voraus über 5 cm daneben."""
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    anlage.plane(ziel=ziel)
+    durch = anlage.knoten._etappe['hindurch_von']
+    mitte = anlage.knoten._gerade_linie(durch, (px, py, g))[0]
+    alt = anlage._scan
+    anlage._scan = None                                 # kein neuer Scan mehr
+    time.sleep(0.15)                                    # Lagen (20 Hz) auch nach dem letzten
+    anlage.lage(px, py, g + 0.06)
+    assert anlage.knoten._scan[1].header.stamp == alt.header.stamp
+    assert anlage.knoten._gerade_linie(durch, (px, py, g + 0.06)) == (
+        pytest.approx(mitte, abs=0.012), 'laser')
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_jemand_vor_der_tuer_dann_faehrt_er_nicht_darauf_zu(anlage):
+    """Eine Person zwischen Amadeus und der Tür: Der Laser misst dahinter vielleicht noch
+    eine Lücke; die Kostenkarte zeigt sie."""
+    from test_einparken import FEIN, gang, kasten
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    pfad = anlage.plane(ziel=ziel).result.path
+    assert anlage.gueltig(pfad) is True
+    anlage.karten(gang(), kasten(gang(), (2.9, 3.1, 1.55, 1.7)), aufl=FEIN)
+    assert anlage.gueltig(pfad) is False
+    assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_ABORTED
+    anlage.karten(gang(), aufl=FEIN)
+    assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_SUCCEEDED
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
+                         indirect=True)
+def test_erlaubnis_zum_zuruecksetzen_nur_an_der_engen_tuer(anlage):
+    from test_einparken import FEIN, gang, kasten
+    ziel = (3.0, 3.3)
+
+    def erlaubt(lage, d_kosten=None):
+        anlage.lage(*lage)
+        if d_kosten is not None:
+            anlage.karten(gang(), d_kosten, aufl=FEIN)
+        assert anlage.warte(lambda: anlage.knoten._roboterlage('map')[:2]
+                            == pytest.approx(lage[:2], abs=0.005))
+        n = len(anlage.rueckzug)
+        anlage.gueltig(Path())                          # ohne Rahmen: die Karte
+        assert anlage.warte(lambda: len(anlage.rueckzug) > n)
+        assert set(anlage.rueckzug[-1]) == {'schema', 'erlaubt', 'grund'}
+        return anlage.rueckzug[-1]['erlaubt'], anlage.rueckzug[-1]['grund']
+
+    g = math.pi / 2
+    anlage.gueltig(Path())
+    assert anlage.warte(lambda: anlage.rueckzug and anlage.rueckzug[-1]['erlaubt'] is False)
+    _park, lage = _am_parkpunkt(anlage, ziel)           # ein Weg durch die enge Tür (62 cm)
+    assert erlaubt(lage) == (True, '')
+    assert erlaubt((3.0, 2.0, g)) == (True, '')         # in ihr
+    assert erlaubt((3.0, 0.4, g)) == (False, 'keine enge Tür')
+    assert erlaubt((3.6, 1.6, g)) == (False, 'keine enge Tür')
+    # vor ihm steht etwas, das nicht zur Karte gehört; neben oder hinter ihm stört es nicht
+    assert erlaubt((3.0, 1.5, g), kasten(gang(), (2.9, 3.1, 1.95, 2.15))) == (
+        False, 'etwas Neues vor ihm')
+    assert erlaubt((3.0, 1.5, g), kasten(gang(), (2.9, 3.1, 0.8, 1.0))) == (True, '')
+    # eine breitere Tür: nur, während er gerade durch sie fährt
+    anlage.knoten._befund = [dict(e, breite_m=ep.NUR_GERADE_M) for e in anlage.knoten._befund]
+    assert erlaubt((3.0, 1.5, g)) == (False, 'keine enge Tür')
+    anlage.knoten._etappe = {
+        'gerade_ende': True, 'ziel': ziel, 'park': None, 'ende': (3.0, 2.6), 'gier_achse': g,
+        'punkte': 99, 'rahmen': 'map',
+        'hindurch_von': {'mitte': (3.0, 2.1), 'achse': (0.0, 1.0)}}
+    assert erlaubt((3.0, 1.5, g)) == (True, '')
+    anlage.knoten._etappe = None
+    assert erlaubt((3.0, 1.5, g)) == (False, 'keine enge Tür')

@@ -16,6 +16,8 @@ Regeln nutzen kann:
   Haltebereichs fuer die Rueckfahrt.
 - ``Befehlsverlauf``: was Regler (/cmd_vel_nav_raw) und Fahrtor
   (/cmd_vel_nav) zuletzt befahlen; daraus der Anlass (``anlass``).
+- ``MonitorHalt``: „Kollisionsmonitor haelt, Nav2 will fahren“ (KONZEPT
+  10.23, 10.44), der Anlass im Paket Annaeherung.
 - ``Stellen``: Zaehler je Stelle und je Fahrt (2 und 4, Entscheidung 4.3);
   die zweite Rueckfahrt an einer Stelle und die vierte einer Fahrt sind die
   letzten (danach endet die Fahrt, Amadeus steht frei).
@@ -73,15 +75,18 @@ BEWEGT_RAD = 0.05
 
 # Anlaesse und Untergruende (Schema freikommen.v1 im mission_manager)
 ANLASS_REGLER = 'regler'
+ANLASS_MONITOR = 'monitor'
 ANLASS_KEINE_ENGSTELLE = 'keine_engstelle'
 ANLASS_KEIN_LASERHINDERNIS = 'kein_laserhindernis'
 UNTERGRUND_KEIN_WEG = 'kein_weg'
 UNTERGRUND_TOR_VORHER = 'tor_gesperrt_vorher'
 UNTERGRUND_KEIN_HALT = 'kein_halt'
 UNTERGRUND_NICHTS_IM_RAND = 'nichts_im_rand'
+UNTERGRUND_KEINE_ENGE_TUER = 'keine_enge_tuer'
 UNTERGRUND_WUERDE_BELEGT = 'wuerde_belegt'
 UNTERGRUENDE = (UNTERGRUND_KEIN_WEG, UNTERGRUND_TOR_VORHER, UNTERGRUND_KEIN_HALT,
-                UNTERGRUND_NICHTS_IM_RAND, UNTERGRUND_WUERDE_BELEGT)
+                UNTERGRUND_NICHTS_IM_RAND, UNTERGRUND_WUERDE_BELEGT,
+                UNTERGRUND_KEINE_ENGE_TUER)
 
 
 def _endlich(*werte) -> bool:
@@ -417,6 +422,117 @@ def anlass(null_s: float, alter_s: float, gesperrt_s: float, bewegt: bool,
     if zuletzt_fahrt and not bewegt:
         return ANLASS_KEIN_LASERHINDERNIS, ''
     return ANLASS_KEINE_ENGSTELLE, UNTERGRUND_KEIN_HALT
+
+
+# ---------------------------------------------------------------------------
+#  Kollisionsmonitor haelt, Nav2 will fahren (Paket Annaeherung)
+# ---------------------------------------------------------------------------
+
+# Der Monitor bremst den Befehl auf t / 2 s, wenn die Kontur nach t Sekunden
+# ein Hindernis erreichte (kollisionsmonitor_annaeherung.yaml). Laesst er
+# hoechstens diesen Anteil durch, laege der Kontakt weniger als 0,8 s voraus.
+MONITOR_ANTEIL = 0.4
+# So lange wird zurueckgeschaut. Kuerzer hiesse auch ein Zoegern in der Tuer
+# (Rauschen des Lasers an der Laibung) Klemme; laenger kroeche Amadeus noch
+# naeher heran: Mit 0,05 m/s kommt er in 2 s von 4 cm auf 1,5 cm an die
+# gepolsterte Kontur.
+MONITOR_FENSTER_S = 2.0
+# Der Knoten freikommen schaut kuerzer zurueck als der Tuerweg-Planer, der die
+# Klemme meldet: Er wird erst danach gefragt und muss den Halt dann schon
+# kennen (in der Simulation kam er mit demselben Fenster einmal zu spaet).
+MONITOR_FENSTER_KNOTEN_S = 1.5
+# In so viel des Fensters muss der Monitor halten (einzelne Scans lassen einen
+# Befehl durch), und so wenig darf Amadeus dabei vorangekommen sein.
+MONITOR_HAELT_ANTEIL = 0.8
+MONITOR_WEG_M = 0.025
+MONITOR_WINKEL_RAD = 0.10
+# Kleiner zaehlt ein Befehl nicht als Fahrt (Auslauf des Glaetters).
+MONITOR_BEFEHL_MPS = 0.005
+MONITOR_BEFEHL_RADPS = 0.02
+# Ein- und Ausgang des Monitors kommen mit 20 Hz. Nach 2 s Stillstand schweigt
+# er (stop_pub_timeout); kein Ausgang heisst also: nichts durchgelassen.
+MONITOR_ALTER_S = 0.25
+
+
+class MonitorHalt:
+    """Haelt der Kollisionsmonitor Nav2 an? (nur lesend)
+
+    ``eingang`` je Befehl vor dem Monitor (/cmd_vel_smoothed), ``ausgang`` je
+    Befehl dahinter (/cmd_vel), ``lage`` je Odometrie. ``haelt`` sagt, ob im
+    Fenster bis jetzt Fahrt befohlen war, der Monitor fast alles zurueckhielt
+    und Amadeus nicht vorankam; ``zuletzt_s``, wie lange das her ist.
+    Rueckwaertsbefehle (das Freikommen selbst) zaehlen nicht als Fahrt.
+    """
+
+    def __init__(self, fenster_s: float = MONITOR_FENSTER_S):
+        if not (_endlich(fenster_s) and fenster_s > 0.0):
+            raise ValueError('fenster_s muss endlich und > 0 sein')
+        self.fenster_s = float(fenster_s)
+        self.neue_fahrt()
+
+    def neue_fahrt(self) -> None:
+        self._ein = None                    # (Zeit, v, w), noch nicht gewertet
+        self._aus = None
+        self._proben = deque()              # (Zeit, gehalten)
+        self._lagen = deque()               # (Zeit, x, y, Gier)
+        self._zuletzt: Optional[float] = None
+
+    def eingang(self, v, w, zeit: float) -> None:
+        if not _endlich(zeit, v, w):
+            return
+        if self._ein is not None:
+            # der vorige Befehl ist jetzt durch den Monitor gelaufen
+            self._proben.append((self._ein[0], self._gehalten()))
+        self._ein = (zeit, v, w)
+        while self._proben and zeit - self._proben[0][0] > self.fenster_s:
+            self._proben.popleft()
+        if self.haelt(zeit):
+            self._zuletzt = zeit
+
+    def ausgang(self, v, w, zeit: float) -> None:
+        if _endlich(zeit, v, w):
+            self._aus = (zeit, v, w)
+
+    def lage(self, x, y, gier, zeit: float) -> None:
+        if not _endlich(zeit, x, y, gier):
+            self._lagen.clear()
+            return
+        self._lagen.append((zeit, x, y, gier))
+        while self._lagen and zeit - self._lagen[0][0] > self.fenster_s:
+            self._lagen.popleft()
+
+    def _gehalten(self) -> bool:
+        zeit, v, w = self._ein
+        faehrt = v >= MONITOR_BEFEHL_MPS
+        dreht = abs(w) >= MONITOR_BEFEHL_RADPS and v > -MONITOR_BEFEHL_MPS
+        if not (faehrt or dreht):
+            return False
+        if self._aus is None or self._aus[0] < zeit - MONITOR_ALTER_S:
+            return True
+        anteile = ([abs(self._aus[1]) / v] if faehrt else []) + (
+            [abs(self._aus[2]) / abs(w)] if dreht else [])
+        return max(anteile) <= MONITOR_ANTEIL
+
+    def haelt(self, jetzt: float) -> bool:
+        """Haelt der Monitor Nav2 seit dem ganzen Fenster an?"""
+        spiel = 0.15 * self.fenster_s
+        for reihe in (self._proben, self._lagen):
+            # beide Reihen decken das Fenster bis jetzt ab
+            if (not reihe or jetzt - reihe[-1][0] > MONITOR_ALTER_S
+                    or jetzt - reihe[0][0] < self.fenster_s - spiel):
+                return False
+        if (sum(1 for _t, gehalten in self._proben if gehalten)
+                < MONITOR_HAELT_ANTEIL * len(self._proben)):
+            return False
+        _t, x, y, gier = self._lagen[-1]
+        return all(math.hypot(px - x, py - y) <= MONITOR_WEG_M
+                   and abs(math.atan2(math.sin(pg - gier), math.cos(pg - gier)))
+                   <= MONITOR_WINKEL_RAD
+                   for _z, px, py, pg in self._lagen)
+
+    def zuletzt_s(self, jetzt: float) -> float:
+        """So lange ist der letzte Halt her (unendlich: keiner in dieser Fahrt)."""
+        return math.inf if self._zuletzt is None else max(0.0, jetzt - self._zuletzt)
 
 
 # ---------------------------------------------------------------------------

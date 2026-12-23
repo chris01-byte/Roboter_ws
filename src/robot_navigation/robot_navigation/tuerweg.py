@@ -450,14 +450,18 @@ def neu_abstand_m(kosten: Gitter, karte: Gitter) -> float:
     return kosten.aufl + karte.aufl / 2 + LASER_RAUSCHEN_M
 
 
-def neue_hindernisse(kosten: Gitter, karte: Gitter) -> Gitter:
+def neue_hindernisse(kosten: Gitter, karte: Gitter,
+                     abstand_m: Optional[float] = None) -> Gitter:
     """Die belegten (und unbekannten) Felder der Kostenkarte, die nicht zu einer Wand der
-    gespeicherten Karte gehören, als Gitter im Raster der Kostenkarte."""
+    gespeicherten Karte gehören (weiter als ``abstand_m`` von jeder, sonst neu_abstand_m),
+    als Gitter im Raster der Kostenkarte."""
+    if abstand_m is None:
+        abstand_m = neu_abstand_m(kosten, karte)
     hoehe, breite = kosten.d.shape
     xs = kosten.ox + (np.arange(breite) + 0.5) * kosten.aufl
     ys = kosten.oy + (np.arange(hoehe) + 0.5) * kosten.aufl
     gx, gy = np.meshgrid(xs, ys)
-    weit = karte.abstand_zu_belegt(gx, gy) > neu_abstand_m(kosten, karte)
+    weit = karte.abstand_zu_belegt(gx, gy) > abstand_m
     neu = ((kosten.d >= KOSTEN_HINDERNIS) | (kosten.d < 0)) & weit
     return Gitter(np.where(neu, 100, 0).ravel(), breite, hoehe, kosten.aufl, kosten.ox,
                   kosten.oy, belegt_ab=100)

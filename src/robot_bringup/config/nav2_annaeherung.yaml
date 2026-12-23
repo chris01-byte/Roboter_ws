@@ -38,14 +38,17 @@
 #    gepolsterte Kontur gegen Felder von 2,5 cm aus dem verrauschten Laser,
 #    das ist bei wenigen Zentimetern Spielraum zu grob. Geprüft wird die
 #    gerade Strecke weiter: vom Knoten (Dienst is_path_valid, zweimal je
-#    Sekunde: gepolsterte Kontur entlang der Linie gegen Karte und neue
-#    Hindernisse der Kostenkarte) und vom Kollisionsmonitor als letzter
-#    Instanz (Annäherung an der gepolsterten Kontur mit dem Laser, Rückhalt
-#    StopKontur). Nur dieser Regler und nur auf der geraden Strecke; FollowPath
-#    und Durchfahrt prüfen weiter selbst.
+#    Sekunde: auf der mit dem Laser gemessenen Linie die Breite der Tür und
+#    neue Hindernisse davor und dahinter, auf der Linie der Karte die
+#    gepolsterte Kontur gegen Karte und neue Hindernisse; KONZEPT 10.44) und
+#    vom Kollisionsmonitor als letzter Instanz (Annäherung an der gepolsterten
+#    Kontur mit dem Laser, Rückhalt StopKontur). Nur dieser Regler und nur auf
+#    der geraden Strecke; FollowPath und Durchfahrt prüfen weiter selbst.
 #
-# Alle anderen Werte wie „Durchfahrt“ (nav2_einparken.yaml); ein
-# Vertragstest hält das fest. Rückfall: annaeherung:=false (Vorgabe).
+#    Alle anderen Werte wie „Durchfahrt“ (nav2_einparken.yaml); ein
+#    Vertragstest hält das fest.
+#
+# Rückfall: annaeherung:=false (Vorgabe).
 # =====================================================================
 controller_server:
   ros__parameters:

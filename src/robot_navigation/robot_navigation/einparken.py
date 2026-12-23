@@ -138,25 +138,81 @@ ZIEL_TOLERANZ_M = 0.15          # xy_goal_tolerance im Realprofil (ein Test häl
 VERSATZ_SCHRITT_M = 0.01
 # Aus dem Laser (Knoten tuerweg_planer, gerade Strecke): je Seite der Linie mindestens so
 # viele Punkte im Gang, sonst misst der Laser den Gang nicht; die gemessene Mitte höchstens
-# so weit neben der Linie der Karte (Ortung und Wände der Karte weichen um einige Zentimeter
-# ab, gemessen 2 bis 7 cm). Diese Grenze gilt für die Mitte, nicht für die Ränder der
+# so weit neben der Linie der Karte: Ortung und Wände der Karte weichen um einige
+# Zentimeter ab (gemessen 2 bis 7 cm); rutscht er an einer Schwelle zur Seite, merken es
+# die Räder nicht, und die Ortung liegt noch einmal so weit daneben (Simulation, 6 cm
+# gerutscht: 16 cm). Eine andere Tür ist das nie: Eine Lücke, durch die Amadeus passt, ist
+# breiter als 0,50 m. Diese Grenze gilt für die Mitte, nicht für die Ränder der
 # Lücke: Gesucht wird bis LASER_FENSTER_M neben der Linie der Karte, also um den
 # Spielraum der breitesten Engstelle weiter, vor der eingeparkt wird. Mit der Grenze an den
 # Rändern (bis K-6w) fiel die Messung gerade dann weg, wenn die Tür breiter war als auf der
 # Karte oder die Ortung daneben lag, und Amadeus fuhr auf der Linie der Karte auf die Zarge
 # zu (KONZEPT 2.49).
 LASER_PUNKTE_JE_SEITE_MIN = 3
-LASER_VERSATZ_MAX_M = 0.10
+LASER_VERSATZ_MAX_M = 0.20
 LASER_FENSTER_M = LASER_VERSATZ_MAX_M + SPIEL_JE_SEITE_M
+# Auf der gemessenen Linie gilt der Laser, nicht die Karte (KONZEPT 10.44): Liegt die Ortung
+# daneben oder ist die Tür breiter als auf der Karte, streift die Linie die Zarge der Karte,
+# obwohl der Laser die Lücke frei misst, und die wirkliche Zarge sähe wie ein neues
+# Hindernis aus. Als neu gilt dort deshalb erst, was weiter als so von jeder Wand der Karte
+# liegt (Grenze der Mitte wie oben); eine Person in der Tür liegt darüber.
+NEU_AN_DER_LINIE_M = LASER_VERSATZ_MAX_M
+# Ob in der Tür etwas steht, sagt am sichersten ihre gemessene Breite (Klasse Lichte); die
+# Ortung spielt dabei keine Rolle. An 27 leeren Türen dreier Grundrisse maß der Laser sie am
+# Parkpunkt höchstens 6 cm schmaler als die Karte und auf der ganzen Anfahrt höchstens 6 cm
+# schmaler als am Parkpunkt (KONZEPT 2.50). Mehr als LICHTE_SCHMALER_M schmaler heißt: Dort
+# steht etwas, etwa eine Person an der Zarge; dann wartet er. Passt er noch hindurch und
+# bleibt es LICHTE_FRIST_S so, gilt die Tür, wie sie jetzt ist. Passt er nicht mehr hindurch,
+# wartet er ohne Frist (an leeren Türen kam das nie vor). Breiter als LICHTE_BREITER_M über
+# der Karte misst der Laser nicht die Tür (jemand davor verdeckt eine Zarge): keine Messung.
+LICHTE_SCHMALER_M = 0.08
+LICHTE_FRIST_S = 20.0
+LICHTE_BREITER_M = 0.12
 # Gründe, aus denen der Laser die Mittellinie nicht misst (Protokoll des Knotens)
 MESSUNG_PUNKTE = 'zu wenig Laserpunkte neben der Linie'
 MESSUNG_KEINE_LUECKE = 'keine Lücke, durch die die Kontur passt'
 MESSUNG_OFFEN = 'kein enger Gang'
 MESSUNG_WEIT = 'Mitte zu weit neben der Karte'
+MESSUNG_BREIT = 'breiter als die Tür'
 # Erst auf die Linie, dann gerade hindurch: Steht Amadeus mehr als ANSETZ_AB_M neben der
 # Linie, führt der Weg über ANSETZ_M auf sie (wie der Vorausblick des Reglers „Gerade“).
 ANSETZ_M = 0.20
 ANSETZ_AB_M = 0.015
+# Im Durchgang: gegenlenken oder gerade weiter (KONZEPT 10.44)? Rutscht er an der Schwelle
+# zur Seite, muss er sofort gegenlenken. Dabei dreht er sich, und was hinter der Achse liegt,
+# schwenkt zur nahen Zarge (Heck der Kontur, 8 Grad: 1,8 cm). Solange die Zarge noch neben
+# dem Bug liegt, macht das nichts, danach klemmt es. Darum rechnet er mit den Laserpunkten
+# nach, wie viel Luft die Kontur dabei behält (luft_entlang), und lenkt so weit, wie
+# LUFT_GENUG_M bleiben (so viel rauscht der Laser etwa), sonst so weit, wie am meisten bleibt.
+# Ab GEGENLENKEN_AB_M zielt er doppelt so weit, wie er daneben steht: Unter 6 Grad dreht der
+# Regler „Gerade“ nicht auf der Stelle, und das sind bei 20 cm Vorausblick 2 cm; einfach
+# gezielt, lenkte er bei 1 bis 2 cm kaum. Ist er zurück, zielt er wieder auf die Mitte.
+# Im Rechenmodell (KONZEPT 2.50, Tür 9 cm breiter als die Kontur) kam er bei 4 cm Rutschen in
+# der Tür so zu 88 bis 100 % durch, einfach gezielt zu 35 bis 85, geradeaus zu 5 bis 65.
+GEGENLENKEN_AB_M = 0.01
+GEGENLENKEN_FAKTOR = 2.0
+LUFT_GENUG_M = 0.01
+LUFT_ANTEILE = (1.0, 0.75, 0.5, 0.25, 0.0)
+LUFT_GLEICH_M = 0.001
+LUFT_SCHRITT_M = 0.02
+LUFT_SCHRITT_RAD = math.radians(2.0)
+# So viele Laserpunkte in der Kontur lässt der Kollisionsmonitor im Stand zu (max_points 3:
+# ab dem dritten hält er)
+LUFT_PUNKTE_FREI = 2
+
+# Klemme auf der geraden Strecke (Paket Annäherung mit Zurücksetzen, KONZEPT 10.44): Danach
+# setzt Amadeus versetzt neu an, weg von der Seite, an der er anstieß. Fuhr er dieselbe
+# Linie noch einmal, half das Zurücksetzen im Rechenmodell kaum (59 auf 59 bis 69 %),
+# versetzt dagegen viel (auf 82 bis 100 %). Gezählt werden Laserpunkte in der gepolsterten
+# Kontur und bis KLEMME_VORAUS_M vor ihr; versetzt wird um so viel, dass die Kontur dort
+# vorbeikäme, je Klemme 1 bis 4 cm, zusammen höchstens 8 cm, und nie weiter als bis
+# KLEMME_RAND_M an den Rand der gemessenen Lücke. Liegt auf beiden Seiten mehr als der
+# größte Versatz im Weg, steht etwas quer davor: dann kein Versatz.
+KLEMME_VORAUS_M = 0.05
+KLEMME_VERSATZ_MIN_M = 0.01
+KLEMME_VERSATZ_MAX_M = 0.04
+KLEMME_VERSATZ_GESAMT_M = 0.08
+KLEMME_RAND_M = 0.01
 
 # Paket Annäherung: Durch Engstellen, die laut Karte schmaler sind als so, fährt Amadeus nur
 # gerade auf der Mittellinie (Regler „Gerade“), nicht auf dem Weg des Planers mit dem
@@ -379,7 +435,8 @@ def durchgang_versaetze(karte: Gitter, mitte: Punkt, achse: Punkt, vor: float,
 
 def versatz_aus_punkten(punkte, mitte: Punkt, achse: Punkt, vor: float, hinter: float,
                         bezug: float = 0.0, halb: float = tuerweg.KONTUR_HALB_M,
-                        befund: Optional[Dict] = None) -> Optional[Tuple[float, float]]:
+                        befund: Optional[Dict] = None,
+                        breite: Optional[float] = None) -> Optional[Tuple[float, float]]:
     """Paket Annäherung: freier Bereich (unten, oben) der seitlichen Versätze der Achse nach
     Laserpunkten (im Rahmen der Karte).
 
@@ -388,8 +445,9 @@ def versatz_aus_punkten(punkte, mitte: Punkt, achse: Punkt, vor: float, hinter: 
     der Karte); genommen wird die Lücke, in der ``bezug`` liegt, sonst die nächste. None,
     wenn auf einer Seite der Linie weniger als LASER_PUNKTE_JE_SEITE_MIN Punkte im
     Durchgang liegen, wenn keine Lücke bleibt, wenn die Lücke nur an der Grenze der Suche
-    endet (dann misst der Laser keinen engen Gang) oder wenn ihre Mitte mehr als
-    LASER_VERSATZ_MAX_M neben ``bezug`` liegt. In ``befund`` steht dann der Grund
+    endet (dann misst der Laser keinen engen Gang), wenn ihre Mitte mehr als
+    LASER_VERSATZ_MAX_M neben ``bezug`` liegt oder wenn sie mehr als LICHTE_BREITER_M
+    breiter ist als die Tür der Karte (``breite``). In ``befund`` steht dann der Grund
     (``messung``, MESSUNG_*)."""
     def nicht(grund):
         if befund is not None:
@@ -429,7 +487,94 @@ def versatz_aus_punkten(punkte, mitte: Punkt, achse: Punkt, vor: float, hinter: 
         return nicht(MESSUNG_OFFEN)
     if abs((luecke[0] + luecke[1]) / 2 - bezug) > LASER_VERSATZ_MAX_M:
         return nicht(MESSUNG_WEIT)
+    if breite is not None and luecke[1] - luecke[0] + 2 * halb > breite + LICHTE_BREITER_M:
+        return nicht(MESSUNG_BREIT)
     return luecke
+
+
+class Lichte:
+    """Steht in einer Tür etwas, das nicht dorthin gehört? Nach den gemessenen Breiten ihrer
+    Lücke während einer Anfahrt (Kopf der Konstanten LICHTE_*).
+
+    ``schmaler``: Er wartet. ``etwas_da``: Dort steht etwas, auch wenn er nach der Frist
+    trotzdem fährt; dann ist ein Halt des Kollisionsmonitors keine Klemme, und er setzt nicht
+    zurück. Verglichen wird mit der breitesten Lücke dieser Anfahrt, bis zur ersten mit der
+    Tür der Karte: So fällt auch auf, wer schon dasteht. Gemerkt wird nur vor der Mitte der
+    Tür (dahinter misst der Laser sie bis 9 cm zu breit)."""
+
+    def __init__(self, breite: float):
+        self._karte = float(breite) - 2 * tuerweg.KONTUR_HALB_M
+        self._gilt: Optional[float] = None       # breiteste Lücke; nach der Frist neu
+        self._leer: Optional[float] = None       # breiteste Lücke, ohne Frist
+        self._seit: Optional[float] = None       # seit wann schmaler
+        self.schmaler = False
+        self.etwas_da = False
+
+    def messung(self, luecke: Optional[Sequence[float]], jetzt: float, laengs: float) -> None:
+        """Eine Messung: die Lücke (unten, oben) oder None, wenn die Kontur durch keine mehr
+        passt; ``laengs``: Lage entlang der Achse ab der Mitte (negativ: davor)."""
+        if self._seit is None:
+            self._seit = jetzt
+        if luecke is None:
+            self.schmaler = self.etwas_da = True
+            return
+        weit = float(luecke[1] - luecke[0])
+        self.etwas_da = weit < (self._karte if self._leer is None
+                                else self._leer) - LICHTE_SCHMALER_M
+        self.schmaler = weit < (self._karte if self._gilt is None
+                                else self._gilt) - LICHTE_SCHMALER_M
+        if self.schmaler:
+            if jetzt - self._seit <= LICHTE_FRIST_S:
+                return
+            self.schmaler, self._gilt = False, weit
+        self._seit = None
+        if laengs <= 0.0:
+            self._gilt = weit if self._gilt is None else max(self._gilt, weit)
+            if not self.etwas_da:
+                self._leer = weit if self._leer is None else max(self._leer, weit)
+
+    def ohne_messung(self) -> None:
+        """Der Laser sieht die Tür gerade nicht: kein Grund zu warten; was er zuletzt sah,
+        bleibt gemerkt."""
+        self.schmaler = False
+
+
+def klemme_versatz(punkte) -> float:
+    """Paket Annäherung: Nach einer Klemme so weit neben der bisherigen Linie neu ansetzen
+    (links positiv, in Metern). ``punkte``: Laserpunkte im Rahmen des Roboters. 0 ohne
+    klare Seite (KLEMME_*)."""
+    p = np.asarray(punkte, dtype=float).reshape(-1, 2)
+    halb = tuerweg.KONTUR_HALB_M
+    x, y = p[:, 0], p[:, 1]
+    nah = (x > -DREH_HINTEN_M) & (x < KONTUR_VORN_M + KLEMME_VORAUS_M) & (np.abs(y) < halb)
+    ueber = []
+    for seite in (y[nah & (y > 0.0)], -y[nah & (y < 0.0)]):
+        ueber.append(halb - float(seite.min()) if len(seite) >= LASER_PUNKTE_JE_SEITE_MIN
+                     else 0.0)
+    links, rechts = ueber
+    if links == rechts or min(links, rechts) > KLEMME_VERSATZ_MAX_M:
+        return 0.0
+    weit = min(KLEMME_VERSATZ_MAX_M, max(KLEMME_VERSATZ_MIN_M, max(links, rechts)))
+    return -weit if links > rechts else weit
+
+
+def linie_versetzt(mitte: float, zusatz: float,
+                   luecke: Optional[Sequence[float]] = None) -> float:
+    """Versatz der Linie nach einer Klemme: ``zusatz`` neben der Mitte, höchstens bis
+    KLEMME_RAND_M an den Rand der gemessenen Lücke (unten, oben)."""
+    if not zusatz:
+        return mitte
+    ziel = mitte + zusatz
+    if luecke is None:
+        return ziel
+    unten, oben = luecke[0] + KLEMME_RAND_M, luecke[1] - KLEMME_RAND_M
+    return mitte if unten > oben else min(max(ziel, unten), oben)
+
+
+def im_durchgang(laengs: float, vor: float) -> bool:
+    """Ragt die gepolsterte Kontur vorn schon in die Engstelle? ``laengs``: Lage entlang der
+    Achse ab ihrer Mitte, ``vor``: so weit davor beginnt sie."""
+    return laengs + KONTUR_VORN_M >= -vor
 
 
 def linie_ecken(jetzt: Punkt, linie: Punkt, achse: Punkt, ende_laengs: float) -> List[Punkt]:
@@ -445,6 +590,59 @@ def linie_ecken(jetzt: Punkt, linie: Punkt, achse: Punkt, ende_laengs: float) ->
         return [tuple(jetzt), ende]
     auf = laengs + ANSETZ_M
     return [tuple(jetzt), (linie[0] + auf * achse[0], linie[1] + auf * achse[1]), ende]
+
+
+def luft_entlang(punkte, gier_achse: float, quer: float, bis: float) -> float:
+    """So viel Luft behält die gepolsterte Kontur zu den Laserpunkten, wenn Amadeus von hier
+    auf die Linie ``quer`` neben sich (links positiv) lenkt und ``bis`` weit entlang der
+    Achse fährt (Ecken aus linie_ecken; an jeder dreht er auf der Stelle, wie es der Regler
+    „Gerade“ ab 6 Grad tut). ``punkte`` im Rahmen des Roboters, ``gier_achse``: Richtung der
+    Achse darin. Wie beim Kollisionsmonitor zählen LUFT_PUNKTE_FREI Punkte nicht. Negativ: So
+    tief liegen die übrigen in der Kontur."""
+    p = np.asarray(punkte, dtype=float).reshape(-1, 2)
+    p = p[np.hypot(p[:, 0], p[:, 1]) <= abs(quer) + bis + 0.6]
+    if len(p) <= LUFT_PUNKTE_FREI:
+        return math.inf
+    ex, ey = math.cos(gier_achse), math.sin(gier_achse)
+    ecken = linie_ecken((0.0, 0.0), (-quer * ey, quer * ex), (ex, ey), bis)
+    lagen, gier = [(0.0, 0.0, 0.0)], 0.0
+    for (ax, ay), (bx, by) in zip(ecken, ecken[1:]):
+        soll = math.atan2(by - ay, bx - ax)
+        dreh = _winkel(soll - gier)
+        n = max(1, int(math.ceil(abs(dreh) / LUFT_SCHRITT_RAD)))
+        lagen += [(ax, ay, gier + dreh * k / n) for k in range(1, n + 1)]
+        weit = math.hypot(bx - ax, by - ay)
+        n = max(1, int(math.ceil(weit / LUFT_SCHRITT_M)))
+        lagen += [(ax + (bx - ax) * k / n, ay + (by - ay) * k / n, soll)
+                  for k in range(1, n + 1)]
+        gier = soll
+    wenigste = math.inf
+    for x, y, g in lagen:
+        c, s = math.cos(g), math.sin(g)
+        dx, dy = p[:, 0] - x, p[:, 1] - y
+        vor, seit = c * dx + s * dy, -s * dx + c * dy
+        ausserhalb = np.maximum(np.maximum(vor - KONTUR_VORN_M, -DREH_HINTEN_M - vor),
+                                np.abs(seit) - tuerweg.KONTUR_HALB_M)
+        wenigste = min(wenigste, float(np.partition(ausserhalb, LUFT_PUNKTE_FREI)[
+            LUFT_PUNKTE_FREI]))
+    return wenigste
+
+
+def quer_im_durchgang(punkte, gier_achse: float, quer: float, bis: float) -> float:
+    """So weit zur Seite (links positiv) lenkt Amadeus im Durchgang, wenn die Mitte ``quer``
+    neben ihm liegt: ab GEGENLENKEN_AB_M doppelt so weit. Davon den größten Teil
+    (LUFT_ANTEILE), bei dem die Kontur LUFT_GENUG_M Luft behält; gibt es keinen, den mit der
+    meisten Luft."""
+    if abs(quer) >= GEGENLENKEN_AB_M:
+        quer = GEGENLENKEN_FAKTOR * quer
+    bester, beste = quer, -math.inf
+    for anteil in LUFT_ANTEILE:
+        luft = luft_entlang(punkte, gier_achse, anteil * quer, bis)
+        if luft >= LUFT_GENUG_M:
+            return anteil * quer
+        if luft > beste + LUFT_GLEICH_M:
+            bester, beste = anteil * quer, luft
+    return bester
 
 
 def punkte_der_ecken(ecken: Sequence[Punkt]) -> List[Punkt]:
@@ -468,6 +666,18 @@ def linie_frei(karte: Gitter, neu: Gitter, ecken: Sequence[Punkt]) -> Optional[s
         if grund is not None:
             return grund
     return None
+
+
+def linie_ohne_neues(neu: Gitter, mitte: Punkt, achse: Punkt, versatz: float, von: float,
+                     bis: float) -> bool:
+    """Paket Annäherung: Liegt im Streifen der Kontur um die Linie (``versatz`` neben der
+    Mitte des Durchgangs) nichts Neues, zwischen den Lagen ``von`` und ``bis`` entlang der
+    Achse ab der Mitte?"""
+    if bis <= von:
+        return True
+    x, y = versetzt(mitte, achse, versatz)
+    a, b = ((x + s * achse[0], y + s * achse[1]) for s in (von, bis))
+    return tuerweg.kontur_frei(neu, a, b)
 
 
 def ankunft_geschaetzt(weg: Sequence[Punkt], weg_m: float, punkt: Punkt) -> Optional[float]:
@@ -692,6 +902,39 @@ def sperre(befund: Sequence[Dict]) -> Optional[Dict]:
     return befund[-1] if befund and befund[-1].get('sperre') else None
 
 
+# An einer engen Tür (Zurücksetzen, KONZEPT 10.44): so weit vor und hinter ihrer Mitte und so
+# weit neben ihrer Achse; weiter weg klemmt er nicht an ihr.
+AN_DER_TUER_VOR_M = 1.10
+AN_DER_TUER_HINTER_M = 0.60
+AN_DER_TUER_QUER_M = 0.45
+
+
+def an_enger_tuer(lage: Sequence[float], befund: Sequence[Dict]) -> bool:
+    """Steht Amadeus an einer Tür seines Wegs, die schmaler ist als NUR_GERADE_M (``befund``
+    von einparken_plan)?"""
+    for e in befund:
+        if e['breite_m'] >= NUR_GERADE_M:
+            continue
+        (mx, my), (ax, ay) = e['mitte'], e['achse']
+        dx, dy = lage[0] - mx, lage[1] - my
+        if (-AN_DER_TUER_VOR_M <= dx * ax + dy * ay <= AN_DER_TUER_HINTER_M
+                and abs(dx * ay - dy * ax) <= AN_DER_TUER_QUER_M):
+            return True
+    return False
+
+
+# So weit vor seiner Front darf nichts Neues stehen, damit er zurücksetzt
+NEUES_VORAUS_M = 0.35
+
+
+def neues_voraus(neu: Gitter, lage: Sequence[float]) -> bool:
+    """Steht vor Amadeus (Streifen der Kontur in Blickrichtung, ab seiner Achse bis
+    NEUES_VORAUS_M vor die Front) etwas, das nicht zur Karte gehört, etwa eine Person?"""
+    weit = KONTUR_VORN_M + NEUES_VORAUS_M
+    x, y, g = lage
+    return not tuerweg.kontur_frei(neu, (x, y), (x + weit * math.cos(g), y + weit * math.sin(g)))
+
+
 def im_rahmen(lage: Sequence[float], st: Dict) -> bool:
     """Steht Amadeus im Rahmen der Engstelle (st: mitte, achse, breite), also weniger als
     TIEFE_MIN_M vor ihrer Mitte oder dahinter und zwischen ihren Seiten? Dort kann er nicht
@@ -817,11 +1060,13 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
             anfang = k + 1
             m = alle[k]['mitte']
             befund.append({'breite_m': round(alle[k]['breite'], 3),
-                           'mitte': [round(m[0], 3), round(m[1], 3)], 'durch': True})
+                           'mitte': [round(m[0], 3), round(m[1], 3)],
+                           'achse': [round(v, 4) for v in alle[k]['achse']], 'durch': True})
     for k in range(anfang, len(alle)):
         st = alle[k]
         m = st['mitte']
-        eintrag = {'breite_m': round(st['breite'], 3), 'mitte': [round(m[0], 3), round(m[1], 3)]}
+        eintrag = {'breite_m': round(st['breite'], 3), 'mitte': [round(m[0], 3), round(m[1], 3)],
+                   'achse': [round(v, 4) for v in st['achse']]}
         befund.append(eintrag)
         if durchfahrten and not _nah(m, ziel):
             from robot_navigation import durchfahrt     # hier: durchfahrt nutzt dieses Modul
@@ -885,6 +1130,14 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
             grund, park, hinter, versatz, e = _loesung(karte, kosten, neu, st, tiefe_max, weg,
                                                        gier_ankunft, form)
             eintrag.update(e)
+        if grund is not None and nur_gerade and not (zu_nah and nah == NAH_MELDEN):
+            # Liegt die Ortung daneben, sehen die Wände selbst wie etwas Neues aus. Warten
+            # hülfe dagegen nicht: Gelingt es, wenn neu erst ist, was weiter weg von jeder
+            # Wand der Karte liegt (eine Person), dann so.
+            weit = tuerweg.neue_hindernisse(kosten, karte, NEU_AN_DER_LINIE_M)
+            nochmal = _loesung(karte, kosten, weit, st, tiefe_max, weg, gier_ankunft, form)
+            if grund != GRUND_NAH and nochmal[0] is None:
+                grund, park, hinter, versatz, _e = nochmal
         if grund is not None:
             eintrag['bleibt'] = grund
             if nur_gerade:
@@ -933,6 +1186,6 @@ def als_liste(park: Optional[Dict]) -> Optional[Dict]:
             return [round(float(x), 3) for x in v]
         return round(float(v), 3)
     # der angelernte Weg einer Durchfahrt (weg) steht nur mit seiner Länge im Stand, ihr
-    # Laserbild (bild) gar nicht
+    # Laserbild (bild) und die gemessene Breite der Tür (lichte) gar nicht
     return {('wegpunkte' if k == 'weg' else k): (len(v) if k == 'weg' else wert(v))
-            for k, v in park.items() if k != 'bild'}
+            for k, v in park.items() if k not in ('bild', 'lichte')}

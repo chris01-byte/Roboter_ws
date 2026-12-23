@@ -213,6 +213,10 @@ class StandUndTexteTests(unittest.TestCase):
                 self._end('keine_engstelle', untergrund=untergrund),
                 'Amadeus kam nicht voran, steht aber an keiner Engstelle, die der '
                 'Laser zeigt. Nicht zurückgesetzt.')
+        self.assertEqual(
+            self._end('keine_engstelle', untergrund='keine_enge_tuer'),
+            'Amadeus kam nicht voran. Zurücksetzen darf er nur an einer engen Tür, in '
+            'der nichts Neues steht. Nicht zurückgesetzt.')
         # nach mindestens einer Rueckfahrt in dieser Fahrt
         self.assertEqual(
             self._end('keine_engstelle', untergrund='kein_weg', n=1),

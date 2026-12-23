@@ -41,6 +41,13 @@ Betriebsart (Parameter ``art``):
   Haltepunkt blickt, an diesem Haltepunkt (``robot_navigation.haltepunkt``).
   Die Datei wird bei jeder Planung auf Änderungen geprüft; passt sie nicht
   zur Karte oder ist sie fehlerhaft, gilt die Regel ohne Haltepunkte.
+  Zurücksetzen (KONZEPT 10.44, Parameter ``zuruecksetzen``, nur mit
+  ``annaeherung`` und dem Baum mit Freikommen): Hält der Kollisionsmonitor
+  Amadeus auf der geraden Strecke durch eine enge Tür an und steht dort
+  nichts Neues, meldet der Knoten eine Klemme: Der Weg gilt als ungültig, der
+  nächste Plan scheitert einmal, und die Frage, ob der Weg versperrt ist,
+  verneint er. So wartet der Baum nicht, sondern ruft gleich das Freikommen;
+  danach geht es versetzt neu durch die Tür (``einparken.klemme_versatz``).
 """
 import collections
 import json
@@ -53,10 +60,10 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import rclpy
 from action_msgs.msg import GoalStatus
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, Twist
 from nav2_msgs.action import ComputePathToPose
 from nav2_msgs.srv import IsPathValid
-from nav_msgs.msg import OccupancyGrid, Path
+from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
@@ -70,7 +77,8 @@ import tf2_ros
 
 import numpy as np
 
-from robot_navigation import durchfahrt, einparken, haltepunkt, laserbild, tuerweg
+from robot_navigation import (
+    durchfahrt, einparken, freikommen_befund, haltepunkt, laserbild, tuerweg)
 
 Punkt = Tuple[float, float]
 
@@ -134,7 +142,10 @@ REGLER_GERADE = 'Gerade'
 # Mittellinie des Durchgangs aus dem Laser (Paket Annäherung, KONZEPT 2.46): verschiebt sich
 # die gemessene Linie um mehr als so viel gegenüber der des Wegs, wird der Weg neu gesetzt
 # (Laser rauscht um etwa 1 cm; der Spielraum in einer engen Tür beträgt wenige Zentimeter).
+# Im Durchgang schon ab 1 cm: Rutscht er an der Schwelle, zählt jeder Zentimeter
+# (einparken.GEGENLENKEN_AB_M).
 LINIE_NACHFUEHR_M = 0.02
+LINIE_NACHFUEHR_TUER_M = 0.01
 # Am Parkpunkt wird die Linie im Stand gemessen, bevor die gerade Etappe beginnt: höchstens so
 # lange, je Versuch ein neuer Scan (10 Hz). Ohne Messung gilt die Linie der Karte; auf ihr
 # blieb Amadeus vor einer engen Tür zweimal von zweimal hängen (KONZEPT 2.49). Fällt später
@@ -152,11 +163,25 @@ AB_HIER_FRIST_S = 1.0
 # als SPUR_MAX_* neben dem angelernten Weg steht.
 SCAN_THEMA_VORGABE = '/scan_normiert'
 SCAN_ALTER_MAX_S = 0.5
+# So lange wartet er höchstens auf die Lage zum Zeitpunkt des Scans (sonst gilt die jetzige)
+SCAN_LAGE_FRIST_S = 0.05
 NACHFUEHR_M = 0.01
 NACHFUEHR_RAD = 0.01
 SPUR_ANLAUF_M = 0.40
 SPUR_MAX_M = 0.05
 SPUR_MAX_RAD = math.radians(10.0)
+# Klemme (Parameter zuruecksetzen): was vor und nach dem Kollisionsmonitor befohlen wird, und
+# wie Amadeus dabei vorankommt (freikommen_befund.MonitorHalt, dieselbe Regel wie im Knoten
+# freikommen). So lange gilt eine gemeldete Klemme: Der Baum fragt binnen eines Takts nach
+# dem Weg und danach, ob er versperrt ist.
+KLEMME_THEMEN = ('/cmd_vel_smoothed', '/cmd_vel', '/odom')
+KLEMME_FRIST_S = 5.0
+# So weit muss er nach einer Klemme zurückgesetzt haben, damit ihr Versatz gilt (die kürzeste
+# Rückfahrt sind 6 cm).
+KLEMME_ZURUECK_M = 0.03
+# Ob der Knoten freikommen hier zurücksetzen darf; er liest dasselbe Schema
+RUECKZUG_THEMA = '/tuerweg/rueckzug_json'
+RUECKZUG_SCHEMA = 'tuerweg_rueckzug.v1'
 GRUND_ANKUNFT = 'Ankunft an keinem Parkpunkt frei'
 GRUND_ENGE_TUER = 'enge Tür: etwas im Weg, das nicht zur Karte gehört'
 
@@ -302,6 +327,18 @@ class TuerwegPlaner(Node):
         if not isinstance(annaeherung, bool):
             raise ValueError('annaeherung muss true oder false sein')
         self.annaeherung = annaeherung
+        # Zurücksetzen und versetzt neu ansetzen (KONZEPT 10.44), Vorgabe aus
+        zuruecksetzen = self.declare_parameter('zuruecksetzen', False).value
+        if not isinstance(zuruecksetzen, bool):
+            raise ValueError('zuruecksetzen muss true oder false sein')
+        if zuruecksetzen and not annaeherung:
+            raise ValueError('zuruecksetzen nur mit annaeherung:=true')
+        self._monitor_halt = freikommen_befund.MonitorHalt() if zuruecksetzen else None
+        # (Stufe, Zeit): 1 gemeldet, 2 Plan verweigert; danach wieder None
+        self._klemme = None
+        self._befund: List[Dict] = []           # Engstellen des letzten Wegs (Regel)
+        self._rueckzug_stand = None
+        self._neu_bild = None                   # (Kostenkarte, Karte, Neues) des letzten Bilds
         self.drehform = (einparken.DREHFORM_KONTUR if annaeherung
                          else einparken.DREHFORM_HALTEBEREICH)
         self._durchfahrten: List[Dict] = []
@@ -325,7 +362,7 @@ class TuerwegPlaner(Node):
                          'durchfahrt_spur': 0, 'durchfahrt_ohne_fuehrung': 0,
                          'nachgefuehrt': 0, 'etappen_gerade': 0, 'linie_laser': 0,
                          'linie_gemerkt': 0, 'linie_karte': 0, 'linie_nachgefuehrt': 0,
-                         'gewartet': 0, 'ab_hier': 0}
+                         'gewartet': 0, 'ab_hier': 0, 'klemmen': 0}
         # Paket Annäherung: der letzte Plan wartet vor einer engen Tür (kein Weg)
         self._wartet = False
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -353,6 +390,12 @@ class TuerwegPlaner(Node):
             self._regler_wahl = self.create_publisher(String, REGLER_WAHL_THEMA, fest)
             self.create_subscription(LaserScan, self.scan_thema, self._scan_neu,
                                      qos_profile_sensor_data, callback_group=gruppe)
+            if self._monitor_halt is not None:
+                for typ, thema, ziel in zip(
+                        (Twist, Twist, Odometry), KLEMME_THEMEN,
+                        (self._vor_dem_monitor, self._nach_dem_monitor, self._odometrie)):
+                    self.create_subscription(typ, thema, ziel, 10, callback_group=gruppe)
+                self._rueckzug_stand = self.create_publisher(String, RUECKZUG_THEMA, 10)
             self._regler_melden(REGLER_NORMAL)
         self._melden(None)
         self.get_logger().info(
@@ -404,10 +447,14 @@ class TuerwegPlaner(Node):
     def _laserpunkte(self):
         """Laserpunkte des letzten Scans im Rahmen des Roboters (N, 2) bis zur Reichweite
         des Laserbilds; None ohne frischen Scan oder ohne Lage des Lasers."""
+        return self._laserpunkte_mit_stempel()[0]
+
+    def _laserpunkte_mit_stempel(self):
+        """(Laserpunkte wie _laserpunkte oder None, Zeitstempel ihres Scans)."""
         with self._schloss:
             scan = self._scan
         if scan is None or time.monotonic() - scan[0] > SCAN_ALTER_MAX_S:
-            return None
+            return None, None
         m = scan[1]
         rahmen = m.header.frame_id
         lage_laser = self._laser_lage.get(rahmen)
@@ -416,7 +463,7 @@ class TuerwegPlaner(Node):
                 t = self._tf.lookup_transform(self.roboter_rahmen, rahmen, Time(),
                                               timeout=Duration(seconds=TF_FRIST_S))
             except tf2_ros.TransformException:
-                return None
+                return None, None
             lage_laser = (float(t.transform.translation.x), float(t.transform.translation.y),
                           gier_aus(t.transform.rotation))
             self._laser_lage[rahmen] = lage_laser
@@ -425,32 +472,196 @@ class TuerwegPlaner(Node):
         gut = (np.isfinite(r) & (r >= max(float(m.range_min), 0.05))
                & (r <= min(float(m.range_max), laserbild.BILD_REICHWEITE_M)))
         return laserbild.in_welt(np.column_stack((r[gut] * np.cos(w[gut]),
-                                                  r[gut] * np.sin(w[gut]))), lage_laser)
+                                                  r[gut] * np.sin(w[gut]))),
+                                 lage_laser), m.header.stamp
+
+    def _punkte_in_der_karte(self, lage_karte):
+        """Laserpunkte des letzten Scans im Rahmen der Karte oder None, mit der Lage zum
+        Zeitpunkt des Scans: Dreht Amadeus, während der Scan 0,3 s alt ist, wanderte die
+        gemessene Tür sonst um Zentimeter mit. Ohne diese Lage gilt die jetzige."""
+        punkte, stempel = self._laserpunkte_mit_stempel()
+        if punkte is None or lage_karte is None:
+            return None
+        with self._schloss:
+            rahmen = self._karte_rahmen
+        damals = self._roboterlage(rahmen or 'map', Time.from_msg(stempel), SCAN_LAGE_FRIST_S)
+        return laserbild.in_welt(punkte, lage_karte if damals is None else damals)
 
     def _gerade_linie(self, park, lage_karte) -> Tuple[float, str]:
         """Paket Annäherung: Versatz der Linie für die gerade Strecke durch die Tür (zur Mitte
         der engsten Stelle laut Karte, park['mitte_karte']): gemessen mit dem Laser, die
         Mitte der Lücke (einparken.versatz_aus_punkten); fällt die Messung aus, die zuletzt
         gemessene Linie dieser Tür (park['linie']; park lebt vom Parkpunkt bis hinter die
-        Tür), und nur wenn nie eine gelang, die Linie der Karte (park['versatz']).
+        Tür), und nur wenn nie eine gelang, die Linie der Karte (park['versatz']). Ragt er
+        schon in die Tür, entscheidet die Luft zu den Laserpunkten, wie weit er gegenlenkt
+        (_ziel_der_linie). park['lichte'] (einparken.Lichte) sagt, ob in der Tür etwas steht,
+        das nicht dorthin gehört.
         -> (Versatz, 'laser', 'gemerkt' oder 'karte'); park['messung'] nennt den Grund der
         letzten ausgefallenen Messung."""
         bezug = float(park.get('versatz', 0.0))
-        punkte = self._laserpunkte() if lage_karte is not None else None
+        punkte = self._punkte_in_der_karte(lage_karte)
         if punkte is None:
             park['messung'] = MESSUNG_OHNE_LASER
         else:
             befund: Dict = {}
             luecke = einparken.versatz_aus_punkten(
-                laserbild.in_welt(punkte, lage_karte), park['mitte_karte'], park['achse'],
-                park.get('vor_m', 0.0), park.get('hinter_m', 0.0), bezug, befund=befund)
+                punkte, park['mitte_karte'], park['achse'],
+                park.get('vor_m', 0.0), park.get('hinter_m', 0.0), bezug, befund=befund,
+                breite=park.get('breite'))
+            lichte = park.setdefault('lichte', einparken.Lichte(park['breite']))
+            if luecke is not None or befund.get('messung') == einparken.MESSUNG_KEINE_LUECKE:
+                lichte.messung(luecke, time.monotonic(), self._laengs(park, lage_karte))
+            else:
+                lichte.ohne_messung()
             if luecke is not None:
                 park['linie'], park['luecke'] = (luecke[0] + luecke[1]) / 2, tuple(luecke)
-                return park['linie'], 'laser'
+                return self._ziel_der_linie(park, lage_karte, punkte), 'laser'
             park['messung'] = befund.get('messung', '')
+        if park.get('tuer_linie') is not None:
+            return park['tuer_linie'], 'gemerkt'
         if park.get('linie') is not None:
-            return float(park['linie']), 'gemerkt'
-        return bezug, 'karte'
+            return self._linie_mit_zusatz(park, float(park['linie'])), 'gemerkt'
+        return self._linie_mit_zusatz(park, bezug), 'karte'
+
+    @staticmethod
+    def _linie_mit_zusatz(park, mitte: float) -> float:
+        """Nach einer Klemme an dieser Tür (park['zusatz']) versetzt, sonst unverändert."""
+        return einparken.linie_versetzt(mitte, park.get('zusatz', 0.0), park.get('luecke'))
+
+    def _ziel_der_linie(self, park, lage_karte, punkte) -> float:
+        """Versatz nach einer gelungenen Messung: die Mitte der Tür (nach einer Klemme
+        versetzt). Ragt er schon in sie, lenkt er gegen, soweit die Laserpunkte (im Rahmen
+        der Karte) es zulassen (einparken.quer_im_durchgang), gemerkt in park['tuer_linie'].
+        Gerechnet wird, bis er hindurch ist, höchstens bis zum Ende der Etappe."""
+        ziel = self._linie_mit_zusatz(park, park['linie'])
+        laengs = self._laengs(park, lage_karte)
+        durch = (einparken.durchgang_bereich(park.get('vor_m', 0.0),
+                                             park.get('hinter_m', 0.0))[1]
+                 + einparken.DREH_HINTEN_M)
+        bis = min(durch, self._laengs(park, park['hinter'])) - laengs
+        if not einparken.im_durchgang(laengs, park.get('vor_m', 0.0)) or bis <= 0.0:
+            park['tuer_linie'] = None
+            return ziel
+        (mx, my), (ax, ay) = park['mitte_karte'], park['achse']
+        quer = -(lage_karte[0] - mx) * ay + (lage_karte[1] - my) * ax
+        c, s = math.cos(lage_karte[2]), math.sin(lage_karte[2])
+        dx, dy = punkte[:, 0] - lage_karte[0], punkte[:, 1] - lage_karte[1]
+        park['tuer_linie'] = quer + einparken.quer_im_durchgang(
+            np.column_stack((c * dx + s * dy, -s * dx + c * dy)),
+            einparken.gier_der_achse(park['achse']) - lage_karte[2], ziel - quer, bis)
+        return park['tuer_linie']
+
+    @staticmethod
+    def _etwas_in_der_tuer(park, jetzt=True) -> bool:
+        """Steht in dieser Tür etwas, das nicht dorthin gehört? ``jetzt``: so, dass er noch
+        darauf wartet (einparken.Lichte.schmaler), sonst auch nach der Frist (etwas_da)."""
+        lichte = park.get('lichte')
+        return lichte is not None and (lichte.schmaler if jetzt else lichte.etwas_da)
+
+    # --- Klemme (Parameter zuruecksetzen) -----------------------------------
+    def _vor_dem_monitor(self, m):
+        with self._schloss:
+            self._monitor_halt.eingang(m.linear.x, m.angular.z, time.monotonic())
+
+    def _nach_dem_monitor(self, m):
+        with self._schloss:
+            self._monitor_halt.ausgang(m.linear.x, m.angular.z, time.monotonic())
+
+    def _odometrie(self, m):
+        p = m.pose.pose
+        with self._schloss:
+            self._monitor_halt.lage(p.position.x, p.position.y, gier_aus(p.orientation),
+                                    time.monotonic())
+
+    def _klemme_stufe(self) -> int:
+        with self._schloss:
+            klemme = self._klemme
+        if klemme is None or time.monotonic() - klemme[1] > KLEMME_FRIST_S:
+            return 0
+        return klemme[0]
+
+    def _klemme_setzen(self, stufe):
+        with self._schloss:
+            self._klemme = None if stufe is None else (stufe, time.monotonic())
+
+    def _klemmt(self, etappe, lage_jetzt, karte, kosten) -> bool:
+        """Hält der Kollisionsmonitor Amadeus auf der geraden Strecke an, ohne dass auf ihr
+        etwas Neues steht (dann wartet er wie bisher)? Merkt sich dann den Versatz für den
+        nächsten Anlauf (park['zusatz']) und meldet die Klemme."""
+        if self._monitor_halt is None:
+            return False
+        with self._schloss:
+            haelt = self._monitor_halt.haelt(time.monotonic())
+        if not haelt:
+            return False
+        durch = etappe['hindurch_von']
+        if 'versatz' in etappe and 'mitte_karte' in durch:
+            self._gerade_linie(durch, lage_jetzt)       # misst neu, ob dort etwas steht
+            if self._etwas_in_der_tuer(durch, jetzt=False) or not self._ohne_neues(
+                    karte, kosten, durch, lage_jetzt, etappe['versatz']):
+                return False
+        elif not tuerweg.kontur_frei(tuerweg.neue_hindernisse(kosten, karte), lage_jetzt[:2],
+                                     tuple(etappe['ende'])):
+            return False
+        punkte = self._laserpunkte()
+        weg = einparken.klemme_versatz(punkte) if punkte is not None else 0.0
+        # gilt erst, wenn er wirklich zurückgesetzt hat (_klemme_uebernehmen)
+        durch['klemme'] = (self._laengs(durch, lage_jetzt), weg)
+        self._klemme_setzen(1)
+        self._zaehlen('klemmen')
+        self.get_logger().warn(
+            'Einparken: klemmt in der engen Tür (der Kollisionsmonitor hält an); '
+            f'zurücksetzen und {weg * 100:+.0f} cm versetzt neu ansetzen.')
+        return True
+
+    @staticmethod
+    def _laengs(park, lage_jetzt) -> float:
+        """Lage entlang der Achse der Tür ab ihrer Mitte (negativ: davor). Eine Etappe vom
+        Haltepunkt kennt nur 'mitte'."""
+        (mx, my), (ax, ay) = park.get('mitte_karte') or park['mitte'], park['achse']
+        return (lage_jetzt[0] - mx) * ax + (lage_jetzt[1] - my) * ay
+
+    def _klemme_uebernehmen(self, park, lage_jetzt):
+        """Hat Amadeus nach einer Klemme zurückgesetzt, gilt ihr Versatz für den neuen
+        Anlauf (park['zusatz'], zusammen höchstens KLEMME_VERSATZ_GESAMT_M). Ohne Rückfahrt
+        nicht: Sonst wüchse er im Stand mit jedem Versuch."""
+        klemme = park.get('klemme')
+        if klemme is None or self._laengs(park, lage_jetzt) > klemme[0] - KLEMME_ZURUECK_M:
+            return
+        park['klemme'] = None
+        grenze = einparken.KLEMME_VERSATZ_GESAMT_M
+        park['zusatz'] = min(grenze, max(-grenze, park.get('zusatz', 0.0) + klemme[1]))
+
+    def _rueckzug_melden(self, erlaubt, grund=''):
+        """Dem Knoten freikommen sagen, ob Amadeus hier zurücksetzen darf (nur an einer
+        engen Tür, nur ohne etwas Neues vor ihm)."""
+        if self._rueckzug_stand is not None:
+            self._rueckzug_stand.publish(String(data=json.dumps(
+                {'schema': RUECKZUG_SCHEMA, 'erlaubt': bool(erlaubt), 'grund': grund},
+                ensure_ascii=False)))
+
+    def _rueckzug_pruefen(self, rahmen):
+        """Mit jeder Antwort an den Baum: Fährt er gerade durch eine Tür (die gerade
+        Etappe), oder steht er an einer engen Tür seines letzten Wegs, und steht vor ihm
+        nichts, das nicht zur Karte gehört? Der Baum ruft das Freikommen gleich nach dieser
+        Antwort."""
+        if self._rueckzug_stand is None:
+            return
+        lage_jetzt = self._roboterlage(rahmen or 'map')
+        karte, kosten, grund = self._gitter(rahmen or 'map')
+        with self._schloss:
+            tueren, etappe = list(self._befund), self._etappe or {}
+        durch = etappe.get('hindurch_von') or {}
+        if grund is None and lage_jetzt is None:
+            grund = GRUND_OHNE_LAGE
+        if grund is None and not etappe.get('gerade_ende') \
+                and not einparken.an_enger_tuer(lage_jetzt, tueren):
+            grund = 'keine enge Tür'
+        if grund is None and (
+                self._etwas_in_der_tuer(durch, jetzt=False)
+                or einparken.neues_voraus(self._neues(kosten, karte), lage_jetzt)):
+            grund = 'etwas Neues vor ihm'
+        self._rueckzug_melden(grund is None, grund or '')
 
     def _linie_messen(self, ziel, auftrag):
         """Paket Annäherung: Steht Amadeus am Parkpunkt (Etappe beendet), im Stand die
@@ -484,6 +695,52 @@ class TuerwegPlaner(Node):
         ax, ay = park['achse']
         ende_laengs = ((park['hinter'][0] - linie[0]) * ax + (park['hinter'][1] - linie[1]) * ay)
         return einparken.linie_ecken(jetzt[:2], linie, park['achse'], ende_laengs)
+
+    def _neues(self, kosten, karte):
+        """Was weiter als NEU_AN_DER_LINIE_M von jeder Wand der Karte liegt; einmal je Bild der
+        Kostenkarte gerechnet."""
+        with self._schloss:
+            alt = self._neu_bild
+        if alt is None or alt[0] is not kosten or alt[1] is not karte:
+            alt = (kosten, karte, tuerweg.neue_hindernisse(kosten, karte,
+                                                           einparken.NEU_AN_DER_LINIE_M))
+            with self._schloss:
+                self._neu_bild = alt
+        return alt[2]
+
+    def _ohne_neues(self, karte, kosten, park, lage_jetzt, versatz, gemessen=False) -> bool:
+        """Paket Annäherung: Steht auf der Linie ab hier bis dorthin, wo die Kontur am Ende der
+        Etappe vorn reicht, nichts, das nicht zur Karte gehört? ``gemessen``: Den Durchgang
+        selbst hat der Laser gerade frei gemessen; geprüft wird davor und dahinter."""
+        hier = self._laengs(park, lage_jetzt)
+        ende = self._laengs(park, park['hinter']) + einparken.KONTUR_VORN_M
+        davor, dahinter = einparken.durchgang_bereich(park.get('vor_m', 0.0),
+                                                      park.get('hinter_m', 0.0))
+        neu = self._neues(kosten, karte)
+        return all(einparken.linie_ohne_neues(neu, park['mitte_karte'], park['achse'], versatz,
+                                              von, bis)
+                   for von, bis in (((hier, -davor), (max(hier, dahinter), ende)) if gemessen
+                                    else ((hier, ende),)))
+
+    def _linie_sperre(self, karte, kosten, park, lage_jetzt, versatz, quelle) -> Optional[str]:
+        """Paket Annäherung: None, wenn er auf dieser Linie gerade durch die Tür darf, sonst
+        'neues' (dort steht etwas, das nicht zur Karte gehört) oder 'karte'. Auf der Linie
+        der Karte müssen Karte und Kostenkarte im Streifen der Kontur frei sein. Auf der
+        gemessenen gilt der Laser statt der Karte: Steht nach ihrer Breite nichts in der Tür
+        (einparken.Lichte), hat er den Durchgang frei gemessen, und geprüft wird nur, ob
+        davor oder dahinter etwas Neues steht; gilt die gemerkte (die Messung fiel aus), prüft
+        er das überall. Die Wände selbst hält der Kollisionsmonitor am Laser ab."""
+        if quelle == 'karte':
+            if self._etwas_in_der_tuer(park):
+                return 'neues'
+            grund = einparken.linie_frei(karte, tuerweg.neue_hindernisse(kosten, karte),
+                                         self._gerade_ecken(park, lage_jetzt, versatz))
+            return (None if grund is None else
+                    'neues' if grund == einparken.GRUND_BELEGT else 'karte')
+        if self._etwas_in_der_tuer(park) or not self._ohne_neues(
+                karte, kosten, park, lage_jetzt, versatz, quelle == 'laser'):
+            return 'neues'
+        return None
 
     def _fuehrung(self, durch, lage_karte):
         """Standort am Laserbild der Durchfahrt (laserbild.ausrichten), mit der Umrechnung
@@ -620,6 +877,13 @@ class TuerwegPlaner(Node):
         start_vorgabe = anfrage.start if anfrage.use_start else None
         erst = None
         self._wartet = False
+        if self._klemme_stufe() == 1:
+            # Klemme gemeldet: kein Weg; der Baum ruft das Freikommen (_pfad_gueltig)
+            self._klemme_setzen(2)
+            self._melden({'ergebnis': 'klemme'})
+            auftrag.abort()
+            return ComputePathToPose.Result()
+        self._klemme_setzen(None)
         if self.art == 'einparken':
             if self._am_parkpunkt_ruhe_abwarten(anfrage.goal, auftrag):
                 self._linie_messen(anfrage.goal, auftrag)
@@ -739,11 +1003,13 @@ class TuerwegPlaner(Node):
         return punkte
 
     # --- Einparken (art einparken) -----------------------------------------
-    def _roboterlage(self, rahmen) -> Optional[Tuple[float, float, float]]:
-        """(x, y, Gier) des Roboters im Rahmen; None ohne TF."""
+    def _roboterlage(self, rahmen, zeit=None,
+                     frist_s=None) -> Optional[Tuple[float, float, float]]:
+        """(x, y, Gier) des Roboters im Rahmen, jetzt oder zu ``zeit``; None ohne TF."""
         try:
-            t = self._tf.lookup_transform(rahmen, self.roboter_rahmen, Time(),
-                                          timeout=Duration(seconds=TF_FRIST_S))
+            t = self._tf.lookup_transform(
+                rahmen, self.roboter_rahmen, Time() if zeit is None else zeit,
+                timeout=Duration(seconds=TF_FRIST_S if frist_s is None else frist_s))
         except Exception:  # noqa: BLE001 - jede TF-Störung: Lage unbekannt
             return None
         v = t.transform.translation
@@ -889,16 +1155,16 @@ class TuerwegPlaner(Node):
         karte, kosten, grund = self._gitter(rahmen)
         if grund is not None:
             return None
-        neu = tuerweg.neue_hindernisse(kosten, karte)
         if self.annaeherung and 'mitte_karte' in durch:
             # Paket Annäherung: auf der Mittellinie des Durchgangs (_gerade_linie)
-            versatz, _quelle = self._gerade_linie(durch, jetzt)
-            ecken = self._gerade_ecken(durch, jetzt, versatz)
-            if einparken.linie_frei(karte, neu, ecken) is not None:
+            versatz, quelle = self._gerade_linie(durch, jetzt)
+            if self._linie_sperre(karte, kosten, durch, jetzt, versatz, quelle) is not None:
                 return None
+            ecken = self._gerade_ecken(durch, jetzt, versatz)
             hinter = ecken[-1]
             strecke = einparken.punkte_der_ecken(ecken)
         else:
+            neu = tuerweg.neue_hindernisse(kosten, karte)
             hinter = tuple(durch['hinter'])
             if einparken.gerade_frei(karte, neu, jetzt[:2], hinter) is not None:
                 return None
@@ -1049,6 +1315,8 @@ class TuerwegPlaner(Node):
                 # geparkt hat, als eigene Etappe (Regler „Gerade“); danach plant der
                 # Planer weiter. Liegt diese Tür nicht mehr auf dem Weg (erstes Teil
                 # kein 'gerade'), gilt die Etappe der Regel wie ohne den Schalter.
+                with self._schloss:
+                    self._befund = befund
                 gerade_ende = bool(self.annaeherung and geparkt is not None and teile
                                    and teile[0][0] == 'gerade')
                 if gerade_ende:
@@ -1106,7 +1374,17 @@ class TuerwegPlaner(Node):
             if (self.annaeherung and park['breite'] < einparken.NUR_GERADE_M
                     and einparken.ankunft_ohne_neues_frei(karte, neu, park, richtung,
                                                           self.toleranz_xy, self.drehform)):
-                return self._warten(GRUND_ENGE_TUER, befund)
+                # Wände, die nur wegen der Ortung neu aussehen, sind kein Grund zu warten
+                weit = self._neues(kosten, karte)
+                if not (einparken.ankunft_frei(karte, weit, park['park'], richtung,
+                                               self.toleranz_xy)
+                        and einparken.drehung_frei(
+                            karte, weit, park['park'], gier_an,
+                            einparken.gier_der_achse(park['achse']), self.drehform)):
+                    return self._warten(GRUND_ENGE_TUER, befund)
+                ende = einparken.zielpunkt(park['park'], richtung, self.toleranz_xy)
+                punkte += tuerweg.gerade(park['park'], ende)[1:]
+                break
             ausschliessen.append(park['mitte'])
             if len(ausschliessen) >= AUSSCHLUSS_MAX:
                 self._etappe_setzen(None)
@@ -1117,7 +1395,12 @@ class TuerwegPlaner(Node):
         if gerade_ende and 'mitte_karte' in geparkt:
             # Paket Annäherung: auf der Mittellinie des Durchgangs (Laser, sonst die zuletzt
             # gemessene, sonst Karte); steht er daneben, zuerst auf sie (linie_ecken)
+            self._klemme_uebernehmen(geparkt, lage_jetzt)
             versatz, quelle = self._gerade_linie(geparkt, lage_jetzt)
+            if self._linie_sperre(karte, kosten, geparkt, lage_jetzt, versatz,
+                                  quelle) == 'neues':
+                # steht etwas in der Tür oder davor, wartet er, statt darauf zuzufahren
+                return self._warten(GRUND_ENGE_TUER, befund)
             punkte = einparken.punkte_der_ecken(self._gerade_ecken(geparkt, lage_jetzt,
                                                                    versatz))
             linie = {'versatz': versatz, 'linie': quelle}
@@ -1189,13 +1472,26 @@ class TuerwegPlaner(Node):
                       'hindurch': False, 'drehen': True}
 
     def _pfad_gueltig(self, anfrage, antwort):
-        """Dienst is_path_valid: die beendete Etappe zum Parkpunkt ist erledigt
-        (ungültig); alles andere fragt den Planer. Ohne Antwort des Planers:
-        ungültig (der Baum plant neu, wie wenn der Dienst fehlte)."""
+        """Dienst is_path_valid. Mit jeder Antwort sagt der Knoten auch, ob Amadeus hier
+        zurücksetzen dürfte (_rueckzug_pruefen, nach der Messung für die Antwort)."""
+        antwort = self._pfad_pruefen(anfrage, antwort)
+        self._rueckzug_pruefen(anfrage.path.header.frame_id)
+        return antwort
+
+    def _pfad_pruefen(self, anfrage, antwort):
+        """Die beendete Etappe zum Parkpunkt ist erledigt (ungültig); alles andere fragt
+        den Planer. Ohne Antwort des Planers: ungültig (der Baum plant neu, wie wenn der
+        Dienst fehlte)."""
         if self._wartet:
             # Paket Annäherung: vor einer engen Tür wartet er; der Baum wartet und fragt
             # dann wieder nach einem Weg
             antwort.is_valid = False
+            return antwort
+        if self._klemme_stufe() == 2:
+            # Klemme: Der Weg ist nicht versperrt; warten hilft nicht, zurücksetzen schon.
+            # Nur auf diese eine Frage (nach einem gescheiterten Plan ist der Weg leer)
+            self._klemme_setzen(None)
+            antwort.is_valid = True
             return antwort
         with self._schloss:
             etappe = self._etappe
@@ -1211,22 +1507,26 @@ class TuerwegPlaner(Node):
                 # mit einem Kreis und hielte sie für versperrt
                 karte, kosten, grund = self._gitter(anfrage.path.header.frame_id)
                 if grund is None:
-                    neu = tuerweg.neue_hindernisse(kosten, karte)
                     durch = etappe['hindurch_von']
+                    if self._klemmt(etappe, lage_jetzt, karte, kosten):
+                        antwort.is_valid = False
+                        return antwort
                     if 'versatz' in etappe and 'mitte_karte' in durch:
                         # Mittellinie: misst der Laser sie jetzt anders, neu setzen
                         versatz, quelle = self._gerade_linie(durch, lage_jetzt)
-                        if (quelle == 'laser'
-                                and abs(versatz - etappe['versatz']) > LINIE_NACHFUEHR_M):
+                        ab = (LINIE_NACHFUEHR_M if durch.get('tuer_linie') is None
+                              else LINIE_NACHFUEHR_TUER_M)
+                        if quelle == 'laser' and abs(versatz - etappe['versatz']) > ab:
                             self._zaehlen('linie_nachgefuehrt')
                             antwort.is_valid = False
                             return antwort
-                        antwort.is_valid = einparken.linie_frei(
-                            karte, neu, self._gerade_ecken(durch, lage_jetzt,
-                                                           etappe['versatz'])) is None
+                        antwort.is_valid = self._linie_sperre(
+                            karte, kosten, durch, lage_jetzt, etappe['versatz'],
+                            quelle) is None
                     else:
                         antwort.is_valid = einparken.gerade_frei(
-                            karte, neu, lage_jetzt[:2], tuple(etappe['ende'])) is None
+                            karte, tuerweg.neue_hindernisse(kosten, karte), lage_jetzt[:2],
+                            tuple(etappe['ende'])) is None
                     return antwort
             if etappe.get('durchfahrt_ende') and lage_jetzt is not None:
                 # der angelernte Weg: die Regel prüft ihn selbst (Kontur gegen Karte und

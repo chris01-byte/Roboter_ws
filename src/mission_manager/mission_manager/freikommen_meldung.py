@@ -53,7 +53,10 @@ KENNWOERTER = (
     # gefahrene Weg reicht nicht (zu viel gedreht oder zu kurz); Laser im Weg
     'weg_zu_kurz', 'weg_belegt')
 UNTERGRUENDE = ('kein_weg', 'tor_gesperrt_vorher', 'kein_halt',
-                'nichts_im_rand', 'wuerde_belegt')
+                'nichts_im_rand', 'wuerde_belegt',
+                # Paket Annaeherung (KONZEPT 10.44): nicht an einer engen Tuer, oder dort
+                # steht etwas, das nicht zur Karte gehoert
+                'keine_enge_tuer')
 # Hoechstens so viele Rueckfahrten zeigt ein Stand (Zaehler des Fahrtors:
 # 4 je Fahrt, 2 je Stelle; Entscheidung 4.3).
 RUECKFAHRTEN_JE_FAHRT = 4
@@ -131,6 +134,9 @@ T_TOR_VORHER = (
 T_KEINE_ENGSTELLE = (
     'Amadeus kam nicht voran, steht aber an keiner Engstelle, die der Laser '
     'zeigt. Nicht zurückgesetzt.')
+T_KEINE_ENGE_TUER = (
+    'Amadeus kam nicht voran. Zurücksetzen darf er nur an einer engen Tür, in '
+    'der nichts Neues steht. Nicht zurückgesetzt.')
 T_DAVOR = 'Amadeus hat {n}-mal zurückgesetzt und steht frei. Danach: '
 T_NICHT_VERFUEGBAR = 'Zurücksetzen nicht verfügbar (der Knoten meldet sich nicht). '
 T_NICHT_ABGEWARTET = 'Zurücksetzen nicht verfügbar (der Baum wartete nicht darauf). '
@@ -373,6 +379,8 @@ def _keine_engstelle_text(stand: dict, warten: int, action_status: Any,
         return heutiger_text if warten > 0 else T_KEIN_WEG
     if untergrund == 'tor_gesperrt_vorher':
         return T_TOR_VORHER
+    if untergrund == 'keine_enge_tuer':
+        return T_KEINE_ENGE_TUER
     return T_KEINE_ENGSTELLE
 
 

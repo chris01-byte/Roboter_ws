@@ -3,6 +3,7 @@
 Erfundene Raster, keine Wohnungsdaten. Grundriss der meisten Fälle: ein Flur
 von 1,1 m (y 1,0..2,1) mit einer Tür in der Nordwand (Wand y 2,1..2,2), darüber
 ein Raum. Amadeus kommt aus dem Westen den Flur entlang."""
+import json
 import math
 import re
 import sys
@@ -1108,3 +1109,220 @@ def test_in_der_luecke():
                      (3.049, True), (3.051, False)):
         assert ep.in_der_luecke((x, 1.9, 0.3), park, luecke) is passt, x
     assert ep.AB_HIER_RAND_M == pytest.approx(0.02)     # das Polster der Kontur
+
+
+# --- Klemme: versetzt neu ansetzen (KONZEPT 10.44) -------------------------------------------
+
+def ecke(x, y, n=6):
+    """n Laserpunkte um (x, y) im Rahmen des Roboters."""
+    return [(x + 0.001 * k, y) for k in range(n)]
+
+
+@pytest.mark.parametrize('punkte, versatz', [
+    ([], 0.0),
+    (ecke(0.34, 0.225), -0.025),                  # links vorn 2,5 cm im Weg: nach rechts
+    (ecke(0.34, -0.225), 0.025),                  # rechts: nach links
+    (ecke(0.34, 0.245), -0.01),                   # knapp: mindestens 1 cm
+    (ecke(0.34, 0.12), -0.04),                    # weit im Weg: höchstens 4 cm je Klemme
+    (ecke(0.10, -0.24), 0.01),                    # neben dem Gehäuse im Polster
+    (ecke(0.34, 0.225, 2), 0.0),                  # zwei Punkte sind kein Befund
+    (ecke(0.40, 0.10), 0.0), (ecke(-0.14, 0.10), 0.0),      # zu weit vorn, hinter ihm
+    (ecke(0.34, 0.255), 0.0),                     # neben der Kontur
+    (ecke(0.34, 0.23) + ecke(0.34, -0.215), 0.035),         # beide Seiten: weg von der engeren
+    (ecke(0.34, 0.10) + ecke(0.34, -0.05), 0.0),  # quer davor: keine Seite
+])
+def test_klemme_versatz_weg_von_der_seite(punkte, versatz):
+    assert ep.klemme_versatz(punkte) == pytest.approx(versatz)
+
+
+def test_linie_versetzt_nur_in_der_gemessenen_luecke():
+    assert ep.linie_versetzt(0.03, 0.0, (-0.02, 0.08)) == 0.03      # ohne Klemme unverändert
+    assert ep.linie_versetzt(0.03, 0.02, (-0.02, 0.08)) == pytest.approx(0.05)
+    assert ep.linie_versetzt(0.03, 0.08, (-0.02, 0.08)) == pytest.approx(0.07)
+    assert ep.linie_versetzt(0.03, -0.08, (-0.02, 0.08)) == pytest.approx(-0.01)
+    assert ep.linie_versetzt(0.03, 0.04, (0.025, 0.035)) == 0.03    # keine Luft: die Mitte
+    assert ep.linie_versetzt(0.0, -0.08) == pytest.approx(-0.08)    # nur die Karte
+
+
+# --- Im Durchgang zur Mitte oder geradeaus, Wände neben der Karte (KONZEPT 10.44) ----------
+
+def test_im_durchgang_ab_der_front_der_kontur():
+    vorn = ep.KONTUR_VORN_M
+    assert ep.im_durchgang(-0.095 - vorn, 0.10) is True
+    assert ep.im_durchgang(-0.105 - vorn, 0.10) is False
+    assert ep.im_durchgang(0.3, 0.10) is True                   # schon hindurch: bleibt dabei
+
+
+def laibungen(x=0.0, y=0.0, gier=0.0, halb=0.31, von=-0.10, bis=0.10):
+    """Laserpunkte an beiden Seiten einer Tür (Achse +x, Mitte im Ursprung, 2 * halb breit) im
+    Rahmen des Roboters bei (x, y, gier)."""
+    laengs = np.arange(von, bis + 1e-9, 0.005)
+    p = np.vstack([np.column_stack((laengs, np.full_like(laengs, s * halb))) for s in (1, -1)])
+    c, s = math.cos(gier), math.sin(gier)
+    d = p - (x, y)
+    return np.column_stack((c * d[:, 0] + s * d[:, 1], -s * d[:, 0] + c * d[:, 1]))
+
+
+@pytest.mark.parametrize('lage, quer, luft', [
+    ((0.0, 0.0, 0.0), 0.0, 0.06),                  # mittig: 31 - 25 cm
+    ((0.0, -0.03, 0.0), 0.0, 0.03),                # 3 cm rechts: rechts 3 cm
+    ((0.0, -0.08, 0.0), 0.0, -0.02),               # ragt schon 2 cm hinein
+    ((-0.80, -0.03, 0.0), 0.03, 0.06),             # weit davor zur Mitte: in der Tür 6 cm
+    ((-0.60, -0.03, 0.0), 0.03, 0.022),            # knapp davor: die Bugecke schwenkt
+])
+def test_luft_entlang(lage, quer, luft):
+    bis = 0.10 + ep.DREH_HINTEN_M - lage[0]
+    assert ep.luft_entlang(laibungen(*lage), 0.0, quer, bis) == pytest.approx(luft, abs=0.004)
+
+
+def test_luft_entlang_dreht_mit_der_achse_und_zaehlt_wie_der_monitor():
+    # schräg vor der Tür: dieselbe Fahrt, die Achse liegt im Rahmen des Roboters gedreht
+    for gier in (0.1, -0.2):
+        lage = (-0.60, 0.0, gier)
+        assert ep.luft_entlang(laibungen(*lage), -gier, 0.0, 0.83) == pytest.approx(0.06, abs=0.004)
+    # bis zu zwei Punkte mitten im Weg zählen nicht, ein dritter schon
+    p = laibungen()
+    for n, frei in ((2, True), (3, False)):
+        mit = np.vstack([p, np.tile([0.40, 0.0], (n, 1))])
+        assert (ep.luft_entlang(mit, 0.0, 0.0, 0.23) > 0.0) is frei
+    assert ep.luft_entlang(np.zeros((0, 2)), 0.0, 0.0, 0.5) == math.inf
+
+
+def test_im_durchgang_gegenlenken_soweit_die_luft_reicht():
+    """Rutscht er in der Tür zur Seite: Liegt die Zarge noch neben dem Bug, lenkt er gegen, ab
+    1 cm doppelt so weit, damit der Regler zupackt; liegt sie schon hinter der Achse, drückte
+    die Drehung das Heck dagegen."""
+    def wahl(x, daneben, seite=1):
+        bis = 0.10 + ep.DREH_HINTEN_M - x
+        p = laibungen(x, -seite * daneben)
+        quer = ep.quer_im_durchgang(p, 0.0, seite * daneben, bis)
+        return quer, ep.luft_entlang(p, 0.0, quer, bis)
+    assert wahl(-0.30, 0.005)[0] == 0.005                       # rauscht nur: zur Mitte
+    for x in (-0.20, -0.10, 0.0, 0.08):
+        for seite in (1, -1):
+            assert wahl(x, 0.02, seite)[0] == pytest.approx(seite * 0.04), x
+    # reicht die Luft dafür nicht, der größte Teil, bei dem 1 cm bleibt
+    quer, luft = wahl(-0.30, 0.02)
+    assert quer == pytest.approx(0.03) and luft >= ep.LUFT_GENUG_M
+    # reicht sie nirgends, der Teil mit der meisten Luft: Zarge neben dem Heck fast geradeaus
+    for seite in (1, -1):
+        quer, luft = wahl(0.08, 0.055, seite)
+        assert 0.0 <= seite * quer <= 0.0276 and luft < ep.LUFT_GENUG_M
+
+
+def test_linie_ohne_neues_nur_im_streifen_und_abschnitt():
+    n = kosten(kasten(np.zeros_like(gang()), (2.90, 3.10, 2.60, 2.70)), FEIN)
+    wie = dict(mitte=(3.0, 2.1), achse=(0.0, 1.0), versatz=0.0)
+    assert ep.linie_ohne_neues(n, von=0.0, bis=0.4, **wie) is True       # davor
+    assert ep.linie_ohne_neues(n, von=0.0, bis=0.6, **wie) is False
+    assert ep.linie_ohne_neues(n, von=0.7, bis=1.2, **wie) is True       # dahinter
+    assert ep.linie_ohne_neues(n, von=0.7, bis=0.5, **wie) is True       # leerer Abschnitt
+    wie['versatz'] = 0.36                                               # 36 cm links vorbei
+    assert ep.linie_ohne_neues(n, von=0.0, bis=0.6, **wie) is True
+
+
+def test_neue_hindernisse_mit_eigenem_abstand():
+    d = gang()
+    dazu = kasten(d, (2.80, 2.90, 1.95, 2.05))                  # 11 bis 21 cm neben der Laibung
+    streng = tw.neue_hindernisse(kosten(dazu, FEIN), karte(d, FEIN))
+    weit = tw.neue_hindernisse(kosten(dazu, FEIN), karte(d, FEIN), 0.20)
+    assert streng.belegt.sum() > weit.belegt.sum() > 0
+    assert tw.neue_hindernisse(kosten(dazu, FEIN), karte(d, FEIN), 0.25).belegt.sum() == 0
+
+
+# --- Steht etwas in der Tür? (KONZEPT 10.44) --------------------------------------------------
+
+def lichte_nach(messungen, breite=0.62):
+    """Lichte nach (Lücke in m oder None, Zeit, laengs); -> (schmaler, etwas_da) je Messung."""
+    lichte, aus = ep.Lichte(breite), []
+    for weit, t, laengs in messungen:
+        luecke = None if weit is None else (0.03 - weit / 2, 0.03 + weit / 2)
+        lichte.messung(luecke, t, laengs)
+        aus.append((lichte.schmaler, lichte.etwas_da))
+    return aus
+
+
+def test_lichte_leere_tuer_schwankt_auf_der_anfahrt():
+    # Karte 0,62 m, wirklich 0,68; am Parkpunkt 0,17, unterwegs bis 6 cm schmaler
+    assert lichte_nach([(0.17, 0.0, -0.9), (0.18, 5.0, -0.6), (0.12, 15.0, -0.2),
+                        (0.11, 18.0, 0.0), (0.25, 24.0, 0.35)]) == [(False, False)] * 5
+    # am Parkpunkt 6 cm schmaler als die Karte
+    assert lichte_nach([(0.17, 0.0, -0.9), (0.12, 9.0, -0.2)], 0.73) == [(False, False)] * 2
+
+
+def test_lichte_jemand_tritt_an_die_zarge():
+    # 9 cm schmaler: er wartet; nach 20 s gilt die Tür so, aber zurücksetzen darf er nicht
+    assert lichte_nach([(0.17, 0.0, -0.9), (0.08, 5.0, -0.8), (0.08, 24.9, -0.8),
+                        (0.08, 25.1, -0.8), (0.08, 26.0, -0.7), (0.17, 27.0, -0.7)]) == [
+        (False, False), (True, True), (True, True), (False, True), (False, True),
+        (False, False)]
+    # geht er dazwischen weg, zählt die Frist neu
+    assert lichte_nach([(0.17, 0.0, -0.9), (0.08, 5.0, -0.8), (0.17, 15.0, -0.8),
+                        (0.08, 16.0, -0.8), (0.08, 35.0, -0.8)])[-1] == (True, True)
+
+
+def test_lichte_ohne_luecke_wartet_er_ohne_frist():
+    folge = lichte_nach([(0.17, 0.0, -0.9), (None, 1.0, -0.8), (None, 60.0, -0.8),
+                         (None, 900.0, -0.8), (0.17, 901.0, -0.8)])
+    assert folge == [(False, False)] + [(True, True)] * 3 + [(False, False)]
+    # auch gleich am Anfang
+    assert lichte_nach([(None, 0.0, -0.9), (None, 60.0, -0.9)]) == [(True, True)] * 2
+
+
+def test_lichte_wer_schon_dasteht_faellt_gegen_die_karte_auf():
+    # Karte 0,72 m (Lücke 0,22), jemand 10 cm in der Tür, von Anfang an
+    folge = lichte_nach([(0.12, 0.0, -0.9), (0.12, 19.0, -0.9), (0.12, 21.0, -0.9),
+                         (0.12, 30.0, -0.5)], 0.72)
+    assert folge == [(True, True), (True, True), (False, True), (False, True)]
+
+
+def test_lichte_hinter_der_mitte_zaehlt_nicht_als_breite():
+    # 0,35 m hinter der Mitte misst der Laser die Tür 9 cm zu breit; danach zurück
+    assert lichte_nach([(0.12, 0.0, -0.9), (0.21, 20.0, 0.35), (0.12, 40.0, -0.1)]) == [
+        (False, False)] * 3
+
+
+def test_lichte_ohne_messung_kein_grund_zu_warten():
+    lichte = ep.Lichte(0.62)
+    lichte.messung((0.0, 0.17), 0.0, -0.9)
+    lichte.messung(None, 1.0, -0.8)
+    lichte.ohne_messung()
+    assert lichte.schmaler is False and lichte.etwas_da is True
+
+
+def test_breiter_als_die_tuer_der_karte_ist_keine_messung():
+    """Jemand vor der Tür verdeckt eine Zarge: Die Lücke endet erst an der Wand dahinter."""
+    punkte = [(3.0 + s * w, 2.0 + 0.01 * k) for k in range(8) for s, w in ((-1, 0.31), (1, 0.45))]
+    wie = dict(mitte=(3.0, 2.1), achse=(0.0, 1.0), vor=0.15, hinter=0.10)
+    befund = {}
+    assert ep.versatz_aus_punkten(punkte, befund=befund, breite=0.62, **wie) is None
+    assert befund == {'messung': ep.MESSUNG_BREIT}
+    assert ep.versatz_aus_punkten(punkte, breite=0.65, **wie) == pytest.approx((-0.20, 0.06))
+    assert ep.versatz_aus_punkten(punkte, **wie) == pytest.approx((-0.20, 0.06))
+
+
+def test_neues_voraus_nur_im_streifen_vor_ihm():
+    leer = np.zeros_like(gang())
+    for y, blick, davor in ((2.0, 1, True), (2.0, -1, False), (1.35, 1, False)):
+        n = kosten(kasten(leer.copy(), (2.95, 3.05, 2.5, 2.6)), FEIN)
+        assert ep.neues_voraus(n, (3.0, y, blick * math.pi / 2)) is davor
+    n = kosten(kasten(leer.copy(), (3.30, 3.40, 2.5, 2.6)), FEIN)      # neben dem Streifen
+    assert ep.neues_voraus(n, (3.0, 2.0, math.pi / 2)) is False
+
+
+def test_an_enger_tuer_grenzen():
+    tuer = {'breite_m': 0.62, 'mitte': [3.0, 2.0], 'achse': [0.0, 1.0]}
+    for lage, an in (((3.0, 2.0 - 1.09), True), ((3.0, 2.0 - 1.11), False),
+                     ((3.0, 2.59), True), ((3.0, 2.61), False),
+                     ((3.44, 1.5), True), ((2.54, 1.5), False)):
+        assert ep.an_enger_tuer(lage + (0.0,), [tuer]) is an, lage
+    assert ep.an_enger_tuer((3.0, 1.5, 0.0), [dict(tuer, breite_m=ep.NUR_GERADE_M)]) is False
+    assert ep.an_enger_tuer((3.0, 1.5, 0.0), [dict(tuer, breite_m=0.9), tuer]) is True
+    assert ep.an_enger_tuer((3.0, 1.5, 0.0), []) is False
+
+
+def test_gemessene_breite_steht_nicht_im_stand():
+    park = {'park': (1.0, 2.0), 'breite': 0.62, 'lichte': ep.Lichte(0.62), 'luecke': (0.0, 0.1),
+            'klemme': (0.1, -0.02), 'messung': ''}
+    assert 'lichte' not in ep.als_liste(park)
+    json.dumps(ep.als_liste(park))
