@@ -975,6 +975,98 @@ def test_annaeherung_neu_geplant_in_der_tuer_bleibt_die_gerade_etappe(anlage):
     assert anlage.warte(lambda: anlage.stand[-1]['etappen_gerade'] == 2)
 
 
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
+                         indirect=True)
+def test_annaeherung_an_der_mitte_vorbei_bleibt_der_regler_gerade(anlage):
+    """Bis zum Punkt hinter der Tür fährt der Regler „Gerade“, auch wenn der Knoten auf den
+    letzten Zentimetern neu plant und die Tür schon hinter ihm liegt; erst dort übernimmt
+    der normale Regler."""
+    ziel = (3.0, 3.3)
+    park, lage = _am_parkpunkt(anlage, ziel)
+    anlage.scan(lage, _seiten_des_gangs())
+    anlage.plane(ziel=ziel)
+    assert anlage.knoten._etappe['gerade_ende'] is True
+    # bis zur Zieltoleranz mit Rand vor dem Punkt dahinter (_erledigt)
+    for rest in (0.30, anlage.knoten.toleranz_xy + 0.05 + 0.03):
+        jetzt = (3.01, park['hinter'][1] - rest, math.pi / 2)
+        assert jetzt[1] > park['mitte'][1]
+        anlage.lage(*jetzt)
+        anlage.scan(jetzt, _seiten_des_gangs())
+        antwort = anlage.plane(ziel=ziel)
+        assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+        p = punkte(antwort)
+        assert p[0] == pytest.approx(jetzt[:2], abs=0.01)
+        assert p[-1][1] == pytest.approx(park['hinter'][1], abs=0.01)
+        assert anlage.knoten._etappe['gerade_ende'] is True
+        assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_GERADE)
+        # klemmt er hier, darf er zurücksetzen
+        n = len(anlage.rueckzug)
+        anlage.gueltig(antwort.result.path)
+        assert anlage.warte(lambda: len(anlage.rueckzug) > n)
+        assert anlage.rueckzug[-1]['erlaubt'] is True
+    anlage.lage(3.0, park['hinter'][1], math.pi / 2)
+    antwort = anlage.plane(ziel=ziel)
+    assert punkte(antwort)[-1] == pytest.approx(ziel)
+    assert not (anlage.knoten._etappe or {}).get('gerade_ende')
+    assert anlage.warte(lambda: anlage.regler[-1] == tp.REGLER_NORMAL)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
+                         indirect=True)
+def test_hinter_dem_rahmen_geradeaus_ohne_neue_messung(anlage):
+    """Sind die Räder aus dem Rahmen, fährt er parallel zur Achse weiter, wo er gerade steht.
+    Mit neuer Messung sprang die Linie dort, und er drehte auf den letzten Zentimetern hin
+    und her (Simulation, bis 90 s)."""
+    from test_einparken import FEIN, gang, kasten
+    ziel = (3.0, 3.3)
+    park, lage = _am_parkpunkt(anlage, ziel)
+    anlage.scan(lage, _seiten_des_gangs())
+    anlage.plane(ziel=ziel)
+    assert anlage.knoten._etappe['linie'] == 'laser'
+    rahmen = park['mitte_karte'][1] + park['hinter_m']
+
+    def plan_bei(x, y):
+        anlage.lage(x, y, math.pi / 2)
+        anlage.scan((x, y, math.pi / 2), _seiten_des_gangs())
+        return anlage.plane(ziel=ziel)
+
+    # kurz vor dem Ende des Rahmens misst er noch
+    plan_bei(3.03, rahmen - 0.03)
+    assert anlage.knoten._etappe['linie'] == 'laser'
+    # dahinter: 3 cm neben der Mitte, und dort bleibt er
+    antwort = plan_bei(3.03, rahmen + 0.03)
+    etappe, pfad = anlage.knoten._etappe, antwort.result.path
+    assert etappe['gerade_ende'] is True and etappe['linie'] == 'geradeaus'
+    quer = _quer(park, (3.03, rahmen + 0.03))
+    assert abs(quer) > 0.02
+    assert all(_quer(park, q) == pytest.approx(quer, abs=0.006) for q in punkte(antwort))
+    # der Laser sieht die Zargen jetzt 6 cm versetzt: kein neuer Weg
+    anlage.scan((3.09, rahmen + 0.03, math.pi / 2), _seiten_des_gangs())
+    assert anlage.gueltig(pfad) is True
+    assert anlage.knoten._zaehler['linie_nachgefuehrt'] == 0
+    # was in der Tür stand, liegt hinter ihm und hält ihn nicht auf
+    park['lichte'].schmaler = True
+    assert anlage.gueltig(pfad) is True
+    # steht vor ihm etwas, das nicht zur Karte gehört, wartet er auch hier
+    ende = punkte(antwort)[-1][1]
+    anlage.karten(gang(), kasten(gang(), (2.85, 3.15, ende - 0.05, ende + 0.15)), aufl=FEIN)
+    assert anlage.gueltig(pfad) is False
+    assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_ABORTED
+    assert anlage.knoten._wartet is True
+    anlage.karten(gang(), aufl=FEIN)
+    plan_bei(3.03, rahmen + 0.03)
+    assert anlage.knoten._etappe['linie'] == 'geradeaus' and anlage.knoten._wartet is False
+    # rutscht er noch einmal, gilt die neue Querlage, wieder parallel zur Achse
+    anlage.lage(3.07, rahmen + 0.06, math.pi / 2)
+    assert anlage.warte(lambda: anlage.gueltig(pfad) is False)
+    antwort = plan_bei(3.07, rahmen + 0.06)
+    quer = _quer(park, (3.07, rahmen + 0.06))
+    assert all(_quer(park, q) == pytest.approx(quer, abs=0.006) for q in punkte(antwort))
+    # zurückgesetzt bis in den Rahmen: wieder die Messung
+    plan_bei(3.03, rahmen - 0.10)
+    assert anlage.knoten._etappe['linie'] == 'laser' and park['geradeaus'] is None
+
+
 @pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
 def test_annaeherung_geparkt_an_einer_tuer_nicht_auf_dem_weg_keine_gerade_etappe(anlage):
     """Liegt die Tür, an der er geparkt hat, nicht mehr auf dem Weg, beginnt die Regel
@@ -1491,11 +1583,12 @@ def test_auf_der_gemessenen_linie_gilt_der_laser_nicht_die_karte(anlage, daneben
 
 
 # Rutscht er mitten in der Tür: Wie weit er noch zur Mitte lenkt, rechnet er mit den
-# Laserpunkten nach (einparken.quer_im_durchgang; Lücke hier ±6 cm um die Mitte).
+# Laserpunkten nach (einparken.quer_im_durchgang; Lücke hier ±6 cm um die Mitte). Der Rahmen
+# endet bei y 2,19; dahinter: test_hinter_dem_rahmen_geradeaus_ohne_neue_messung.
 @pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
 @pytest.mark.parametrize('y, quer, zurueck', [
     (1.95, 0.02, True), (1.95, -0.02, True),       # Zarge neben dem Bug: gegenlenken
-    (2.22, 0.05, False), (2.22, -0.05, False)])    # neben dem Heck: fast geradeaus
+    (2.17, 0.05, False), (2.17, -0.05, False)])    # neben dem Heck: fast geradeaus
 def test_in_der_tuer_lenkt_er_nur_mit_genug_luft_gegen(anlage, y, quer, zurueck):
     from test_laserbild import strecke
     ziel = (3.0, 3.3)

@@ -365,8 +365,9 @@ class TuerwegPlaner(Node):
                          'etappen_durchfahrt': 0, 'durchfahrt_belegt': 0,
                          'durchfahrt_spur': 0, 'durchfahrt_ohne_fuehrung': 0,
                          'nachgefuehrt': 0, 'etappen_gerade': 0, 'linie_laser': 0,
-                         'linie_gemerkt': 0, 'linie_karte': 0, 'linie_nachgefuehrt': 0,
-                         'gewartet': 0, 'ab_hier': 0, 'klemmen': 0, 'planer_zweiter': 0}
+                         'linie_gemerkt': 0, 'linie_karte': 0, 'linie_geradeaus': 0,
+                         'linie_nachgefuehrt': 0, 'gewartet': 0, 'ab_hier': 0, 'klemmen': 0,
+                         'planer_zweiter': 0}
         # Paket Annäherung: der letzte Plan wartet vor einer engen Tür (kein Weg)
         self._wartet = False
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -491,7 +492,7 @@ class TuerwegPlaner(Node):
         damals = self._roboterlage(rahmen or 'map', Time.from_msg(stempel), SCAN_LAGE_FRIST_S)
         return laserbild.in_welt(punkte, lage_karte if damals is None else damals)
 
-    def _gerade_linie(self, park, lage_karte) -> Tuple[float, str]:
+    def _gerade_linie(self, park, lage_karte, hinaus=True) -> Tuple[float, str]:
         """Paket Annäherung: Versatz der Linie für die gerade Strecke durch die Tür (zur Mitte
         der engsten Stelle laut Karte, park['mitte_karte']): gemessen mit dem Laser, die
         Mitte der Lücke (einparken.versatz_aus_punkten); fällt die Messung aus, die zuletzt
@@ -500,8 +501,14 @@ class TuerwegPlaner(Node):
         schon in die Tür, entscheidet die Luft zu den Laserpunkten, wie weit er gegenlenkt
         (_ziel_der_linie). park['lichte'] (einparken.Lichte) sagt, ob in der Tür etwas steht,
         das nicht dorthin gehört.
-        -> (Versatz, 'laser', 'gemerkt' oder 'karte'); park['messung'] nennt den Grund der
-        letzten ausgefallenen Messung."""
+        Sind seine Räder (die Achse) aus dem Rahmen heraus (``hinaus``), gilt keine Messung
+        mehr: geradeaus weiter (_geradeaus).
+        -> (Versatz, 'laser', 'gemerkt', 'karte' oder 'geradeaus'); park['messung'] nennt den
+        Grund der letzten ausgefallenen Messung."""
+        if hinaus and einparken.an_der_mitte_vorbei(lage_karte[:2], park,
+                                                    park.get('hinter_m', 0.0)):
+            return self._geradeaus(park, lage_karte), 'geradeaus'
+        park['geradeaus'] = None
         bezug = float(park.get('versatz', 0.0))
         punkte = self._punkte_in_der_karte(lage_karte)
         if punkte is None:
@@ -526,6 +533,24 @@ class TuerwegPlaner(Node):
         if park.get('linie') is not None:
             return self._linie_mit_zusatz(park, float(park['linie'])), 'gemerkt'
         return self._linie_mit_zusatz(park, bezug), 'karte'
+
+    def _geradeaus(self, park, lage_karte) -> float:
+        """Hinter dem Rahmen: parallel zur Achse der Tür weiter, dort, wo er quer zu ihr steht.
+        Die Räder sind über die Schwelle, nur das Heck steckt noch im Rahmen. Lenken schwenkte
+        es gegen die Zarge; dazu misst der Laser die Zargen hinter ihm schlecht, und so kurz
+        vor dem Ende der Etappe heißen wenige Zentimeter daneben große Winkel (mit neuer
+        Messung drehte er dort in der Simulation bis zu 90 s hin und her). Rutscht er noch
+        einmal mehr als LINIE_NACHFUEHR_M, gilt die neue Querlage."""
+        lichte = park.get('lichte')
+        if lichte is not None:
+            lichte.ohne_messung()                   # was hinter ihm ist, hält ihn nicht auf
+        park['tuer_linie'] = None
+        (mx, my), (ax, ay) = park['mitte_karte'], park['achse']
+        quer = -(lage_karte[0] - mx) * ay + (lage_karte[1] - my) * ax
+        alt = park.get('geradeaus')
+        if alt is None or abs(quer - alt) > LINIE_NACHFUEHR_M:
+            park['geradeaus'] = quer
+        return park['geradeaus']
 
     @staticmethod
     def _linie_mit_zusatz(park, mitte: float) -> float:
@@ -1270,7 +1295,8 @@ class TuerwegPlaner(Node):
                 park = einparken.ab_hier(karte, kosten, weg, jetzt, ziel)
                 if park is None:
                     return None
-                if (self._gerade_linie(park, jetzt)[1] == 'laser'
+                # gemessen auch hinter der Mitte: Hier belegt erst der Laser, dass er in ihr steht
+                if (self._gerade_linie(park, jetzt, hinaus=False)[1] == 'laser'
                         and einparken.in_der_luecke(jetzt, park, park['luecke'])):
                     self._zaehlen('ab_hier')
                     return park
@@ -1459,7 +1485,7 @@ class TuerwegPlaner(Node):
         was = ('gerade durch die Tür bis dahinter'
                + (f" auf der Linie ({linie['linie']}, Versatz "
                   f"{linie['versatz'] * 100:+.0f} cm"
-                  + ('' if linie['linie'] == 'laser' else
+                  + ('' if linie['linie'] in ('laser', 'geradeaus') else
                      f"; Messung: {geparkt.get('messung', '')}") + ')'
                   if linie else '') if gerade_ende
                else 'bis zum Ziel' if park is None
@@ -1532,7 +1558,8 @@ class TuerwegPlaner(Node):
                         versatz, quelle = self._gerade_linie(durch, lage_jetzt)
                         ab = (LINIE_NACHFUEHR_M if durch.get('tuer_linie') is None
                               else LINIE_NACHFUEHR_TUER_M)
-                        if quelle == 'laser' and abs(versatz - etappe['versatz']) > ab:
+                        if (quelle in ('laser', 'geradeaus')
+                                and abs(versatz - etappe['versatz']) > ab):
                             self._zaehlen('linie_nachgefuehrt')
                             antwort.is_valid = False
                             return antwort

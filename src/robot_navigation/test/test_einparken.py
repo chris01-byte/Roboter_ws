@@ -1005,6 +1005,43 @@ def test_sperre_nur_unter_der_breite_die_der_normale_regler_schafft():
         assert ('sperre' in befund[-1]) is sperrt
 
 
+@pytest.mark.parametrize('rest', [0.30, 0.20, 0.08])
+def test_an_der_mitte_vorbei_bleibt_die_gerade_strecke(rest):
+    """Neu geplant, wenn er an der engsten Stelle schon vorbei ist: Die Tür fehlt dann auf
+    seinem Weg, das Heck steckt aber noch im Rahmen. Der normale Regler wollte dort drehen
+    und verweigerte (Simulation Küche -> Labor); darum gerade weiter bis dahinter."""
+    _t, _b, park = gang_eng()
+    start = (3.01, park['hinter'][1] - rest)
+    assert ep.an_der_mitte_vorbei(start, park)
+    weg = tw.gerade(start, GANG_WEG[-1])
+    assert not tw.engstellen(karte(gang(), FEIN), weg)
+    teile, befund, park2 = gang_eng(weg=weg, geparkt=park)
+    assert park2 is None
+    assert teile == [('gerade', None, park['hinter']), ('planer', park['hinter'], None)]
+    assert len(befund) == 1 and befund[0]['durch'] is True
+    assert befund[0]['breite_m'] == pytest.approx(park['breite'], abs=1e-3)
+    # klemmt er dort, steht er an einer engen Tür (dann darf er zurücksetzen)
+    assert ep.an_enger_tuer((*start, math.pi / 2), befund)
+    # ohne das Paket wie bisher: der Weg des Planers
+    assert gang_eng(weg=weg, geparkt=park, form=ep.DREHFORM_HALTEBEREICH)[0] is None
+
+
+def test_an_der_mitte_vorbei_nur_zwischen_mitte_und_punkt_dahinter():
+    _t, _b, park = gang_eng()
+    mitte, hinter = park['mitte'][1], park['hinter'][1]
+    assert not ep.an_der_mitte_vorbei((3.0, mitte - 0.02), park)       # noch davor
+    assert ep.an_der_mitte_vorbei((3.0, mitte + 0.02), park)
+    # erst so weit dahinter: die Räder aus dem Rahmen (hinter_m)
+    assert not ep.an_der_mitte_vorbei((3.0, mitte + 0.02), park, park['hinter_m'])
+    assert ep.an_der_mitte_vorbei((3.0, mitte + park['hinter_m'] + 0.01), park,
+                                  park['hinter_m'])
+    assert not ep.an_der_mitte_vorbei((3.0, hinter - ep.HINDURCH_ENDE_M + 0.01), park)
+    assert not ep.an_der_mitte_vorbei((3.0 + ep.HINDURCH_RAND_M + 0.02, hinter - 0.2), park)
+    # hinter der Tür angekommen: der Planer, ohne gerade Strecke
+    weg = tw.gerade((3.0, hinter), GANG_WEG[-1])
+    assert gang_eng(weg=weg, geparkt=park)[0] is None
+
+
 def test_sperre_beendet_die_suche_auch_nach_der_geraden_strecke():
     """Zwei enge Türen hintereinander: Vor der ersten versperrt, sucht die Regel nicht an der
     zweiten weiter (sonst führe er durch die erste ohne Einparken). Ist er an der ersten

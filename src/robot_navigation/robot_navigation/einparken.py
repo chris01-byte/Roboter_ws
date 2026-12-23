@@ -820,6 +820,14 @@ def noch_hindurch(punkt: Punkt, park: Dict) -> bool:
     return -HINDURCH_RAND_M <= laengs < ende - HINDURCH_ENDE_M and quer <= HINDURCH_RAND_M
 
 
+def an_der_mitte_vorbei(punkt: Punkt, park: Dict, weit: float = 0.0) -> bool:
+    """Ist Amadeus auf der geraden Strecke durch die Tür (noch_hindurch) mindestens ``weit``
+    hinter ihrer Mitte? Dann beginnt sein Weg hinter der engsten Stelle, und die Tür fehlt
+    darauf; das Heck steckt aber noch im Rahmen."""
+    (mx, my), (ax, ay) = park['mitte'], park['achse']
+    return noch_hindurch(punkt, park) and (punkt[0] - mx) * ax + (punkt[1] - my) * ay >= weit
+
+
 def _engstellen_zusammengefasst(karte: Gitter, weg: Sequence[Punkt]):
     """Engstellen wie beim Türweg; dicht folgende in einer Linie als eine, und
     die Nummern derer, die dann noch dicht folgen."""
@@ -1000,8 +1008,9 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
 
     geparkt: der Parkpunkt, an dem Amadeus die vorige Etappe beendet hat
     (park der vorigen Etappe); dann geht es von hier gerade durch diese
-    Engstelle. ausschliessen: Mitten von Engstellen, vor denen nicht
-    eingeparkt wird (der Knoten fand die Ankunft nicht frei).
+    Engstelle, mit DREHFORM_KONTUR auch dann noch, wenn er an ihrer Mitte schon
+    vorbei ist (an_der_mitte_vorbei). ausschliessen: Mitten von Engstellen, vor
+    denen nicht eingeparkt wird (der Knoten fand die Ankunft nicht frei).
 
     Nah am Start wird nur eingeparkt, wenn Amadeus vor der Tür steht
     (vor_der_tuer), mit dem Parkpunkt nie hinter ihm. Außer für die Tür, zu
@@ -1062,6 +1071,16 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
             befund.append({'breite_m': round(alle[k]['breite'], 3),
                            'mitte': [round(m[0], 3), round(m[1], 3)],
                            'achse': [round(v, 4) for v in alle[k]['achse']], 'durch': True})
+        elif kontur and an_der_mitte_vorbei(start, geparkt):
+            # Paket Annäherung: gerade weiter bis zum Punkt dahinter. Übergäbe man hier schon
+            # an den normalen Regler, wollte er mit dem Heck im Rahmen drehen und verweigerte
+            # (in der Simulation Küche -> Labor bis zu zwei Minuten lang).
+            teile.append(('gerade', None, tuple(geparkt['hinter'])))
+            von = tuple(geparkt['hinter'])
+            m = geparkt.get('mitte_karte', geparkt['mitte'])
+            befund.append({'breite_m': round(geparkt['breite'], 3),
+                           'mitte': [round(m[0], 3), round(m[1], 3)],
+                           'achse': [round(v, 4) for v in geparkt['achse']], 'durch': True})
     for k in range(anfang, len(alle)):
         st = alle[k]
         m = st['mitte']
