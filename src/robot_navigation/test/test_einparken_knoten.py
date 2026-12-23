@@ -8,6 +8,7 @@ import math
 import sys
 import threading
 import time
+import types
 from pathlib import Path as Pfad
 
 import pytest
@@ -1298,6 +1299,19 @@ def test_planer_scheitert_dann_der_zweite_rechenweg(anlage):
     assert anlage.knoten._zaehler['planer_gescheitert'] == 1
 
 
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_zweiter_rechenweg_auch_hinter_der_tuer(anlage):
+    """Am Parkpunkt plant er ab dem Punkt hinter der Tür: Findet dort nur der zweite
+    Rechenweg etwas (vom Parkpunkt aus keiner), fährt er trotzdem hindurch."""
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    anlage.planer.versperrt = lambda start, _ziel: start is None or start[1] < 2.0
+    anlage.planer.kennungen_zu = {'GridBased'}
+    assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_SUCCEEDED
+    assert anlage.knoten._etappe['gerade_ende'] is True
+
+
 def test_ohne_annaeherung_kein_zweiter_rechenweg(anlage):
     anlage.karten(flur())
     anlage.lage(*START, 0.0)
@@ -1374,6 +1388,15 @@ def _in_der_klemme(anlage, durch=0.0):
     anlage.scan(lage, _seiten_des_gangs())
     antrieb = Antrieb(anlage, durch)
     return ziel, antwort.result.path, antrieb
+
+
+@pytest.mark.parametrize('alter, stufe', [(0.0, 1), (3.0, 1), (6.0, 0)])
+def test_klemme_gilt_nur_kurz(alter, stufe):
+    """Fragt der Baum nicht gleich nach dem Weg, verfällt die gemeldete Klemme: Sonst
+    verweigerte der Knoten irgendwann später einen Plan."""
+    knoten = types.SimpleNamespace(_schloss=threading.Lock(),
+                                   _klemme=(1, time.monotonic() - alter))
+    assert tp.TuerwegPlaner._klemme_stufe(knoten) == stufe
 
 
 @pytest.mark.parametrize('anlage', [{'annaeherung': True, 'zuruecksetzen': True}],
@@ -1529,6 +1552,39 @@ def test_im_durchgang_schon_ab_1_cm_neu_auf_die_linie(anlage, y, neu):
     else:
         time.sleep(0.3)
         assert anlage.gueltig(pfad) is True
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_im_durchgang_ab_1_cm_auch_wenn_er_nur_einfach_gegenlenkt(anlage, monkeypatch):
+    """Reicht die Luft nicht für doppeltes Gegenlenken, wandert die Linie nur um 1,5 cm; auch
+    das setzt den Weg in der Tür neu."""
+    monkeypatch.setattr(tp.einparken, 'GEGENLENKEN_FAKTOR', 1.0)
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _seiten_des_gangs())
+    anlage.plane(ziel=ziel)
+    anlage.lage(3.0, 1.95, g)
+    anlage.scan((3.0, 1.95, g), _seiten_des_gangs())
+    pfad = _plane_bis(anlage, lambda _a: anlage.gueltig(_a.result.path) is True,
+                      ziel=ziel).result.path
+    anlage.scan((3.0 + 0.015, 1.95, g), _seiten_des_gangs())
+    assert anlage.warte(lambda: anlage.gueltig(pfad) is False)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_luecke_viel_breiter_als_die_tuer_der_karte_zaehlt_nicht(anlage, monkeypatch):
+    """Verdeckt jemand eine Zarge, endet die Lücke erst an der Wand dahinter: keine Messung, es
+    gilt die Linie der Karte."""
+    monkeypatch.setattr(tp, 'LINIE_FRIST_S', 0.5)
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    punkte_ = _seiten_des_gangs()
+    punkte_[punkte_[:, 0] > 3.0, 0] += 0.14
+    anlage.scan((px, py, g), punkte_)
+    anlage.plane(ziel=ziel)
+    etappe = anlage.knoten._etappe
+    assert etappe['gerade_ende'] and etappe['linie'] == 'karte'
+    assert etappe['hindurch_von']['messung'] == ep.MESSUNG_BREIT
 
 
 @pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
@@ -1701,6 +1757,22 @@ def test_wer_schon_in_der_tuer_steht_faellt_auch_auf(anlage, monkeypatch):
     assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('grund') == tp.GRUND_ENGE_TUER)
     anlage.scan((px, py, g), _seiten_des_gangs())
     assert _plane_bis(anlage, lambda _a: True, ziel=ziel).status == GoalStatus.STATUS_SUCCEEDED
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_versperrt_jemand_die_tuer_von_anfang_an_wartet_er(anlage, monkeypatch):
+    """Es bleibt keine Lücke, also gibt es keine gemessene Linie. Auf die Linie der Karte
+    weicht er dann nicht aus, auch wenn die Kostenkarte die Person noch nicht zeigt."""
+    monkeypatch.setattr(tp, 'LINIE_FRIST_S', 0.5)
+    ziel = (3.0, 3.3)
+    _park, (px, py, g) = _am_parkpunkt(anlage, ziel)
+    anlage.scan((px, py, g), _jemand_an_der_zarge(0.25))
+    assert anlage.plane(ziel=ziel).status == GoalStatus.STATUS_ABORTED
+    assert anlage.warte(lambda: anlage.stand[-1]['letzter'].get('grund') == tp.GRUND_ENGE_TUER)
+    anlage.scan((px, py, g), _seiten_des_gangs())                # die Person geht weg
+    antwort = _plane_bis(anlage, lambda _a: True, ziel=ziel)
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED
+    assert anlage.knoten._etappe['linie'] == 'laser'
 
 
 @pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
