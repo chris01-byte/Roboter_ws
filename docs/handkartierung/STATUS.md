@@ -1,5 +1,45 @@
 # Handkartierung in der App – aktueller Status
 
+**23.12.2026 (nachmittags): Türpaket gebaut und in der Simulation geprüft
+(KONZEPT 10.44, 2.50). Am Roboter ist davon nichts gelaufen. Kein aktueller
+Auftrag.**
+- **Auftrag** (Christopher, 23.12.2026): „Türpaket bauen“, also Bau und
+  Simulation, keine Fahrt.
+- **Gebaut**, wirksam nur mit `--einparken --annaeherung`: Mittellinie der Tür
+  auch bei breiterer Tür und ungenauer Ortung messen; durch Türen unter 0,72 m
+  nur gerade auf der Türachse, solange Einparken nach der Karte geht; in der
+  Tür schon ab 1 cm Rutschen gegenlenken, soweit die Laserpunkte Platz
+  lassen; steht jemand in der Tür, warten.
+- **Dazu mit `--freikommen`** (Schutzbereich, eigener Commit): Hält ihn der
+  Kollisionsmonitor an einer engen Tür 2 s fest, setzt er **von selbst** gerade
+  zurück (höchstens 24 cm, 2 cm/s, nur wo sein Gehäuse eben war) und fährt
+  versetzt neu an. Vorwärts fährt er nur, solange der Kollisionsmonitor meldet,
+  dass er mit der vollen Kontur rechnet. Nach hinten sieht er nichts.
+- **Simulation:** 24 von 25 Fahrten angekommen (Software von K-6w: 14 von 25),
+  an der Küchentür 17 von 17 (9 von 17), auch wenn er dort bis 4 cm rutscht;
+  keine Berührung. In drei Klemmen setzte er von selbst 22 bis 23 cm zurück und
+  kam danach durch. Personen in oder vor der Tür: 4-mal gewartet, einmal
+  langsam vorbei, nie zurückgesetzt. Der Fehler von K-6w lässt sich dort jetzt
+  nachstellen.
+- **Grenzen:** 5 cm Rutschen mitten in der Tür löst keine Software, und
+  Zurücksetzen hilft dort nicht; dafür ist das Gummi da. Wo das Zimmer vor
+  einer engen Tür zum Einparken zu schmal ist (Bad → Flur, eine Tür in der
+  erfundenen Wohnung 1), fährt weiter der normale Regler und kann hängen
+  bleiben.
+- **Unabhängig gegengeprüft:** zwei Durchsichten des Pakets, alle Befunde behoben
+  oder als Grenze festgehalten (10.44). Danach kam nur noch der zweite
+  Rechenweg des Planers dazu (gegen endloses Warten am Start), geprüft durch
+  Tests und Simulation.
+- **Ohne Fahrt am Jetson möglich:** `tools/kartierung/tuer_messung.py` misst an
+  den Aufzeichnungen von K-6v und K-6w nach, wie oft die neue Regel die
+  Mittellinie gemessen hätte, wie weit er an der Schwelle rutschte und ob er
+  an der leeren Tür fälschlich gewartet hätte.
+- **Nächster Schritt (vorgeschlagen, nicht freigegeben):** Gummi auf die
+  Schwelle (ganze Breite, beide Kanten), dann eine Sitzung am Roboter: neuer
+  Build, Tests, Start ohne Antrieb, die alten Aufzeichnungen nachmessen,
+  danach 30 Durchfahrten aus Labor, Wohnzimmer und Flur. Ab 28 ohne Hilfe ist
+  die Tür erledigt, unter 25 endet die Arbeit an der Software für diese Tür.
+
 **23.12.2026: K-6w ausgewertet (KONZEPT 2.49). Kein aktueller Auftrag.**
 - **Ergebnis:** 15 Raumfahrten, 9 angekommen (K-6v: 4 von 31), keine
   Berührung gemeldet. Selbstheilung der Radsensoren: 4 Halte, 4-mal geheilt,

@@ -3400,3 +3400,17 @@ der Karte; 28 von 28 Fahrten sagten darum nichts über Labor → Küche. (3) „
 Simulation nie gebraucht“ ist kein Grund, eine verlangte Fähigkeit wegzulassen:
 Zurücksetzen hatte der Projektinhaber am 20.12.2026 verlangt (KONZEPT 10.40);
 im Bau der Annäherung blieb es deshalb weg und fehlte am Roboter.
+
+**Nachtrag 23.12.2026 – Lehren aus dem Türpaket** (Handkartierung, KONZEPT
+2.50). (1) **Eine Neuerung immer gegen die alte Fassung antreten lassen, nicht
+nur gegen die eigene Erwartung.** Eine Regel, die in der Tür schonend klang
+(Querlage halten statt lenken), war schlechter als die alte Software; gezeigt
+hat das nur derselbe Lauf mit beiden Fassungen. Die alte kam durch, weil ein
+Fehler sie den Weg dauernd neu setzen ließ: Auch ein Fehler kann nützen, und
+wer ihn behebt, muss wissen, was er nebenbei leistete. (2) **Wer eine Messung
+für besser hält als die Karte, muss alle Prüfungen dahinter mit umstellen.** Die
+Mittellinie kam vom Laser, geprüft wurde sie aber weiter gegen die Karte, und
+die lehnte sie nach dem Rutschen ab. (3) Eine Schutzbedingung hört auf den, der
+schützt, nicht auf den, der ihm etwas schickt: Das Fahrtor glaubt jetzt dem
+Kollisionsmonitor, mit welcher Kontur er rechnet, statt dem Knoten, der sie
+sendet.

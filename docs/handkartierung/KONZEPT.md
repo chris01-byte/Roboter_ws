@@ -1952,6 +1952,131 @@ Flur, dicht vor der Tür.
    Startpunkte mischen (Labor, Wohnzimmer, Flur): Der Fehler zeigte sich nur
    aus zwei Richtungen.
 
+### 2.50 Türpaket: Nachrechnung und Simulation (Cloud, 23.12.2026, ohne Roboter)
+
+Zum Paket aus 10.44. Am Roboter ist davon nichts gelaufen.
+
+**Vorher nachgerechnet** (Rechenmodell aus 2.49; heutige Messung, Ortung 5 bis
+6 cm daneben; je 22 bis 29 Anfahrten). Anteil der Anfahrten, die durchkommen:
+
+| Zurücksetzen | Küchentür, zwei Reihen | erfundene Türen, zwei Reihen |
+|---|---|---|
+| keins | 21 %, 38 % | 59 %, 59 % |
+| Flächenregel, Rand 8 mm, danach versetzt | 50 %, 79 % | 90 %, 82 % |
+
+Wer zurücksetzt und dieselbe Linie noch einmal fährt, gewinnt kaum etwas (59 %
+auf 59 bis 69 %); erst der Versatz hilft. Mit der berichtigten Messung kamen in
+diesem Modell alle Anfahrten ohne Zurücksetzen durch; versetzt ihn die Schwelle
+zusätzlich zufällig um etwa 4 cm, noch 76 % (erfunden) und 88 % (Küchentür), und
+das Zurücksetzen änderte daran nichts.
+
+**Volle Simulation** (Nav2, je Zeile eine Fahrt je Software, gleicher
+Laserrausch-Startwert). Die Küchentür ist in der Welt 6 cm breiter als auf der
+Karte (auf einer Seite). „Rutschen“ versetzt und dreht Amadeus an einer festen
+Stelle, ohne dass die Räder es merken; wie weit er am Roboter rutscht, ist
+nicht gemessen.
+
+| Fahrt | Software K-6w | Türpaket |
+|---|---|---|
+| Labor → Küche, 6 cm / 4° vor der Tür | **nicht an**, 336 s, 3,5 cm | an, 237 s, 1,7 cm, 1-mal zurück |
+| dasselbe, bis zu dreimal | **nicht an**, 347 s, 3,5 cm | an, 222 s, 2,7 cm, 1-mal zurück |
+| Wohnzimmer → Küche, 6 cm / 4° vor der Tür | **nicht an**, 372 s, 3,5 cm | an, 256 s, 3,1 cm, 1-mal zurück |
+| Flur → Küche, 4 cm / 4° in der Tür | an, 85 s, 2,7 cm | an, 90 s, 3,6 cm |
+| dasselbe, rechts / links (zweiter Startwert) | an, 98 s, 2,3 cm / an, 180 s, 2,5 cm | an, 85 s, 3,1 cm / an, 96 s, 5,9 cm |
+| dasselbe, rechts / links (dritter Startwert) | **nicht an**, 198 s, 3,5 cm / an, 100 s, 3,1 cm | an, 92 s, 3,1 cm / an, 99 s, 4,6 cm |
+| Flur → Küche, 3 cm rechts / links | an, 96 s, 3,6 cm / **nicht an**, 214 s, 3,1 cm | an, 85 s, 3,5 cm / an, 87 s, 5,6 cm |
+| Flur → Küche, 2 cm rechts / links | an, 101 s, 3,5 cm / an, 97 s, 3,5 cm | an, 103 s, 4,0 cm / an, 91 s, 4,0 cm |
+| Küche → Flur, 5 cm / 4° vor der Tür | **nicht an**, 250 s, 4,5 cm | an, 107 s, 4,5 cm |
+| Labor → Küche, ohne Rutschen | **nicht an**, 341 s, 2,7 cm | an, 212 s, 4,5 cm |
+| Wohnzimmer → Küche, ohne | **nicht an**, 372 s, 3,5 cm | an, 244 s, 5,8 cm |
+| Flur → Küche, ohne | an, 90 s, 5,3 cm | an, 87 s, 6,5 cm |
+| Küche → Flur, ohne | an, 102 s, 6,2 cm | an, 107 s, 7,1 cm |
+| erfundene Wohnung 1, West → Nord (5 cm / 4° vor jeder engen Tür) | an, 133 s, 5,1 cm | an, 129 s, 9,1 cm |
+| erfundene Wohnung 1, Nord → Süd (5 cm / 4° vor jeder engen Tür) | **nicht an**, 352 s, 5,0 cm | **nicht an**, 212 s, 8,2 cm, 1-mal zurück |
+| erfundene Wohnung 1, Süd → Ost (5 cm / 4° vor jeder engen Tür) | an, 151 s, 8,2 cm | an, 195 s, 6,5 cm |
+| erfundene Wohnung 1, West → Süd (5 cm / 4° vor jeder engen Tür) | **nicht an**, 258 s, 5,3 cm | an, 128 s, 6,6 cm |
+| erfundene Wohnung 2, West → Nord (5 cm / 4° vor jeder engen Tür) | an, 260 s, 3,9 cm | an, 183 s, 6,3 cm |
+| erfundene Wohnung 2, Nord → Süd (5 cm / 4° vor jeder engen Tür) | an, 167 s, 4,6 cm | an, 168 s, 5,3 cm |
+| erfundene Wohnung 2, Süd → Ost (5 cm / 4° vor jeder engen Tür) | **nicht an**, 222 s, 3,2 cm | an, 153 s, 5,3 cm |
+| erfundene Wohnung 2, West → Süd (5 cm / 4° vor jeder engen Tür) | an, 148 s, 5,9 cm | an, 180 s, 6,4 cm |
+
+„cm“ ist der kleinste Abstand des Gehäuses zu irgendetwas während der Fahrt.
+**Angekommen: Software von K-6w 14 von 25, Türpaket 24 von 25; an der
+Küchentür 9 von 17 gegen 17 von 17.** Eine zweite Reihe mit dem Türpaket ohne
+den zweiten Rechenweg kam an der Küchentür ebenfalls 17-mal von 17 an. Keine
+Berührung, in keinem Lauf. Dreimal klemmte er vor der Küchentür (zweimal aus
+dem Labor, einmal aus dem Wohnzimmer), setzte jedes Mal von selbst 22 bis 23 cm
+zurück (rund 13 s) und kam beim nächsten Anlauf durch.
+
+**Die eine Fahrt, die nicht ankam** (Wohnung 1, Nord → Süd), ist eine der
+Ausnahmen aus 10.44: Das Startzimmer ist vor der Tür nur 0,9 m breit, kein
+Parkpunkt lässt dort Ankunft und Drehung zu, also fuhr der normale Regler
+schräg auf die 0,66-m-Tür zu, setzte einmal zurück und kam dann nicht mehr
+weiter. In der zweiten Reihe gelang dieselbe Fahrt. Dasselbe gilt in der
+Laborwohnung für **Bad → Flur** (2.46, 2.48), nicht für die Küche.
+
+**Der Fehler von K-6w steckt jetzt in der Simulation.** Aus Labor und
+Wohnzimmer bleibt die Software von K-6w dort auch ohne Rutschen vor der
+Küchentür hängen, wie am Roboter am 22.12.2026. Sonst sagte eine bestandene
+Reihe wenig.
+
+**Rutschen in der Tür, viele Durchgänge** (schnelles Rechenmodell mit den echten
+Regeln, vereinfachtem Regler und Kollisionsmonitor; Tür 9 cm breiter als die
+gepolsterte Kontur, je Feld 48 Fahrten an drei Stellen, beide Seiten). Anteil,
+der ohne Zurücksetzen durchkommt:
+
+| Lenken in der Tür | 2 cm | 3 cm | 4 cm | 5 cm |
+|---|---|---|---|---|
+| geradeaus halten (verworfen) | 88 % | 67 % | 35 % | 4 % |
+| immer nur zur Mitte | 100 % | 92 % | 40 % | 6 % |
+| **ab 1 cm doppelt gegen, soweit 1 cm Luft bleibt (gebaut)** | 100 % | 100 % | 96 % | 31 % |
+
+5 cm sind die Grenze: Mehr Platz ist je Seite nicht da.
+
+**Personen** (Flur → Küche; die Person ist plötzlich da und nach 40 bis 45 s
+wieder weg). In allen fünf Fällen kam er danach an, ohne Berührung und ohne
+einmal zurückzusetzen:
+
+| Wo steht sie | was er tut | kleinster Abstand Gehäuse zur Person |
+|---|---|---|
+| in der Tür, bevor er losfährt | wartet vor der Tür | 61 cm |
+| mitten in der Tür, er ist schon auf dem geraden Stück | hält sofort, wartet | 16 cm |
+| an der Zarge, er ist schon auf dem geraden Stück | hält sofort, wartet | 23 cm |
+| vor der Tür, 5,5 cm vor seinem Bug | hält sofort, wartet | 3 cm |
+| neben der Anfahrt | fährt langsam vorbei | 7 cm |
+
+**Was die Simulation am Paket geändert hat:**
+
+1. **Nach dem Rutschen gilt der Laser, nicht die Karte.** Die Ortung lag danach
+   6 bis 16 cm daneben. Die erste Fassung maß die Tür richtig und lehnte die
+   Linie dann ab, weil sie nicht in die Tür der Karte passte; auch die Wände
+   selbst sahen in der Kostenkarte wie ein neues Hindernis aus, und er wartete
+   für immer.
+2. **In der Tür sofort und kräftig gegenlenken.** Bei 4 cm Rutschen mitten in
+   der Tür blieben die ersten Fassungen hängen, die Software von K-6w kam durch:
+   Sie hielt den Weg durch einen Fehler dauernd für versperrt, setzte ihn alle
+   0,6 s neu und zielte dabei abwechselnd auf die Linie der Karte; das lenkte
+   zufällig in die richtige Richtung (in zwei der neun Fahrten mit Rutschen in
+   der Tür hing sie trotzdem).
+3. **Aus einer Klemme mitten in der Tür hilft Zurücksetzen nicht.** Dort steht er
+   wenige Millimeter neben der Grenze, kommt 16 bis 22 cm zurück und ist noch
+   zwischen den Zargen; das Laserrauschen (1 cm) hält ihn fest. Um frei zu
+   drehen, müsste er fast 50 cm zurück. **Gegen Rutschen in der Tür hilft das
+   Gummi, nicht das Zurücksetzen.** Vor der Tür hilft es (Labor → Küche).
+4. **Er wartete am Start für immer.** In beiden erfundenen Wohnungen fand der
+   Planer von Nav2 von einer Stelle aus nie einen Weg, 23-mal nacheinander.
+   Jetzt fragt der Türplaner sofort den zweiten Rechenweg (10.44); damit kam er
+   dort an.
+
+**Grenzen:** Rutschen ist angenommen, nicht gemessen. Durchdrehende Räder im
+Stand und gehende Personen zeigt die Simulation nicht (eine Person steht
+plötzlich da und ist plötzlich weg). Je Fall eine oder wenige Fahrten; das sind
+Belege für den Ablauf, keine Quoten. Der Rechner in der Cloud war überlastet:
+In drei Läufen sendete das Fahrtor einzelne Befehle 0,3 bis 0,4 s
+verspätet weiter (die Reihenfolge stimmte), und drei Läufe starteten gar
+nicht, weil der Startverwalter von Nav2 einen Knoten nicht erreichte; sie
+wurden wiederholt.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -3946,6 +4071,151 @@ LAB-1 deckt diese Fahrt nicht. Amadeus fährt erst nach Christophers Antwort
 des Auftrags standen nicht in der Frage und gelten erst mit dieser Antwort:
 sich ihm in Lauf 1 höchstens zweimal in den Weg stellen, ihn in Lauf 2 einmal
 im Stand von Hand versetzen.
+
+### 10.44 Vorgabe: Türpaket bauen und in der Simulation prüfen (23.12.2026)
+
+Auf die Frage des Agenten „Soll ich das Türpaket jetzt bauen und in der
+Simulation prüfen (ohne Fahrt am Roboter)?“ hat Christopher am 23.12.2026
+geantwortet (wörtlich): „Türpaket bauen“. Vorgeschlagen war: ein letztes
+Paket für die Küchentür (Messung berichtigen, bei einer Klemme zurücksetzen
+und neu ansetzen, nie ohne Einparken durch eine enge Tür); Christopher klebt
+das dünne Gummiband über die ganze Breite der Schwelle und beide Kanten;
+danach **30 Durchfahrten** aus Labor, Wohnzimmer und Flur. Ab 28 ohne Hilfe
+ist die Tür erledigt; unter 25 hören wir an dieser Tür mit der Software auf
+und ändern etwas Mechanisches. **Freigegeben ist damit nur Bau und
+Simulation; jede Fahrt braucht eine neue Freigabe.**
+
+Alle drei Teile wirken nur mit `--annaeherung`, der dritte nur zusammen mit
+`--freikommen`. Keine Werte dieser Wohnung im Code (10.14).
+
+**Teil 1, Messung (0b396ac, nachgebessert am 23.12.2026).** Die Grenze neben
+der Karte gilt jetzt für die Mitte der Lücke, nicht mehr für ihre Ränder, und
+beträgt 20 statt 10 cm. Am Parkpunkt misst er im Stand, bevor er losfährt
+(höchstens 3 s). Fällt unterwegs eine Messung aus, gilt die zuletzt gemessene
+Linie dieser Tür, nicht die der Karte. **Neu nach der ersten Simulation:**
+Rutscht er an der Schwelle, merken es die Räder nicht, und die Ortung liegt
+danach 6 bis 16 cm daneben (2.50). Der Laser misst die Tür dann trotzdem
+richtig, aber jede Prüfung gegen die Karte schlägt fehl. Darum gilt auf der
+gemessenen Linie **der Laser statt der Karte**; geprüft wird dort nur noch, ob
+etwas im Weg steht, das nicht zur Karte gehört.
+
+**Rutschen mitten in der Tür (neu, 23.12.2026).** In der Tür vergleicht er die
+Linie des Wegs mit der gemessenen schon ab 1 cm (davor ab 2 cm) und lenkt
+sofort gegen, ab 1 cm doppelt so weit, wie er daneben steht: Bei kleinen
+Abweichungen greift der Regler sonst kaum zu. Wie weit das geht, rechnet er mit
+den Laserpunkten nach: Liegt die Zarge noch neben dem Bug, ist die Drehung frei;
+liegt sie neben dem Heck, drückte die Drehung es dagegen. Er lenkt so weit, wie
+um die gepolsterte Kontur noch 1 cm bleibt. Der erste Versuch („Querlage
+halten“) war schlechter als die alte Software und ist verworfen (2.50).
+
+**Teil 2, enge Tür nur gerade (189faf1).** Durch Türen unter 0,72 m (Breite
+laut Karte; darüber kam der normale Regler in der Simulation immer durch) fährt
+er nur noch gerade auf der Türachse. Steht etwas im Weg, das nicht zur Karte
+gehört, wartet er; steht er schon zur Tür gedreht darin oder dicht davor,
+fährt er von dort gerade hindurch. **Ausnahmen, dort fährt der normale Regler:**
+wenn schon die Karte kein Einparken zulässt (kein Platz zum Drehen, zwei Türen
+dicht hintereinander, Ziel gleich hinter der Tür); und wenn er schon im
+Türrahmen steht, dabei mehr als 20° schräg oder ohne brauchbare Messung (dort
+kann er weder wenden noch gerade hindurch).
+
+**Woran er etwas Neues in der Tür erkennt.** Weil die Ortung bis zu 20 cm
+daneben liegen darf, zählt in der Kostenkarte erst als neu, was mehr als 20 cm
+von jeder Wand der Karte entfernt ist. Wer dicht an der Zarge steht, fällt
+dort nicht auf. Den zeigt die **gemessene Breite** der Tür: An 27 leeren Türen
+dreier Grundrisse war sie am Parkpunkt höchstens 6 cm kleiner als auf der Karte
+und während der Anfahrt höchstens 6 cm kleiner als am Parkpunkt. Mehr als 8 cm
+schmaler heißt: Dort steht etwas, er wartet. Wer schon dasteht, bevor er
+misst, fällt im Vergleich mit der Karte auf. Passt er noch hindurch und bleibt
+es 20 s so, fährt er (sonst wartete er an einer Tür, die schmaler ist als auf
+der Karte, für immer), setzt dort aber nicht mehr zurück. Passt er nicht mehr
+hindurch, wartet er ohne Frist. Eine Lücke, die mehr als 12 cm breiter ist als
+die Tür der Karte, ist keine Messung (jemand davor verdeckt eine Zarge).
+**Bleibt unerkannt:** wer vor der Tür dicht neben der Anfahrt steht und
+höchstens 20 cm von einer Wand entfernt ist; dort hält nur der
+Kollisionsmonitor.
+
+**Zweiter Rechenweg des Planers (neu nach der Simulation, eigener Commit).**
+Der Planer von Nav2 findet von einzelnen Stellen aus keinen Weg, obwohl es
+einen gibt (am Roboter in K-6j, in der Simulation in 19 von 116 Läufen), und
+zwar jedes Mal wieder, solange Amadeus dort steht. Bisher fuhr er dann einfach
+auf dem normalen Weg los. Seit er an einer engen Tür wartet, statt dem normalen
+Weg zu folgen, stünde er dort für immer; in der Simulation ist das zweimal
+geschehen. Findet der erste keinen Weg, fragt der Türplaner jetzt sofort
+denselben Planer ohne die Abkürzung A* (`GridBasedVoll` in
+`nav2_annaeherung.yaml`). Der erste bleibt, wie er ist: Im August fand am
+Roboter A* den Weg und der volle Rechenweg nicht, in der Simulation war es
+umgekehrt.
+
+**Teil 3, zurück aus der Klemme (Schutzbereich).** Hält der Kollisionsmonitor
+Amadeus auf dem geraden Stück 2 s lang fast ganz an, obwohl Nav2 fahren will
+(der Auslöser aus 10.23), und steht nichts Neues in der Tür, setzt er von
+selbst gerade zurück und fährt neu an: 1 bis 4 cm versetzt, von der Seite weg,
+an der es klemmte (zusammen höchstens 8 cm neben der gemessenen Linie; der
+Versatz gilt erst, wenn er mindestens 3 cm zurückgekommen ist).
+
+- **Nur an einer engen Tür:** Der Türplaner sagt mit jeder Antwort an den Baum
+  dazu, ob Amadeus hier zurücksetzen darf (`/tuerweg/rueckzug_json`): Er fährt
+  gerade durch eine Tür, vor der er eingeparkt hat (unter 0,80 m), oder steht
+  höchstens 1,1 m vor oder 0,6 m hinter der Mitte einer Tür unter 0,72 m auf
+  seinem Weg; und weder in der Tür noch bis 35 cm vor ihm steht etwas Neues.
+  Ohne diese Erlaubnis, höchstens 6 s alt, setzt er nicht zurück. An anderen
+  Stellen wartet er wie bisher.
+- **Wohin er zurück darf:** Es gilt Christophers Bedingung aus 10.15 („nur
+  rückwärts fahren, wenn er zuvor den Bereich passiert hat“). Bisher verlangte
+  die Regel dafür eine gerade Kette hinter ihm. Er dreht aber am Parkpunkt und
+  schwenkt unterwegs ein; von 127 nachgerechneten Klemmen vor einer Tür hätte
+  sie 25-mal zurück gelassen. Jetzt zählt die **Fläche, die sein Gehäuse in den
+  letzten 25 s wirklich überstrichen hat**: Das ganze Heck muss auf dem ganzen
+  Rückweg darin bleiben, höchstens 2 cm daneben (geplant mit 0,85 cm, der Rest
+  ist Reserve für Schräglauf und Anhalten). Damit geht es in 117 von 127
+  Klemmen, im Mittel 12 bis 19 cm. **Die 2 cm gelten nach den Rädern.** Rutscht
+  er an der Schwelle, merken sie es nicht; dieser Versatz kommt dazu, in der
+  Simulation bis 4 cm. Drehen die Räder durch, kommt er weniger weit zurück,
+  als sie zählen.
+- **Wie:** nur gerade, 0,0196 m/s (halb so schnell wie bisher), mindestens 8,
+  höchstens 24 cm (tatsächlich bis etwa 22, er hält vorher an); höchstens 2-mal
+  an einer Stelle, 4-mal je Fahrt (10.15). Ohne solche Fläche oder mit etwas am
+  Gehäuse setzt er nicht zurück. Mit `--weiterfahren` wartet er dann und
+  versucht es wieder; ohne endet die Fahrt mit einer Meldung in der App.
+- **Kollisionsmonitor:** Ab 3 Laserpunkten in der gepolsterten Kontur hält er
+  jede Bewegung an, auch die vom Hindernis weg (in einer Klemme von K-6w lagen
+  dort 5). Wiederverwendet wird die Lösung der Hauptlinie (Knoten
+  `monitor_kontur`, am Roboter gelaufen in W-1 und SH-9): Nur während eines
+  frischen Befehls „gerade rückwärts“ zählt allein, was hinter der Mitte
+  liegt. Der zweite Schutz (`StopKontur`) reicht dafür **immer**, auch
+  vorwärts, nur noch bis zum Gehäuse statt bis zum Polster; ein fester Bereich
+  lässt sich nicht umschalten. Damit vorwärts nichts fehlt, sendet der
+  Kollisionsmonitor mit jedem Fahrbefehl die Kontur, mit der er eben gerechnet
+  hat (`/kollisionsmonitor_sicht`, so auch in W-1), und das Fahrtor lässt
+  vorwärts und drehend nur durch, solange das frisch die **volle** ist. Fällt
+  `monitor_kontur` oder der Monitor aus, oder kommt die Kontur bei ihm nicht
+  an, bleibt Amadeus nach höchstens 0,5 s stehen.
+- **Nach hinten sieht er nichts** (Mast; der Laser reicht seitlich bis 146°).
+  Wer hinter ihm auf der eben befahrenen Fläche steht, wird nicht erkannt.
+- Das gebogene Zurücksetzen (10.26) bleibt aus: am Boden nie geprüft, und in
+  der Simulation zog der Wächter nach 3 von 20 gebogenen Rückfahrten die
+  Standortfreigabe zurück (offen).
+- Die Sperre „Freikommen nicht mit Antrieb“ (Entscheidung 4.10) ist gelöst: Die
+  verlangte Probe rückwärts ist gefahren (aufgebockt K-6r, am Boden K-6s).
+
+**Gegenprüfung (23.12.2026).** Ein unabhängiger Prüfer hat zweimal
+durchgesehen. Zuerst neun Punkte, zwei davon ernst: Auf der gemessenen Linie
+prüfte nichts, ob jemand zwischen Amadeus und der Tür steht, und niemand prüfte,
+ob die Kontur beim Kollisionsmonitor auch ankommt. Beim zweiten Mal waren
+Schutzteil, Vorzeichen und Rahmen in Ordnung; drei mittlere Punkte (nach 20 s
+wäre er auf jemanden zugefahren, der die Tür versperrt; wer schon dastand,
+zählte als Zarge; an Türen von 0,72 bis 0,80 m fehlte die Erlaubnis zum
+Zurücksetzen) und kleinere sind behoben. Einer davon betrifft auch die
+bisherige Messung: Der Scan, bis 0,5 s alt, wurde mit der jetzigen Lage
+verrechnet; dreht Amadeus dabei, wandert die gemessene Tür mit (bei 0,3 s rund
+5 cm auf 90 cm). Jetzt gilt die Lage zum Zeitpunkt des Scans. Der zweite
+Rechenweg des Planers kam erst danach dazu; ihn prüfen Tests und Simulation,
+der Prüfer hat ihn nicht gesehen.
+
+**Bedingungen für eine spätere Fahrt** (Vorschlag, nicht freigegeben): Amadeus
+setzt dann **von selbst** bis zu 24 cm zurück; niemand hinter ihm, nichts
+hinter ihm abstellen, Funk-Not-Halt in der Hand. Vorher Build, Tests und ein
+Start ohne Antrieb mit `--zustand`.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

@@ -526,6 +526,23 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 23.12.2026, Handkartierung **Türpaket** (nur Cloud, KONZEPT 10.44,
+2.50): Auf dem Jetson ist nichts geändert; dort liegt weiter das Release
+`k6w-20261222_2139`. Neu im Repository und nur mit Schaltern wirksam (Vorgabe
+aus): mit `annaeherung:=true` die berichtigte Messung enger Türen, das Fahren
+nur auf der Türachse und im `planner_server` ein zweiter Rechenweg
+(`GridBasedVoll`, `nav2_annaeherung.yaml`); mit `annaeherung:=true` **und**
+`freikommen:=true` (bisher nicht zusammen erprobt) zusätzlich der Knoten
+`monitor_kontur`, das Overlay `kollisionsmonitor_annaeherung_zurueck.yaml` und
+der Parameter `freikommen_annaeherung` des Fahrtors. Hardwarewirkung: Amadeus
+setzt dann in einer Klemme an einer engen Tür von selbst bis zu 24 cm gerade
+zurück. **Neu auch ohne `annaeherung`:** `freikommen:=true` ist mit Antrieb
+nicht mehr gesperrt, weil die Antriebsprobe rückwärts belegt ist (K-6r, K-6s).
+Beim ersten Build zu prüfen: Start ohne Antrieb mit beiden Schaltern und
+`--zustand` (Kontur vom Knoten zum Kollisionsmonitor, seine Meldung
+`/kollisionsmonitor_sicht` zum Fahrtor, StopKontur am Gehäuse). Rückfall: ohne
+`--freikommen` und `--annaeherung` starten oder `k6w.env` verwenden.
+
 Nachtrag 22./23.12.2026, Handkartierung **K-6w** (21:34 bis etwa 00:20, **mit
 Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `d399d1d` auf
 `23f4cd8`; neues Release `~/.local/share/amadeus/releases/k6w-20261222_2139`
