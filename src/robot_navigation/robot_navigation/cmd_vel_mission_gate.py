@@ -9,7 +9,7 @@ import time
 import rclpy
 from rclpy.time import Time
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PolygonStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Odometry
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy._rclpy_pybind11 import RCLError
@@ -30,6 +30,8 @@ from robot_navigation import turn_area
 from robot_navigation import freikommen_spur
 from robot_navigation import freikommen_gleichlauf
 from robot_navigation import freikommen_weg
+from robot_navigation.monitor_kontur import VOLL_PUNKTE as MONITOR_VOLL_PUNKTE
+from robot_navigation.rueckfahr_kontur import kontur_punkte
 from robot_navigation.localization_contract import (
     CONTINUITY_EPOCH_MAX_AGE_S, decode_continuity_epoch)
 
@@ -789,6 +791,27 @@ FREIKOMMEN_FRIST_RESERVE_S = 1.5
 FREIKOMMEN_HALTEBEREICH = ((0.43, 0.25), (0.43, -0.25), (0.31, -0.25),
                            (0.31, 0.25))
 FREIKOMMEN_HALT_MEHR_ALS = 3
+# Paket Annaeherung (Parameter freikommen_annaeherung, KONZEPT 10.44): Dort hat
+# der Kollisionsmonitor keinen Haltebereich vor der Kontur; eine gerade
+# Rueckfahrt laesst er zu, solange hinter Amadeus frei ist (Kontur vom Knoten
+# monitor_kontur). Nur mit mehr als 3 Punkten im Gehaeuse selbst haelt sein
+# fester Bereich StopKontur alles an (kollisionsmonitor_annaeherung_zurueck.yaml,
+# ein Vertragstest vergleicht); dann gibt es auch hier keine Rueckfahrt.
+FREIKOMMEN_KOERPER = (
+    (freikommen_spur.BUG_M, freikommen_spur.HALBE_BREITE_M),
+    (freikommen_spur.BUG_M, -freikommen_spur.HALBE_BREITE_M),
+    (-freikommen_spur.HECK_M, -freikommen_spur.HALBE_BREITE_M),
+    (-freikommen_spur.HECK_M, freikommen_spur.HALBE_BREITE_M))
+# Der Monitor prueft im Paket gegen die Kontur, die monitor_kontur schickt: die
+# volle, ausser bei gerader Rueckfahrt. Faellt der Knoten aus, bliebe die
+# letzte gueltig, schlimmstenfalls die der Rueckfahrt ohne den Bereich vorn;
+# kaeme bei ihm keine an, pruefte er gar nichts, und sein fester Bereich haelt
+# hier erst am Gehaeuse. Darum gilt, was der Monitor selbst meldet: Bei jedem
+# Fahrbefehl (das Tor sendet auch im Stand mit 20 Hz) schickt er die Kontur,
+# gegen die er eben geprueft hat (visualize). Vorwaerts und drehen geht nur,
+# solange das frisch die volle ist (zehn Perioden Spiel).
+FREIKOMMEN_KONTUR_THEMA = '/kollisionsmonitor_sicht'
+FREIKOMMEN_KONTUR_ALTER_S = 0.5
 FREIKOMMEN_STAND_SCHEMA = 'fahrtor_freikommen.v1'
 FREIKOMMEN_STAND_PERIODE_S = 0.2
 # Anlauf-Sicherung (KONZEPT 10.19 Befund, 10.20 b; freikommen_gleichlauf):
@@ -850,6 +873,38 @@ def freikommen_checked(value, require_localization, allow_explore,
             'allow_freikommen:=true verlangt require_near_field:=true oder '
             'room_motion_without_near_field:=true')
     return True
+
+
+def freikommen_annaeherung_checked(value, allow_freikommen, gebogen):
+    """Schalter freikommen_annaeherung beim Start pruefen (sonst kein Start).
+
+    true nur mit allow_freikommen true und ohne die gebogene Rueckfahrt (deren
+    Regeln rechnen mit dem Haltebereich StopVorne). Mit false keine neue
+    Bedingung.
+    """
+    if not isinstance(value, bool):
+        raise ValueError('freikommen_annaeherung muss true oder false sein')
+    if not value:
+        return False
+    if allow_freikommen is not True:
+        raise ValueError(
+            'freikommen_annaeherung:=true verlangt allow_freikommen:=true')
+    if gebogen is not False:
+        raise ValueError(
+            'freikommen_annaeherung:=true verlangt allow_freikommen_gebogen:=false')
+    return True
+
+
+def kontur_ist_voll(punkte):
+    """Ist das die volle gepolsterte Kontur (monitor_kontur.VOLL_PUNKTE)?"""
+    voll = kontur_punkte(MONITOR_VOLL_PUNKTE)
+    try:
+        werte = [(float(p[0]), float(p[1])) for p in punkte]
+    except (TypeError, ValueError, IndexError):
+        return False
+    return (len(werte) == len(voll)
+            and all(abs(a - c) <= 1e-3 and abs(b - d) <= 1e-3
+                    for (a, b), (c, d) in zip(werte, voll)))
 
 
 # HWT-Sperre ohne Erkunder loesen (Raumfahrt, KONZEPT 10.22, 14.12.2026).
@@ -1171,12 +1226,12 @@ def freikommen_anfrage_lesen(text):
     return nummer
 
 
-def freikommen_values_valid(values):
-    """Nur gerade rueckwaerts: -0,036 <= v <= 0, alle anderen Anteile 0."""
+def freikommen_values_valid(values, hoechstens_mps=FREIKOMMEN_MAX_RUECK_MPS):
+    """Nur gerade rueckwaerts: -hoechstens <= v <= 0, alle anderen Anteile 0."""
     if not _values_finite(values):
         return False
     linear_x = values[0]
-    return (-FREIKOMMEN_MAX_RUECK_MPS - 1e-9 <= linear_x <= 1e-9
+    return (-hoechstens_mps - 1e-9 <= linear_x <= 1e-9
             and all(abs(value) <= 1e-9 for value in values[1:]))
 
 
@@ -1273,13 +1328,14 @@ def freikommen_authorized(**kwargs):
     return freikommen_sperrgrund(**kwargs) == ''
 
 
-def freikommen_frist_s(zulaessig_m):
+def freikommen_frist_s(zulaessig_m, tempo_mps=FREIKOMMEN_MAX_RUECK_MPS):
     """Hoechste Dauer einer Aktivierung (FREIKOMMEN_FRIST_RESERVE_S)."""
-    return (float(zulaessig_m) / FREIKOMMEN_MAX_RUECK_MPS
+    return (float(zulaessig_m) / tempo_mps
             + FREIKOMMEN_OHNE_FORTSCHRITT_S + FREIKOMMEN_FRIST_RESERVE_S)
 
 
-def freikommen_lauf_sperrgrund(now, aktiv_seit, zulaessig_m, fortschritt_at):
+def freikommen_lauf_sperrgrund(now, aktiv_seit, zulaessig_m, fortschritt_at,
+                               tempo_mps=FREIKOMMEN_MAX_RUECK_MPS):
     """Grenzen einer laufenden Rueckfahrt: Frist und Fortschritt; leer: frei.
 
     Nicht endliche oder fehlende Zeiten sperren (fail-closed).
@@ -1288,7 +1344,7 @@ def freikommen_lauf_sperrgrund(now, aktiv_seit, zulaessig_m, fortschritt_at):
     if any(isinstance(w, bool) or not isinstance(w, (int, float))
            or not math.isfinite(w) for w in werte):
         return 'zeit'
-    if now - aktiv_seit > freikommen_frist_s(zulaessig_m):
+    if now - aktiv_seit > freikommen_frist_s(zulaessig_m, tempo_mps):
         return 'zeit'
     if now - fortschritt_at > FREIKOMMEN_OHNE_FORTSCHRITT_S:
         return 'ohne_fortschritt'
@@ -1522,6 +1578,13 @@ class CmdVelMissionGate(Node):
         self.declare_parameter(
             'allow_freikommen_gebogen', False,
             descriptor=ParameterDescriptor(read_only=True))
+        # Freikommen im Paket Annaeherung (KONZEPT 10.44): Flaechenregel und
+        # eigene Grenzen (freikommen_gleichlauf.ART_FLAECHE), kein Haltebereich
+        # vor der Kontur, vorwaerts und drehen nur mit frischer voller Kontur des
+        # Kollisionsmonitors. Vorgabe false, nur beim Start setzbar.
+        self.declare_parameter(
+            'freikommen_annaeherung', False,
+            descriptor=ParameterDescriptor(read_only=True))
         # HWT-Sperre ohne Erkunder loesen (Raumfahrt, KONZEPT 10.22); nur
         # beim Start setzbar, Vorgabe false: wie vorher.
         self.declare_parameter(
@@ -1643,6 +1706,10 @@ class CmdVelMissionGate(Node):
         self._allow_freikommen_gebogen = freikommen_gebogen_checked(
             self.get_parameter('allow_freikommen_gebogen').value,
             self._allow_freikommen)
+        self._freikommen_annaeherung = freikommen_annaeherung_checked(
+            self.get_parameter('freikommen_annaeherung').value,
+            self._allow_freikommen, self._allow_freikommen_gebogen)
+        self._monitor_kontur_at = None      # letzte volle Kontur des Monitors
         self._hwt_release_without_explorer = hwt_release_checked(
             self.get_parameter('hwt_release_without_explorer').value,
             self._allow_explore, self._allow_localization_search,
@@ -2301,22 +2368,33 @@ class CmdVelMissionGate(Node):
             String, continuity_topic, self._on_continuity, 10)
         self.create_subscription(
             Odometry, FREIKOMMEN_RAD_THEMA, self._on_freikommen_rad, 10)
+        art = self._freikommen_art()
+        if art.flaeche:
+            self.create_subscription(
+                PolygonStamped, FREIKOMMEN_KONTUR_THEMA, self._on_monitor_kontur, 10)
         self.get_logger().warn(
-            'FREIKOMMEN freigegeben (allow_freikommen): nur gerade rueckwaerts '
-            f'bis {FREIKOMMEN_MAX_RUECK_MPS:.3f} m/s ueber {command_topic}, '
+            'FREIKOMMEN freigegeben (allow_freikommen'
+            + (', freikommen_annaeherung' if art.flaeche else '')
+            + '): nur gerade rueckwaerts '
+            f'bis {art.tempo_mps:.3f} m/s ueber {command_topic}, '
             f'nur in einer laufenden Raumfahrt ({FREIKOMMEN_PHASE}) mit '
             'bestaetigter Lage und gueltiger Kennung der Stetigkeit '
-            f'({continuity_topic}), nur aus dem Stillstand, nur auf der eben '
-            'vorwaerts gefahrenen Spur, hoechstens '
-            f'{freikommen_spur.RUECK_MAX_M:.2f} m, '
+            f'({continuity_topic}), nur aus dem Stillstand, nur '
+            + ('dorthin, wo sein Gehaeuse eben beim Vorwaertsfahren war, '
+               if art.flaeche else 'auf der eben vorwaerts gefahrenen Spur, ')
+            + f'hoechstens {art.max_m:.2f} m, '
             f'{FREIKOMMEN_MAX_JE_STELLE} je Stelle und '
-            f'{FREIKOMMEN_MAX_JE_FAHRT} je Fahrt, nie bei belegtem '
-            'Haltebereich. Anlauf hoechstens '
+            f'{FREIKOMMEN_MAX_JE_FAHRT} je Fahrt, nie bei '
+            + ('Laserpunkten im Gehaeuse' if art.flaeche else 'belegtem Haltebereich')
+            + '. Anlauf hoechstens '
             f'{freikommen_gleichlauf.ANLAUF_MAX_MPS:.3f} m/s, bis beide Raeder '
             f'folgen ({FREIKOMMEN_RAD_THEMA}); jede Ecke hoechstens '
-            f'{freikommen_gleichlauf.ECKE_MAX_M * 1000:.0f} mm neben der Spur, '
-            f'Gehaeuse hoechstens {freikommen_gleichlauf.TEMPO_MAX_MPS:.3f} m/s. '
-            'Hinter Amadeus sieht der Laser nichts.')
+            f'{art.ecke_m * 1000:.0f} mm neben '
+            + ('der geraden Rueckfahrt, ' if art.flaeche else 'der Spur, ')
+            + f'Gehaeuse hoechstens {freikommen_gleichlauf.TEMPO_MAX_MPS:.3f} m/s. '
+            'Hinter Amadeus sieht der Laser nichts.'
+            + (f' Vorwaerts und drehen nur mit frischer voller Kontur auf '
+               f'{FREIKOMMEN_KONTUR_THEMA}.' if art.flaeche else ''))
         if getattr(self, '_allow_freikommen_gebogen', False) is True:
             self._setup_freikommen_gebogen()
 
@@ -2357,6 +2435,46 @@ class CmdVelMissionGate(Node):
 
     def _freikommen_on(self):
         return getattr(self, '_allow_freikommen', False) is True
+
+    def _freikommen_art(self):
+        """Grenzen der geraden Rueckfahrt (freikommen_gleichlauf.Rueckfahrtart)."""
+        return (freikommen_gleichlauf.ART_FLAECHE
+                if getattr(self, '_freikommen_annaeherung', False) is True
+                else freikommen_gleichlauf.ART_SPUR)
+
+    def _on_monitor_kontur(self, message):
+        """Kontur, gegen die der Kollisionsmonitor eben geprueft hat (von ihm selbst).
+
+        Gemerkt wird die Zeit der letzten vollen Kontur im Rahmen des
+        Roboters; jede andere (Rueckfahrt, leer, unlesbar) loescht sie.
+        """
+        try:
+            voll = (message.header.frame_id.lstrip('/') == self._base_frame
+                    and kontur_ist_voll([(p.x, p.y) for p in message.polygon.points]))
+        except AttributeError:
+            voll = False
+        self._monitor_kontur_at = time.monotonic() if voll else None
+
+    def _monitor_kontur_ok(self, now):
+        """Vorwaerts und drehen nur, wenn der Monitor frisch die volle Kontur hat
+        (nur im Paket Annaeherung mit Freikommen; sonst immer)."""
+        if getattr(self, '_freikommen_annaeherung', False) is not True:
+            return True
+        return _fresh_at(getattr(self, '_monitor_kontur_at', None), now,
+                         FREIKOMMEN_KONTUR_ALTER_S)
+
+    def _monitor_kontur_melden(self, now):
+        """Hinweis im Protokoll (hoechstens alle 5 s): Ein Fahrbefehl liegt an, aber
+        die volle Kontur fehlt. Kurz nach einer Rueckfahrt ist das der Normalfall
+        (monitor_kontur schickt noch 0,3 s die Kontur der Rueckfahrt)."""
+        seit = getattr(self, '_monitor_kontur_fehlt_seit', None)
+        if seit is None:
+            self._monitor_kontur_fehlt_seit = now
+        elif now - seit >= FREIKOMMEN_KONTUR_ALTER_S:
+            self._monitor_kontur_fehlt_seit = now + 5.0
+            self.get_logger().warn(
+                'Fahrtor zu: Der Kollisionsmonitor rechnet nicht frisch mit der vollen '
+                f'Kontur ({FREIKOMMEN_KONTUR_THEMA}; Kontur vom Knoten monitor_kontur).')
 
     def _freikommen_current_epoch(self, now):
         """Jetzt gueltige Kennung der Stetigkeit oder None."""
@@ -2440,7 +2558,8 @@ class CmdVelMissionGate(Node):
                 self._freikommen_command = message
                 self._freikommen_command_time = now
                 return
-            if not freikommen_values_valid(values):
+            hoechstens = self._freikommen_art().tempo_mps
+            if not freikommen_values_valid(values, hoechstens):
                 self._freikommen_command = Twist()
                 self._freikommen_command_time = None
                 if self._freikommen_active:
@@ -2449,7 +2568,7 @@ class CmdVelMissionGate(Node):
                 _null_ausgeben(self)
                 self.get_logger().error(
                     'Freikommen-Befehl verworfen: nur gerade rueckwaerts bis '
-                    f'{FREIKOMMEN_MAX_RUECK_MPS:.3f} m/s ohne Drehung ist '
+                    f'{hoechstens:.3f} m/s ohne Drehung ist '
                     'erlaubt.')
                 return
             self._freikommen_command = message
@@ -2555,16 +2674,17 @@ class CmdVelMissionGate(Node):
                 if math.hypot(x - px, y - py) >= FREIKOMMEN_FORTSCHRITT_M:
                     self._freikommen_progress = (x, y, now)
                 if self._freikommen_coasting_since is None:
+                    art = self._freikommen_art()
                     # Weggrenze: Ziel = zulaessig minus zwei Anhaltewege
                     if (self._freikommen_driven_m >= self._freikommen_allowed_m
-                            - 2.0 * freikommen_spur.ANHALTEWEG_M):
+                            - 2.0 * art.anhalteweg_m):
                         self._freikommen_end(now, 'weg')
                     elif not freikommen_spur.auf_kette(
                             self._freikommen_chain, start, x, y, yaw):
                         self._freikommen_end(now, 'abweichung')
                     elif (freikommen_spur.eckenabstand_m(
                             self._freikommen_chain, start, x, y, yaw)
-                            > freikommen_gleichlauf.ECKE_MAX_M):
+                            > art.ecke_m):
                         self._freikommen_end(now, freikommen_spur.GRUND_ECKE)
                 return
             if v < -FREIKOMMEN_RUHE_MPS:
@@ -2589,7 +2709,8 @@ class CmdVelMissionGate(Node):
             self._freikommen_error(now, error)
 
     def _freikommen_on_scan(self, now, message):
-        """Plausibler Scan und Punkte im Haltebereich StopVorne."""
+        """Plausibler Scan und Punkte im Haltebereich StopVorne (im Paket
+        Annaeherung: im Gehaeuse, FREIKOMMEN_KOERPER)."""
         try:
             self._freikommen_scan_at = None
             self._freikommen_halt_points = None
@@ -2606,7 +2727,9 @@ class CmdVelMissionGate(Node):
                 return
             points = haltebereich_punkte(
                 message.ranges, message.angle_min, message.angle_increment,
-                message.range_min, message.range_max, laser)
+                message.range_min, message.range_max, laser,
+                polygon=(FREIKOMMEN_KOERPER if self._freikommen_art().flaeche
+                         else FREIKOMMEN_HALTEBEREICH))
             self._freikommen_halt_points = points
             self._freikommen_scan_at = now
             if points > FREIKOMMEN_HALT_MEHR_ALS:
@@ -2676,6 +2799,7 @@ class CmdVelMissionGate(Node):
         """
         if self._freikommen_gebogen_on():
             return self._gebogen_tick(now, estop_clear, hwt_ready, nav_fresh)
+        art = self._freikommen_art()
         spur = self._freikommen_spur
         status_fresh = _fresh_at(self._status_time, now, self._status_timeout)
         localization_ok = localization_motion_authorized(
@@ -2701,7 +2825,7 @@ class CmdVelMissionGate(Node):
         wants = (
             _fresh_at(command_time, now, self._command_timeout)
             and (resume_at is None or command_time > resume_at)
-            and freikommen_values_valid(values)
+            and freikommen_values_valid(values, art.tempo_mps)
             and command.linear.x < -1e-9)
         if not wants:
             self._freikommen_attempted = False
@@ -2745,7 +2869,7 @@ class CmdVelMissionGate(Node):
             if not block and self._freikommen_coasting_since is None:
                 block = freikommen_lauf_sperrgrund(
                     now, self._freikommen_active_at, self._freikommen_allowed_m,
-                    self._freikommen_progress[2])
+                    self._freikommen_progress[2], art.tempo_mps)
             if block:
                 self._freikommen_end(now, block)
                 return None, wants
@@ -2794,12 +2918,12 @@ class CmdVelMissionGate(Node):
         # hoechstens eine Rechnung je Anfrage
         self._freikommen_attempted = True
         x, y, yaw = pose
-        # Zulaessig nur so weit, wie die Eckenpruefung waehrend der Fahrt auf
-        # der geraden Rueckfahrt zulaesst (sonst Abbruch ecke nach einem Bogen,
-        # obwohl Amadeus gerade faehrt; freikommen_spur.rueckweg_m).
-        allowed, reason, chain = spur.rueckweg_m(
-            x, y, yaw, now, ecke_max_m=freikommen_gleichlauf.ECKE_MAX_M)
-        if reason or allowed < freikommen_spur.ZUL_MIN_M:
+        # Kettenregel: zulaessig nur so weit, wie die Eckenpruefung waehrend der
+        # Fahrt auf der geraden Rueckfahrt zulaesst (sonst Abbruch ecke nach einem
+        # Bogen, obwohl Amadeus gerade faehrt; freikommen_spur.rueckweg_m).
+        # Flaechenregel (Paket Annaeherung): die Kette ist die gerade Rueckfahrt.
+        allowed, reason, chain = art.rueckweg(spur, x, y, yaw, now)
+        if reason or allowed < art.min_m - 1e-9:
             reason = reason or freikommen_spur.GRUND_SPUR_ZU_KURZ
             self._freikommen_block = reason
             if not spur.leer:
@@ -2829,8 +2953,8 @@ class CmdVelMissionGate(Node):
         self.get_logger().warn(
             f'Freikommen {self._freikommen_count} von {FREIKOMMEN_MAX_JE_FAHRT} '
             f'in dieser Fahrt: gerade rueckwaerts hoechstens {allowed:.2f} m '
-            f'(Ziel {allowed - 2.0 * freikommen_spur.ANHALTEWEG_M:.2f} m, '
-            f'Frist {freikommen_frist_s(allowed):.1f} s, ohne Fortschritt '
+            f'(Ziel {allowed - 2.0 * art.anhalteweg_m:.2f} m, '
+            f'Frist {freikommen_frist_s(allowed, art.tempo_mps):.1f} s, ohne Fortschritt '
             f'hoechstens {FREIKOMMEN_OHNE_FORTSCHRITT_S:.1f} s).')
         if block:
             # nur doppelt gesichert: die Pruefung oben laesst nichts Schnelleres zu
@@ -4050,8 +4174,15 @@ class CmdVelMissionGate(Node):
         estop_clear = estop_motion_authorized(
             self._estop_clear, self._estop_time, now, self._estop_timeout)
         order_stopped = CmdVelMissionGate._order_stopped(self)
+        # Paket Annaeherung mit Freikommen: Der Kollisionsmonitor prueft gegen
+        # die Kontur vom Knoten monitor_kontur; ohne frische volle Kontur faehrt
+        # hier nur die Rueckfahrt selbst
+        kontur_ok = CmdVelMissionGate._monitor_kontur_ok(self, now)
+        if kontur_ok:
+            self._monitor_kontur_fehlt_seit = None
         mission_authorized = (
             estop_clear
+            and kontur_ok
             and not order_stopped
             and hwt_motion_ready
             and self._motion_tf_authorized()
@@ -4070,13 +4201,15 @@ class CmdVelMissionGate(Node):
             now - self._command_time <= self._command_timeout
             and (getattr(self, '_hwt_resume_at', None) is None
                  or self._command_time > self._hwt_resume_at))
+        if not kontur_ok and command_fresh and _nonzero(self._command):
+            self._monitor_kontur_melden(now)
         search_authorized = (estop_clear and self._search_authorized(now)
-                             and hwt_motion_ready
+                             and kontur_ok and hwt_motion_ready
                              and self._near_quality_authorized(now))
         look_around = False
         if getattr(self, '_look_around_enabled', False) is True:
             self._look_around_expire(now)
-            look_around = (estop_clear and hwt_motion_ready
+            look_around = (estop_clear and kontur_ok and hwt_motion_ready
                            and self._look_around_authorized(now))
         freikommen_command, freikommen_wants = None, False
         freikommen_on = getattr(self, '_allow_freikommen', False) is True

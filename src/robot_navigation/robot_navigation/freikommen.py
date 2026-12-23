@@ -52,6 +52,18 @@ Ablauf je Anfrage (``FreikommenAblauf``, ROS-frei, unten; Entwurf 4):
    SUCCEEDED ``zurueckgesetzt`` (eine weitere Rueckfahrt waere erlaubt)
    oder ABORTED ``letzte_rueckfahrt`` (die Fahrt endet, Amadeus steht frei).
 
+Im Paket Annaeherung (Parameter ``annaeherung``, KONZEPT 10.44) ist der Anlass
+auch ``monitor``: Der Kollisionsmonitor hielt Nav2 an, obwohl es fahren wollte
+(``freikommen_befund.MonitorHalt``), hoechstens ``anfrage_frist_s`` her. Einen
+Haltebereich vor der Kontur gibt es dort nicht; gesperrt ist nur mit mehr als
+drei Laserpunkten im Gehaeuse selbst (``FREIKOMMEN_KOERPER``). Zurueck darf er
+nur, wenn der Tuerweg-Planer es kurz vorher erlaubt hat (Thema
+``/tuerweg/rueckzug_json``): Amadeus steht an einer engen Tuer seines Wegs, und
+vor ihm steht nichts, das nicht zur Karte gehoert (etwa eine Person); sonst
+``keine_engstelle``/``keine_enge_tuer``. Grenzen der
+Rueckfahrt: ``freikommen_gleichlauf.ART_FLAECHE`` (0,0196 m/s, hoechstens
+0,24 m, Regel des Fahrtors: nur dorthin, wo das Gehaeuse eben war).
+
 Der Endstand wird **vor** dem Ergebnis veroeffentlicht. Der Knoten wartet
 auf niemanden: Bei Abbruchwunsch, Ende der Raumfahrt und jedem Fehler
 sendet er Nullen und veroeffentlicht seinen Endstand, gleich ob der Baum
@@ -108,6 +120,7 @@ from robot_navigation.cmd_vel_mission_gate import (
     FREIKOMMEN_WEG_THEMA,
     FREIKOMMEN_HALT_MEHR_ALS,
     FREIKOMMEN_HALTEBEREICH,
+    FREIKOMMEN_KOERPER,
     FREIKOMMEN_MAX_JE_FAHRT,
     FREIKOMMEN_MAX_JE_STELLE,
     FREIKOMMEN_MAX_RUECK_MPS,
@@ -190,6 +203,17 @@ FORTSCHRITT_M = 0.01
 # Feste Groessen des Ablaufs
 STILLSTAND_FRIST_S = 2.0       # so lange wird auf 0,3 s Stillstand gewartet
 TOR_ANTWORT_S = 0.5            # so lange wartet der Knoten auf ``aktiv``
+# Gruende des Tors, die sich von selbst erledigen, sobald Amadeus ausgerollt ist
+# und der Regler schweigt: dann wartet er STILLSTAND_FRIST_S. In der Simulation
+# gab das Tor frei, waehrend der Knoten nach 0,5 s gerade aufgab.
+TOR_GLEICH_VORBEI = ('kein_stillstand', 'konflikt')
+# Erlaubnis des Tuerweg-Planers (tuerweg_planer.RUECKZUG_THEMA und -SCHEMA, ein
+# Test vergleicht). Er sendet sie mit jeder Antwort auf die Frage nach dem Weg;
+# der Baum ruft das Freikommen gleich danach oder nach hoechstens einem Warten
+# (3 s) und einem Plan (2 s).
+RUECKZUG_THEMA = '/tuerweg/rueckzug_json'
+RUECKZUG_SCHEMA = 'tuerweg_rueckzug.v1'
+RUECKZUG_ALTER_S = 6.0
 NULLEN = 5                     # Nullbefehle nach jedem Senden
 HALT_RUHE_S = 1.0              # nach den Nullen hoechstens so lange auf Ruhe
 DREHRING_SCANS = 3             # so viele Scans hintereinander frei
@@ -211,6 +235,8 @@ OHNE_FORTSCHRITT_GEBOGEN_S = 3.0
 # fest). Befund der Gegenpruefung vom 15.12.2026: sonst bis 19,8 s; die Grenze
 # kuerzt nur, wenn Stillstand und Antwort zusammen ueber 2,4 s dauern.
 GEBOGEN_ANFRAGE_FRIST_S = 18.4
+# Dieselbe Grenze fuer das Paket Annaeherung (dort wartet er am Tor laenger)
+ANNAEHERUNG_ANFRAGE_FRIST_S = GEBOGEN_ANFRAGE_FRIST_S
 # Gruende des Fahrtors bei einer abgelehnten Anfrage, die ein eigenes
 # Kennwort ergeben (sonst tor_gesperrt mit Grund).
 GEBOGEN_ANFRAGE_KENNWORT = {
@@ -229,6 +255,12 @@ START_LOG_GEBOGEN = (
     'vom Fahrtor). Nach hinten sieht er nichts: hinter ihm nichts abstellen, '
     'solange er an einer Engstelle steht.')
 
+START_LOG_ANNAEHERUNG = (
+    'FREIKOMMEN (Annaeherung): Haelt der Kollisionsmonitor Amadeus an einer '
+    'engen Tuer an, setzt er selbst kurz zurueck (gerade, hoechstens {strecke:.2f} m, '
+    '{tempo:.3f} m/s, nur wo sein Gehaeuse eben war, nur mit Erlaubnis des '
+    'Tuerweg-Planers, nur ueber den Eingang Freikommen des Fahrtors {thema}). Nach '
+    'hinten sieht er nichts: nicht hinter ihm stehen, nichts hinter ihm abstellen.')
 START_LOG = (
     'FREIKOMMEN: Amadeus setzt an einer Engstelle selbst kurz zurueck (gerade, '
     'hoechstens {strecke:.2f} m, {tempo:.3f} m/s, nur ueber den Eingang '
@@ -333,16 +365,28 @@ def tor_stand_lesen(text) -> Optional[dict]:
     return ergebnis
 
 
+def rueckzug_lesen(text) -> Optional[bool]:
+    """Erlaubnis des Tuerweg-Planers; None bei jedem Formfehler."""
+    try:
+        daten = json.loads(text)
+    except (ValueError, TypeError, RecursionError):
+        return None
+    if (not isinstance(daten, dict) or daten.get('schema') != RUECKZUG_SCHEMA
+            or not isinstance(daten.get('erlaubt'), bool)):
+        return None
+    return daten['erlaubt']
+
+
 class _Scan:
     __slots__ = ('zeit', 'gueltig', 'punkte', 'halt', 'rand', 'ring')
 
-    def __init__(self, zeit, punkte, rand_m, drehring_m):
+    def __init__(self, zeit, punkte, rand_m, drehring_m,
+                 haltebereich=FREIKOMMEN_HALTEBEREICH):
         self.zeit = zeit
         self.gueltig = punkte is not None
         self.punkte = punkte or []
         if self.gueltig:
-            self.halt = befund.punkte_im_haltebereich(
-                self.punkte, FREIKOMMEN_HALTEBEREICH)
+            self.halt = befund.punkte_im_haltebereich(self.punkte, haltebereich)
             self.rand = befund.punkte_im_rand(self.punkte, rand_m=rand_m)
             self.ring = befund.punkte_im_drehring(self.punkte, ring_m=drehring_m)
         else:
@@ -373,15 +417,27 @@ class FreikommenAblauf:
                  stillstand_s=STILLSTAND_S,
                  ohne_fortschritt_s=OHNE_FORTSCHRITT_S,
                  fortschritt_m=FORTSCHRITT_M, drehring_m=befund.DREHRING_M,
-                 gebogen=False):
+                 gebogen=False, annaeherung=False):
         if not isinstance(gebogen, bool):
             raise ValueError('gebogen muss true oder false sein')
+        if not isinstance(annaeherung, bool):
+            raise ValueError('annaeherung muss true oder false sein')
+        if gebogen and annaeherung:
+            raise ValueError('annaeherung nur mit gerader Rueckfahrt (gebogen false)')
         self.gebogen = gebogen
+        # Paket Annaeherung (KONZEPT 10.44): eigene Grenzen, eigener Anlass
+        self.annaeherung = annaeherung
+        self.art = (freikommen_gleichlauf.ART_FLAECHE if annaeherung
+                    else freikommen_gleichlauf.ART_SPUR)
+        self.haltebereich = FREIKOMMEN_KOERPER if annaeherung else FREIKOMMEN_HALTEBEREICH
+        self.monitor = befund.MonitorHalt(befund.MONITOR_FENSTER_KNOTEN_S)
+        self._rueckzug_seit = None          # letzte Erlaubnis des Tuerweg-Planers
         self.befehl_mps = _positive(befehl_mps, 'befehl_mps')
         if self.befehl_mps > FREIKOMMEN_MAX_RUECK_MPS + 1e-12:
             raise ValueError(
                 f'befehl_mps hoechstens {FREIKOMMEN_MAX_RUECK_MPS} m/s (Grenze des '
                 'Fahrtors)')
+        self.befehl_mps = min(self.befehl_mps, self.art.tempo_mps)
         self.rand_m = _positive(rand_m, 'rand_m')
         if (isinstance(punkte_mehr_als, bool) or not isinstance(punkte_mehr_als, int)
                 or punkte_mehr_als < 0):
@@ -491,12 +547,14 @@ class FreikommenAblauf:
             self._bahn.append((now, x, y, yaw))
         while self._bahn and now - self._bahn[0][0] > self.gesperrt_fenster_s + 1.0:
             self._bahn.popleft()
+        if self.annaeherung:
+            self.monitor.lage(x, y, yaw, now)
         if self._in_fahrt:
             self.stellen.fortschritt(x, y)
 
     def scan(self, now, punkte):
         """Punkte eines plausiblen Scans (base_link) oder None (nicht plausibel)."""
-        eintrag = _Scan(now, punkte, self.rand_m, self.drehring_m)
+        eintrag = _Scan(now, punkte, self.rand_m, self.drehring_m, self.haltebereich)
         self._scans.append(eintrag)
         if self.zustand == 'faehrt_zurueck' and self._aktiv:
             self._ring_frei = self._ring_frei + 1 if eintrag.ring == 0 else 0
@@ -512,6 +570,7 @@ class FreikommenAblauf:
         if laeuft and (not self._in_fahrt or kommando != self._fahrt_kommando):
             self.fahrt += 1
             self.verlauf.neue_fahrt()
+            self.monitor.neue_fahrt()
             self.stellen.neue_fahrt()
             self._bahn.clear()
         self._in_fahrt = laeuft
@@ -522,6 +581,22 @@ class FreikommenAblauf:
 
     def tor_befehl(self, now, v, w):
         self.verlauf.tor(v, w, now)
+
+    def rueckzug(self, now, text):
+        """Erlaubnis des Tuerweg-Planers; ein Nein oder Unlesbares loescht sie."""
+        self._rueckzug_seit = now if rueckzug_lesen(text) is True else None
+
+    def _rueckzug_erlaubt(self, now):
+        return (self._rueckzug_seit is not None
+                and 0.0 <= now - self._rueckzug_seit <= RUECKZUG_ALTER_S)
+
+    def monitor_eingang(self, now, v, w):
+        """Befehl vor dem Kollisionsmonitor (/cmd_vel_smoothed)."""
+        self.monitor.eingang(v, w, now)
+
+    def monitor_ausgang(self, now, v, w):
+        """Befehl nach dem Kollisionsmonitor (/cmd_vel)."""
+        self.monitor.ausgang(v, w, now)
 
     def weg_eingang(self, now, text):
         """Eingefrorener Weg des Fahrtors (Text; gelesen erst zur Anfrage)."""
@@ -639,6 +714,8 @@ class FreikommenAblauf:
 
     def _pruefen(self, now):
         if not self._eingaenge_frisch(now, 2):
+            if self.annaeherung and now - self._seit <= STILLSTAND_FRIST_S:
+                return None                 # stockt der Rechner kurz, steht Amadeus nur
             return self._ende(now, 'eingang_alt')
         if not self._fahrt_laeuft():
             return self._ende(now, 'mission_beendet')
@@ -657,8 +734,14 @@ class FreikommenAblauf:
             regler_halt_s=self.regler_halt_s,
             anfrage_frist_s=self.anfrage_frist_s,
             gesperrt_ab_s=self.gesperrt_ab_s)
-        if art != befund.ANLASS_REGLER:
+        if self.annaeherung and self.monitor.zuletzt_s(now) <= self.anfrage_frist_s:
+            # „Kollisionsmonitor haelt vorn, Nav2 will fahren“ (KONZEPT 10.23)
+            art = befund.ANLASS_MONITOR
+        if art not in (befund.ANLASS_REGLER, befund.ANLASS_MONITOR):
             return self._ende(now, art, untergrund=untergrund)
+        if self.annaeherung and not self._rueckzug_erlaubt(now):
+            return self._ende(now, befund.ANLASS_KEINE_ENGSTELLE,
+                              untergrund=befund.UNTERGRUND_KEINE_ENGE_TUER)
         # Engstelle in Laserhoehe: in beiden Scans
         if not all(s.rand > self.punkte_mehr_als for s in scans):
             return self._ende(now, befund.ANLASS_KEINE_ENGSTELLE,
@@ -678,10 +761,10 @@ class FreikommenAblauf:
             return None
         vorschau = min(
             befund.haltebereich_vorschau_m(
-                s.punkte, FREIKOMMEN_HALTEBEREICH, FREIKOMMEN_HALT_MEHR_ALS,
+                s.punkte, self.haltebereich, FREIKOMMEN_HALT_MEHR_ALS,
                 freikommen_spur.RUECK_MAX_M)
             for s in scans)
-        if vorschau < freikommen_spur.ZUL_MIN_M - 1e-9:
+        if vorschau < self.art.min_m - 1e-9:
             return self._ende(now, 'haltebereich_belegt',
                               untergrund=befund.UNTERGRUND_WUERDE_BELEGT)
         self._vorschau_m = vorschau
@@ -699,10 +782,12 @@ class FreikommenAblauf:
             return self._ende(now, 'eingang_alt', nullen=True)
         tor = self._tor
         if not self._aktiv:
+            grund = tor['sperrgrund']
             if tor['rueckfahrten'] > self._tor_vorher:
                 self._freigegeben(now, tor)
-            elif now - self._seit >= TOR_ANTWORT_S:
-                grund = tor['sperrgrund']
+            elif now - self._seit >= (
+                    STILLSTAND_FRIST_S if self.annaeherung and grund in TOR_GLEICH_VORBEI
+                    else TOR_ANTWORT_S):
                 if grund in TOR_SPURGRUENDE:
                     return self._ende(
                         now, grund, nullen=True,
@@ -731,20 +816,22 @@ class FreikommenAblauf:
             return self._ende(now, 'tor_gesperrt', nullen=True, tor_grund=grund)
         if gefahren >= self._ziel_m - 1e-9:
             return self._anhalten_beginnen(now)
-        if (gefahren >= freikommen_spur.RUECK_MIN_M - 1e-9
+        if (gefahren >= self.art.gelungen_ab_m - 1e-9
                 and self._ring_frei >= DREHRING_SCANS):
             return self._anhalten_beginnen(now)
         fx, fy, ft = self._fortschritt
         if math.hypot(x - fx, y - fy) >= self.fortschritt_m:
             self._fortschritt = (x, y, now)
         elif now - ft > self.ohne_fortschritt_s:
-            if gefahren >= freikommen_spur.RUECK_MIN_M - 1e-9:
+            if gefahren >= self.art.gelungen_ab_m - 1e-9:
                 return self._anhalten_beginnen(now)
             letzter = self._scans[-1]
             if letzter.halt is not None and letzter.halt > FREIKOMMEN_HALT_MEHR_ALS:
                 return self._ende(now, 'haltebereich_belegt', nullen=True)
             return self._ende(now, 'ohne_fortschritt', nullen=True)
         if now > self._zeit_grenze:
+            if self.annaeherung and gefahren >= self.art.gelungen_ab_m - 1e-9:
+                return self._anhalten_beginnen(now)
             return self._ende(now, 'zeit', nullen=True)
         return None
 
@@ -915,9 +1002,13 @@ class FreikommenAblauf:
         self._ring_frei = 0
         self.stellen.rueckfahrt()
         self._ziel_m = (min(tor['zulaessig_m'], self._vorschau_m, self._ziel_obergrenze)
-                        - 2.0 * freikommen_spur.ANHALTEWEG_M)
+                        - 2.0 * self.art.anhalteweg_m)
         self._zeit_grenze = (now + max(self._ziel_m, 0.0) / self._tempo
                              + self.ohne_fortschritt_s + ZEIT_RESERVE_S)
+        if self.annaeherung and self._anfrage_seit is not None:
+            # die ganze Anfrage unter dem Waechter des mission_manager
+            self._zeit_grenze = min(self._zeit_grenze,
+                                    self._anfrage_seit + ANNAEHERUNG_ANFRAGE_FRIST_S)
         self.log.append(('warn', (
             f'Freikommen: Rueckfahrt {self.stellen.je_fahrt} in dieser Fahrt, '
             f'Ziel {self._ziel_m:.2f} m (zulaessig laut Fahrtor '
@@ -1035,6 +1126,8 @@ class Freikommen(Node):
             'drehring_m': parameter('drehring_m', befund.DREHRING_M),
             # Gebogenes Freikommen (Commit G4); Vorgabe false: wie bisher
             'gebogen': parameter('gebogen', False),
+            # Paket Annaeherung (KONZEPT 10.44); Vorgabe false: wie bisher
+            'annaeherung': parameter('annaeherung', False),
         }
         themen = {
             'tor_status_topic': parameter('tor_status_topic', '/fahrtor/freikommen_json'),
@@ -1046,6 +1139,9 @@ class Freikommen(Node):
             'regler_topic': parameter('regler_topic', '/cmd_vel_nav_raw'),
             'tor_topic': parameter('tor_topic', '/cmd_vel_nav'),
         }
+        if werte['annaeherung'] is True:
+            themen['monitor_ein_topic'] = parameter('monitor_ein_topic', '/cmd_vel_smoothed')
+            themen['monitor_aus_topic'] = parameter('monitor_aus_topic', '/cmd_vel')
         self._scan_frame = parameter('scan_frame', 'laser_frame')
         self._base_frame = parameter('base_frame', 'base_link')
         self._min_valid_points = parameter(
@@ -1082,6 +1178,13 @@ class Freikommen(Node):
         self.create_subscription(
             Twist, themen['regler_topic'], self._on_regler, 10)
         self.create_subscription(Twist, themen['tor_topic'], self._on_tor_befehl, 10)
+        if self.ablauf.annaeherung:
+            # nur gelesen: was der Kollisionsmonitor bekommt und durchlaesst
+            self.create_subscription(
+                Twist, themen['monitor_ein_topic'], self._on_monitor_eingang, 10)
+            self.create_subscription(
+                Twist, themen['monitor_aus_topic'], self._on_monitor_ausgang, 10)
+            self.create_subscription(String, RUECKZUG_THEMA, self._on_rueckzug, 10)
         self._anfrage_publisher = None
         if self.ablauf.gebogen:
             # Anfrage an das Fahrtor und eingefrorener Weg (dauerhaft, Tiefe 1)
@@ -1105,8 +1208,9 @@ class Freikommen(Node):
                 strecke=freikommen_weg.WEG_MAX_M, tempo=rueckfolger.ZIEL_MPS,
                 rad=rueckfolger.RAD_ZIEL_MPS, thema=COMMAND_TOPIC))
         else:
-            self.get_logger().warn(START_LOG.format(
-                strecke=freikommen_spur.RUECK_MAX_M, tempo=self.ablauf.befehl_mps,
+            text = START_LOG_ANNAEHERUNG if self.ablauf.annaeherung else START_LOG
+            self.get_logger().warn(text.format(
+                strecke=self.ablauf.art.max_m, tempo=self.ablauf.befehl_mps,
                 thema=COMMAND_TOPIC))
         with self._lock:
             self._veroeffentlichen(immer=True)
@@ -1179,6 +1283,20 @@ class Freikommen(Node):
         with self._lock:
             self.ablauf.tor_befehl(time.monotonic(), message.linear.x,
                                    message.angular.z)
+
+    def _on_rueckzug(self, message):
+        with self._lock:
+            self.ablauf.rueckzug(time.monotonic(), message.data)
+
+    def _on_monitor_eingang(self, message):
+        with self._lock:
+            self.ablauf.monitor_eingang(time.monotonic(), message.linear.x,
+                                        message.angular.z)
+
+    def _on_monitor_ausgang(self, message):
+        with self._lock:
+            self.ablauf.monitor_ausgang(time.monotonic(), message.linear.x,
+                                        message.angular.z)
 
     def _on_raeder(self, message):
         twist = message.twist.twist

@@ -259,6 +259,8 @@
 #  behalten ihre zwei Dateien. Der Kollisionsmonitor bleibt unveraendert
 #  letzte Instanz jedes Fahrbefehls (er haelt auch rueckwaerts an, wenn
 #  StopVorne belegt ist). Ab hier ist Rueckwaerts in der Kette moeglich.
+#  Zusammen mit annaeherung:=true gelten andere Grenzen und Regeln fuer die
+#  Rueckfahrt (KOLLISIONSMONITOR_ZURUECK, KONZEPT 10.44).
 #
 #  einparken: Schalter Einparken vor engen Tueren (KONZEPT 10.32,
 #  true/false, Vorgabe false). Vor Engstellen der gespeicherten Karte unter
@@ -837,6 +839,43 @@ STAND_ANNAEHERUNG = (
 )
 
 
+# Beide Pakete zusammen, annaeherung:=true und freikommen:=true (KONZEPT 10.44): Klemmt
+# Amadeus in einer engen Tür, setzt er gerade zurück und versetzt neu an. Dazu
+#  - Kollisionsmonitor mit einem Overlay mehr (KOLLISIONSMONITOR_ZURUECK) und der Knoten
+#    monitor_kontur (KM-2 der Hauptlinie): Gerade zurück hält ihn nicht an, was vor oder
+#    neben ihm im Polster liegt; vorwärts und beim Drehen prüft er wie sonst;
+#  - Fahrtor: Rückfahrt nach der Flächenregel (0,0196 m/s, höchstens 0,24 m); vorwärts und
+#    drehen nur, solange der Kollisionsmonitor meldet, dass er mit der vollen Kontur rechnet
+#    (ZURUECK_TOR);
+#  - Knoten freikommen: Anlass auch „Kollisionsmonitor hält, Nav2 will fahren“ (10.23),
+#    aber nur mit Erlaubnis des Türweg-Planers;
+#  - tuerweg_planer: meldet die Klemme nach 2 s, legt den nächsten Anlauf versetzt und
+#    erlaubt das Zurücksetzen nur an einer engen Tür ohne etwas Neues davor.
+# Mit nur einem der beiden Schalter bleibt alles wie in seinem Paket.
+KOLLISIONSMONITOR_ZURUECK = os.path.join(CONFIG, 'kollisionsmonitor_annaeherung_zurueck.yaml')
+MONITOR_KONTUR_KNOTEN = 'monitor_kontur'
+ZURUECK_TOR = {'freikommen_annaeherung': True}
+ZURUECK_KNOTEN = {'annaeherung': True}
+ZURUECK_PLANER = {'zuruecksetzen': True}
+ZURUECK_MELDUNG = (
+    'Zurücksetzen an engen Türen (annaeherung und freikommen): Hält der Kollisionsmonitor '
+    'Amadeus dort 2 s an, setzt er selbst gerade zurück (höchstens 0,24 m mit 0,02 m/s, nur wo '
+    'sein Gehäuse eben war) und setzt versetzt neu an; an anderen Stellen nicht. Steht etwas '
+    'Neues in der Tür, etwa eine Person, wartet er. Nach hinten sieht er nichts: nicht hinter '
+    'ihm stehen, nichts hinter ihm abstellen.')
+# Stand der Knoten mit beiden Schaltern: (Paket, Modul, Namen)
+STAND_ZURUECK = (
+    ('robot_navigation', 'robot_navigation.cmd_vel_mission_gate',
+     ('freikommen_annaeherung', 'FREIKOMMEN_KONTUR_THEMA')),
+    ('robot_navigation', 'robot_navigation.freikommen',
+     ('monitor_aus_topic', 'ART_FLAECHE', 'RUECKZUG_THEMA')),
+    ('robot_navigation', 'robot_navigation.tuerweg_planer',
+     ('zuruecksetzen', 'RUECKZUG_THEMA')),
+    ('robot_navigation', 'robot_navigation.monitor_kontur', ('rueckzug_erlaubt',)),
+    ('mission_manager', 'mission_manager.freikommen_meldung', ('keine_enge_tuer',)),
+)
+
+
 # Selbstheilung der Sensoren und Von selbst weiterfahren (Kopf, KONZEPT 10.42).
 # Vorgabe false: dieselben Knoten und Parameter wie vorher.
 SENSORHEILUNG = 'sensorheilung'
@@ -942,6 +981,20 @@ def _annaeherung_pruefen(einparken):
                 f'{paket} ist zu alt für annaeherung:=true: zuerst neu bauen; nichts '
                 f'gestartet. {datei} kennt {", ".join(fehlt)} nicht (Paket Annäherung; '
                 f'bauen: colcon build --packages-select {paket}).')
+
+
+def _zuruecksetzen_pruefen():
+    """Mit annaeherung:=true und freikommen:=true: Datei und Stand der Knoten."""
+    if not os.path.isfile(KOLLISIONSMONITOR_ZURUECK):
+        raise RuntimeError(f'Datei fehlt: {KOLLISIONSMONITOR_ZURUECK}; nichts gestartet.')
+    for paket, modul, namen in STAND_ZURUECK:
+        datei, text = _quelltext(paket, modul)
+        fehlt = [name for name in namen if name not in text]
+        if fehlt:
+            raise RuntimeError(
+                f'{paket} ist zu alt für annaeherung:=true mit freikommen:=true: zuerst neu '
+                f'bauen; nichts gestartet. {datei} kennt {", ".join(fehlt)} nicht (bauen: '
+                f'colcon build --packages-select {paket}).')
 
 
 def _einparken_wert(context):
@@ -1087,6 +1140,8 @@ def _pruefen(context):
         _einparken_pruefen(freikommen)
     if annaeherung:
         _annaeherung_pruefen(einparken)
+    if annaeherung and freikommen:
+        _zuruecksetzen_pruefen()
     if sensorheilung:
         _stand_des_schalters_pruefen(SENSORHEILUNG, STAND_SENSORHEILUNG)
     if weiterfahren:
@@ -1127,6 +1182,8 @@ def _knoten(context):
     annaeherung = _annaeherung_wert(context)
     if annaeherung and not einparken:
         raise RuntimeError(ANNAEHERUNG_GRUND_EINPARKEN)
+    # Beide Pakete zusammen: aus der Klemme zurück (KOLLISIONSMONITOR_ZURUECK)
+    zurueck = annaeherung and freikommen
     # Selbstheilung und Weiterfahren (Kopf); _pruefen hat Werte und Stand geprueft.
     sensorheilung = _wahr_oder_falsch(context, SENSORHEILUNG, SENSORHEILUNG_VORGABE)
     weiterfahren = _wahr_oder_falsch(context, WEITERFAHREN, WEITERFAHREN_VORGABE)
@@ -1189,6 +1246,8 @@ def _knoten(context):
         # Paket Freikommen (Schutzbereich): genau ein Schluessel mehr; das Tor
         # prueft ihn beim Start (freikommen_checked) und startet sonst nicht.
         tor.update(FREIKOMMEN_TOR)
+    if zurueck:
+        tor.update(ZURUECK_TOR)
     if sensorheilung:
         tor.update(SENSORHEILUNG_TOR)
     # Lokalisierer: mit aus woertlich der Zweig von vor dem Paket (gleich wie
@@ -1226,7 +1285,13 @@ def _knoten(context):
     if freikommen:
         freikommen_knoten.append(
             Node(package='robot_navigation', executable=FREIKOMMEN_KNOTEN,
-                 name=FREIKOMMEN_KNOTEN, output='screen', parameters=parameter()))
+                 name=FREIKOMMEN_KNOTEN, output='screen',
+                 parameters=parameter(*([ZURUECK_KNOTEN] if zurueck else []))))
+    if zurueck:
+        # vor dem Kollisionsmonitor (12 s): Er prüft von Anfang an gegen diese Kontur
+        freikommen_knoten.append(
+            Node(package='robot_navigation', executable=MONITOR_KONTUR_KNOTEN,
+                 name=MONITOR_KONTUR_KNOTEN, output='screen', parameters=parameter()))
 
     # Einparken: der Knoten bei 7 s mit dem Waechter, vor Nav2 (die BT-Knoten
     # ComputePathToPose und IsPathValid bauen ihre Klienten beim Laden des
@@ -1238,14 +1303,17 @@ def _knoten(context):
             Node(package='robot_navigation', executable=EINPARKEN_KNOTEN,
                  name=EINPARKEN_KNOTEN, output='screen',
                  parameters=parameter(EINPARKEN_PARAMETER,
-                                      *([ANNAEHERUNG_PARAMETER] if annaeherung else []))))
+                                      *([ANNAEHERUNG_PARAMETER] if annaeherung else []),
+                                      *([ZURUECK_PLANER] if zurueck else []))))
         planer_umbenennung = {'remappings': list(EINPARKEN_UMBENENNUNG)}
 
     nav2 = (nav2_real, NAV2_RAUMFAHRT)
     # Mit annaeherung:=true als letzte Datei das Overlay (Planer-Kreis, Regler
     # „Gerade“) und der Kollisionsmonitor mit Annäherung; ohne Schalter wie vorher.
     annaeherung_nav2 = [NAV2_ANNAEHERUNG] if annaeherung else []
-    kollisionsmonitor = KOLLISIONSMONITOR_ANNAEHERUNG if annaeherung else KOLLISIONSMONITOR
+    kollisionsmonitor = [KOLLISIONSMONITOR_ANNAEHERUNG if annaeherung else KOLLISIONSMONITOR]
+    if zurueck:
+        kollisionsmonitor.append(KOLLISIONSMONITOR_ZURUECK)
     eintraege = []
     if zusatz:
         eintraege.append(LogInfo(msg=f'{ZUSATZ_MELDUNG}: {zusatz}'))
@@ -1255,12 +1323,14 @@ def _knoten(context):
     for zusatz_name, an in zusaetze.items():
         if an:
             eintraege.append(LogInfo(msg=WIEDERFINDEN_ZUSATZ_MELDUNGEN[zusatz_name]))
-    if freikommen:
+    if freikommen and not zurueck:
         eintraege.append(LogInfo(msg=FREIKOMMEN_MELDUNG))
     if einparken:
         eintraege.append(LogInfo(msg=EINPARKEN_MELDUNG))
     if annaeherung:
         eintraege.append(LogInfo(msg=ANNAEHERUNG_MELDUNG))
+    if zurueck:
+        eintraege.append(LogInfo(msg=ZURUECK_MELDUNG))
     if sensorheilung:
         eintraege.append(LogInfo(msg=SENSORHEILUNG_MELDUNG))
     if weiterfahren:
@@ -1325,7 +1395,7 @@ def _knoten(context):
             # Letzte Instanz vor /cmd_vel; einzige Quelle der Laser.
             Node(package='nav2_collision_monitor', executable='collision_monitor',
                  name='collision_monitor', output='screen',
-                 parameters=parameter(kollisionsmonitor)),
+                 parameters=parameter(*kollisionsmonitor)),
             Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                  name='lifecycle_manager_collision', output='screen',
                  parameters=parameter({'autostart': True,

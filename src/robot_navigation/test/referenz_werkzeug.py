@@ -308,12 +308,14 @@ NEUE_SCHALTER_AUS = {
     # gebogenes Freikommen (nur mit allow_freikommen; Themen nur mit true).
     # KONZEPT 10.42: Selbstheilung der HWT-Pruefung (nur Raumfahrt) und
     # kurze Schritte zur Standortsuche (nur mit allow_look_around_unseen_rear).
+    # KONZEPT 10.44: Freikommen im Paket Annaeherung (nur mit allow_freikommen).
     'cmd_vel_mission_gate': {'allow_look_around_unseen_rear': False,
                              'allow_look_around_step': False,
                              'allow_freikommen': False,
                              'hwt_release_without_explorer': False,
                              'hwt_selbstheilung': False,
-                             'allow_freikommen_gebogen': False},
+                             'allow_freikommen_gebogen': False,
+                             'freikommen_annaeherung': False},
     # Paket Wiederfinden, Commit 10: Lagepruefung als Freigabebedingung;
     # Commit 11: Bewegung ohne Befehl als Schatten; Commit 17: im Stand neu
     # suchen; Commit 21: Bewegung ohne Befehl entzieht die Freigabe (Zusatz

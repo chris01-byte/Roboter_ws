@@ -196,14 +196,11 @@ def test_ohne_argument_gleich_false_gleich_heute(karte, tmp_path, monkeypatch, a
 
 
 @braucht_pakete
-@pytest.mark.parametrize('stufe, freikommen', [
-    ('aus', 'false'), ('suchen', 'false'), ('suchen', 'true')])
-def test_mit_annaeherung_monitor_planer_regler_und_knoten(karte, tmp_path, monkeypatch, stufe,
-                                                          freikommen):
+@pytest.mark.parametrize('stufe', ['aus', 'suchen'])
+def test_mit_annaeherung_monitor_planer_regler_und_knoten(karte, tmp_path, monkeypatch, stufe):
     _stand_ep(tmp_path, monkeypatch)
-    ep = _kern(karte, wiederfinden=stufe, freikommen=freikommen, einparken='true')
-    an = _kern(karte, wiederfinden=stufe, freikommen=freikommen, einparken='true',
-               annaeherung='true')
+    ep = _kern(karte, wiederfinden=stufe, einparken='true')
+    an = _kern(karte, wiederfinden=stufe, einparken='true', annaeherung='true')
     assert an.satz() == ep.satz() and EP_KNOTEN in an.satz()
     # Kollisionsmonitor: die andere Datei, sonst gleich
     mon_ep, mon_an = ep.eins('collision_monitor'), an.eins('collision_monitor')
@@ -308,3 +305,126 @@ def test_raumfahrt_mit_annaeherung_wie_der_kern(karte, tmp_path, monkeypatch, an
     mit = _raumfahrt(karte, antrieb=antrieb, wiederfinden='suchen', einparken='true',
                      annaeherung='false')
     assert mit.knoten == ohne.knoten and mit.meldungen == ohne.meldungen
+
+
+# --- Beide Pakete zusammen: aus der Klemme zurück (KONZEPT 10.44) -------------------------
+
+ZURUECK = CONFIG / 'kollisionsmonitor_annaeherung_zurueck.yaml'
+MELDUNG_ZURUECK = (
+    'Zurücksetzen an engen Türen (annaeherung und freikommen): Hält der Kollisionsmonitor '
+    'Amadeus dort 2 s an, setzt er selbst gerade zurück (höchstens 0,24 m mit 0,02 m/s, nur wo '
+    'sein Gehäuse eben war) und setzt versetzt neu an; an anderen Stellen nicht. Steht etwas '
+    'Neues in der Tür, etwa eine Person, wartet er. Nach hinten sieht er nichts: nicht hinter '
+    'ihm stehen, nichts hinter ihm abstellen.')
+
+
+def _navigation(modul):
+    sys.path.insert(0, str(SRC / 'robot_navigation'))
+    try:
+        return __import__(f'robot_navigation.{modul}', fromlist=['x'])
+    finally:
+        sys.path.pop(0)
+
+
+def test_overlay_zurueck_aendert_genau_vier_werte():
+    neu = _monitor(ZURUECK)
+    assert set(neu) == {'Annaeherung', 'StopKontur'}
+    assert set(neu['Annaeherung']) == {'footprint_topic', 'visualize', 'polygon_pub_topic'}
+    assert set(neu['StopKontur']) == {'points'}
+    # StopKontur: das Gehäuse ohne Polster (dieselben Maße wie im Fahrtor), sonst wie vorher
+    kontur, _polster = _kontur_real()
+    p = neu['StopKontur']['points']
+    punkte = {(x, y) for x, y in zip(p[0::2], p[1::2])}
+    assert punkte == {tuple(q) for q in kontur}
+    tor = _navigation('cmd_vel_mission_gate')
+    assert punkte == set(tor.FREIKOMMEN_KOERPER)
+    alt = _monitor(CONFIG / 'kollisionsmonitor_annaeherung.yaml')
+    assert alt['StopKontur']['max_points'] == tor.FREIKOMMEN_HALT_MEHR_ALS
+    assert alt['StopKontur']['action_type'] == 'stop' and alt['StopKontur']['enabled'] is True
+
+
+def test_kontur_vom_knoten_ist_die_der_kostenkarte():
+    """Vorwärts und beim Drehen prüft der Monitor gegen dieselbe Kontur wie ohne Overlay. Er
+    meldet, womit er wirklich rechnet; das Fahrtor lauscht dort und verlangt genau sie."""
+    mk, tor = _navigation('monitor_kontur'), _navigation('cmd_vel_mission_gate')
+    an = _monitor(ZURUECK)['Annaeherung']
+    assert an['footprint_topic'] == '/kollisionsmonitor_kontur'
+    assert an['visualize'] is True
+    assert an['polygon_pub_topic'] == tor.FREIKOMMEN_KONTUR_THEMA == '/kollisionsmonitor_sicht'
+    # Humble: ein haltender Bereich davor beendete die Prüfung, bevor die Kontur neu ist
+    assert _monitor(CONFIG / 'kollisionsmonitor_annaeherung.yaml')['polygons'][0] == 'Annaeherung'
+    quelle = Path(mk.__file__).read_text(encoding='utf-8')
+    assert "self.declare_parameter('topic', 'kollisionsmonitor_kontur')" in quelle
+    kontur, polster = _kontur_real()
+    voll = [list(q) for q in zip(mk.VOLL_PUNKTE[0::2], mk.VOLL_PUNKTE[1::2])]
+    assert sorted(voll) == sorted([round(w, 6) for w in q]
+                                  for q in _gepolstert(kontur, polster))
+    assert tor.kontur_ist_voll(voll)
+    # so schnell, wie das Fahrtor sie verlangt, und auch für den Anlauf der Rückfahrt
+    assert "self.declare_parameter('rate_hz', 20.0)" in quelle
+    assert tor.FREIKOMMEN_KONTUR_ALTER_S >= 5 / 20.0
+    gl = _navigation('freikommen_gleichlauf')
+    assert gl.KNOTEN_ANLAUF_MPS > -mk.V_RUECK_MPS > 0.0
+
+
+@braucht_pakete
+@pytest.mark.parametrize('antrieb', ['false', 'true'])
+def test_beide_pakete_monitor_tor_und_knoten(karte, tmp_path, monkeypatch, antrieb):
+    _stand_ep(tmp_path, monkeypatch)
+    werte = {'antrieb': antrieb, 'wiederfinden': 'suchen', 'einparken': 'true'}
+    an = _kern(karte, annaeherung='true', **werte)
+    fk = _kern(karte, freikommen='true', **werte)
+    beide = _kern(karte, annaeherung='true', freikommen='true', **werte)
+    kontur = ('monitor_kontur', 'robot_navigation', 'monitor_kontur')
+    assert beide.satz() == an.satz() | fk.satz() | {kontur}
+    assert kontur not in an.satz() and kontur not in fk.satz()
+    # Kollisionsmonitor: das Overlay zuletzt; die Kontur kommt vor ihm
+    assert [Path(str(p)).name for p in beide.eins('collision_monitor').parameter] == [
+        'kollisionsmonitor_annaeherung.yaml', 'kollisionsmonitor_annaeherung_zurueck.yaml']
+    assert beide.eins('monitor_kontur').zeit < beide.eins('collision_monitor').zeit
+    assert beide.eins('monitor_kontur').parameter == []
+    # Fahrtor: genau ein Schlüssel mehr als mit Freikommen allein, ein echter Wahrheitswert
+    tor_fk = fk.eins('cmd_vel_mission_gate').werte
+    tor = beide.eins('cmd_vel_mission_gate').werte
+    assert tor == {**tor_fk, 'freikommen_annaeherung': True}
+    assert tor['freikommen_annaeherung'] is True and 'freikommen_annaeherung' not in tor_fk
+    assert 'freikommen_annaeherung' not in an.eins('cmd_vel_mission_gate').werte
+    # Knoten: je ein Schalter
+    assert beide.eins('freikommen').werte == {'annaeherung': True}
+    assert fk.eins('freikommen').werte == {}
+    assert beide.eins('tuerweg_planer').parameter == an.eins('tuerweg_planer').parameter + [
+        {'zuruecksetzen': True}]
+    # alle anderen wie in ihrem Paket
+    for name in ('planner_server', 'controller_server'):
+        assert beide.eins(name) == an.eins(name), name
+    for name in ('velocity_smoother', 'bt_navigator', 'mission_manager'):
+        assert beide.eins(name) == fk.eins(name), name
+    assert MELDUNG_ZURUECK in beide.meldungen
+    assert MELDUNG_ZURUECK not in an.meldungen + fk.meldungen
+    kern = _modul(KERN)
+    assert kern.ZURUECK_MELDUNG == MELDUNG_ZURUECK
+    # nicht zugleich die 0,40 m des Pakets Freikommen allein
+    assert kern.FREIKOMMEN_MELDUNG in fk.meldungen
+    assert kern.FREIKOMMEN_MELDUNG not in beide.meldungen
+
+
+def test_erlaubnis_zum_zuruecksetzen_ein_thema_ein_schema():
+    fk, tp = _navigation('freikommen'), _navigation('tuerweg_planer')
+    assert fk.RUECKZUG_THEMA == tp.RUECKZUG_THEMA == '/tuerweg/rueckzug_json'
+    assert fk.RUECKZUG_SCHEMA == tp.RUECKZUG_SCHEMA
+    # Baum: höchstens ein Warten (3 s) und ein Plan (2 s) zwischen Frage und Freikommen
+    assert fk.RUECKZUG_ALTER_S > 3.0 + 2.0
+
+
+@braucht_pakete
+@pytest.mark.parametrize('datei, name', [
+    ('cmd_vel_mission_gate.py', 'freikommen_annaeherung'), ('freikommen.py', 'monitor_aus_topic'),
+    ('tuerweg_planer.py', 'zuruecksetzen'), ('monitor_kontur.py', 'rueckzug_erlaubt')])
+def test_beide_pakete_mit_altem_stand_brechen_ab(karte, tmp_path, monkeypatch, datei, name):
+    alt = (SRC / 'robot_navigation' / 'robot_navigation' / datei).read_text(encoding='utf-8')
+    _stand_ep(tmp_path, monkeypatch, {datei: alt.replace(name, 'X' * len(name))})
+    lauf = Lauf()
+    with pytest.raises(RuntimeError, match='zu alt für annaeherung:=true mit freikommen:=true'):
+        _kern(karte, lauf, wiederfinden='suchen', einparken='true', annaeherung='true',
+              freikommen='true')
+    assert lauf.knoten == [] and lauf.meldungen == []

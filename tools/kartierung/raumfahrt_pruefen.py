@@ -533,7 +533,9 @@ KONFLIKT_KNOTEN = (frozenset(RAUMFAHRT_KNOTEN) | frozenset(WIEDERFINDEN_KNOTEN)
     # Paket Freikommen: vor dem Start in jeder Stellung nirgends
     'freikommen',
     # Einparken (KONZEPT 10.32): vor dem Start in jeder Stellung nirgends
-    'tuerweg_planer'))
+    'tuerweg_planer',
+    # Kontur für den Kollisionsmonitor (Hauptlinie; Freikommen mit Annäherung)
+    'monitor_kontur'))
 
 # Status- und Sensorthemen, die genau ein Knoten der Raumfahrt sendet (wie
 # /safety/estop); Knotennamen aus den Startdateien: scan_vereinheitlichen
@@ -1342,6 +1344,49 @@ ANNAEHERUNG_VERGLEICHE = (
      'src/robot_bringup/config/nav2_annaeherung.yaml'),
 )
 
+# Beide Pakete zusammen, --annaeherung und --freikommen (KONZEPT 10.44; ein Test hält
+# die Werte gleich mit raumfahrt_kern.launch.py, der Einstellung des
+# Kollisionsmonitors und dem Fahrtor): Aus einer Klemme an einer engen Tür setzt Amadeus
+# gerade zurück. Der Kollisionsmonitor prüft dann gegen die Kontur vom Knoten
+# monitor_kontur (voll, außer bei gerader Rückfahrt), sein Rückhalt StopKontur reicht nur
+# bis zum Gehäuse, und das Fahrtor lässt vorwärts nur durch, solange der Monitor selbst
+# meldet, dass er mit der vollen Kontur rechnet (ZURUECK_SICHT). Freikommen und
+# tuerweg_planer lesen mit, was vor und nach dem Monitor befohlen wird; ob Amadeus
+# zurücksetzen darf, sagt der Planer dem Knoten freikommen (ZURUECK_ERLAUBNIS).
+ZURUECK_KNOTEN = 'monitor_kontur'
+ZURUECK_KONTUR = '/kollisionsmonitor_kontur'
+ZURUECK_SICHT = '/kollisionsmonitor_sicht'
+ZURUECK_ERLAUBNIS = '/tuerweg/rueckzug_json'
+ZURUECK_STOPKONTUR = ((0.31, 0.23), (0.31, -0.23), (-0.11, -0.23), (-0.11, 0.23))
+ZURUECK_MONITOR_SOLL = {'Annaeherung.footprint_topic': ZURUECK_KONTUR,
+                        'Annaeherung.visualize': True,
+                        'Annaeherung.polygon_pub_topic': ZURUECK_SICHT}
+ZURUECK_TOR_SOLL = {'freikommen_annaeherung': True}
+ZURUECK_QUELLEN = {ZURUECK_KONTUR: ZURUECK_KNOTEN, ZURUECK_SICHT: MONITOR,
+                   ZURUECK_ERLAUBNIS: EINPARKEN_KNOTEN}
+# Diese Knoten müssen das Thema empfangen (weitere, etwa Anzeigen, sind erlaubt): Sonst
+# rechnete der Kollisionsmonitor ohne Kontur, oder das Fahrtor bliebe zu
+ZURUECK_LESER = {ZURUECK_KONTUR: MONITOR, ZURUECK_SICHT: 'cmd_vel_mission_gate',
+                 ZURUECK_ERLAUBNIS: FREIKOMMEN_KNOTEN}
+ZURUECK_EMPFAENGER = {
+    '/cmd_vel_smoothed': (FREIKOMMEN_KNOTEN, EINPARKEN_KNOTEN, ZURUECK_KNOTEN),
+    '/cmd_vel': (FREIKOMMEN_KNOTEN, EINPARKEN_KNOTEN)}
+ZURUECK_WIRKUNG = ('Klemmt Amadeus in einer engen Tür, setzt er gerade zurück, höchstens 0,24 m '
+                   'mit 0,02 m/s, nur dorthin, wo sein Gehäuse eben war, und setzt versetzt neu '
+                   'an')
+ZURUECK_VERGLEICHE = (
+    ('Kollisionsmonitor Zurücksetzen', 'robot_bringup',
+     'share/robot_bringup/config/kollisionsmonitor_annaeherung_zurueck.yaml',
+     'src/robot_bringup/config/kollisionsmonitor_annaeherung_zurueck.yaml'),
+    ('Kontur für den Kollisionsmonitor', 'robot_navigation',
+     '*/robot_navigation/monitor_kontur.py',
+     'src/robot_navigation/robot_navigation/monitor_kontur.py'),
+    ('Kontur der Rückfahrt', 'robot_navigation', '*/robot_navigation/rueckfahr_kontur.py',
+     'src/robot_navigation/robot_navigation/rueckfahr_kontur.py'),
+    ('Freikommen-Grenzen', 'robot_navigation', '*/robot_navigation/freikommen_gleichlauf.py',
+     'src/robot_navigation/robot_navigation/freikommen_gleichlauf.py'),
+)
+
 # Selbstheilung der Sensoren (Startargument sensorheilung in
 # raumfahrt_kern.launch.py SENSORHEILUNG_TOR, SENSORHEILUNG_MISSION und
 # raumfahrt_basis.launch.py; KONZEPT 10.42; ein Test hält Knoten, Namen und
@@ -1498,24 +1543,26 @@ def liest_nur(name: str, angaben: Optional[dict] = None) -> bool:
 
 
 def raumfahrt_knoten(stufe: str = 'aus', freikommen: bool = False,
-                     einparken: bool = False) -> tuple:
+                     einparken: bool = False, annaeherung: bool = False) -> tuple:
     """Knoten der Raumfahrt mit der verlangten Stufe des Pakets Wiederfinden.
 
     RAUMFAHRT_KNOTEN (mit aus wie vor dem Paket), ab ihrer Stufe dazu die
     Knoten aus WIEDERFINDEN_KNOTEN (mit umsehen localization_look_around),
     mit dem Schalter freikommen dazu FREIKOMMEN_KNOTEN, mit dem Schalter
-    einparken dazu EINPARKEN_KNOTEN.
+    einparken dazu EINPARKEN_KNOTEN, mit freikommen und annaeherung zusammen
+    dazu ZURUECK_KNOTEN.
     """
     rang = wiederfinden_rang(stufe)
     return tuple(RAUMFAHRT_KNOTEN) + tuple(
         knoten for knoten, ab in WIEDERFINDEN_KNOTEN.items()
         if rang >= wiederfinden_rang(ab)) + ((FREIKOMMEN_KNOTEN,) if freikommen else ()) + (
-        (EINPARKEN_KNOTEN,) if einparken else ())
+        (EINPARKEN_KNOTEN,) if einparken else ()) + (
+        (ZURUECK_KNOTEN,) if freikommen and annaeherung else ())
 
 
 def ist_bekannter_knoten(name: str, angaben: Optional[dict] = None,
                          stufe: str = 'aus', freikommen: bool = False,
-                         einparken: bool = False) -> bool:
+                         einparken: bool = False, annaeherung: bool = False) -> bool:
     """Erlaubnisliste für den laufenden Start.
 
     Knoten der Raumfahrt (Basis, Kern, App-Dienste; mit der Stufe des Pakets
@@ -1523,7 +1570,8 @@ def ist_bekannter_knoten(name: str, angaben: Optional[dict] = None,
     Werkzeuge (ein ros2-Kommando nur mit ``angaben``, die zeigen, dass es
     nur liest; liest_nur).
     """
-    return (name in raumfahrt_knoten(stufe, freikommen, einparken) or name in NEBENKNOTEN
+    return (name in raumfahrt_knoten(stufe, freikommen, einparken, annaeherung)
+            or name in NEBENKNOTEN
             or liest_nur(name, angaben) or NEBENKNOTEN_MUSTER.fullmatch(name) is not None)
 
 
@@ -1883,6 +1931,10 @@ def installierte_vergleiche(finder: Optional[Callable[[str], Optional[str]]] = N
         # Paket Annäherung: beide Dateien Pflicht (Kollisionsmonitor, Planer und Regler)
         vergleiche += list(ANNAEHERUNG_VERGLEICHE)
         pflichten |= {name for name, *_ in ANNAEHERUNG_VERGLEICHE}
+    if annaeherung and freikommen:
+        # Beide zusammen: Kontur und Grenzen der Rückfahrt (Schutzkette, Pflicht)
+        vergleiche += list(ZURUECK_VERGLEICHE)
+        pflichten |= {name for name, *_ in ZURUECK_VERGLEICHE}
     for verlangt, dateien in ((sensorheilung, SENSORHEILUNG_VERGLEICHE),
                               (weiterfahren, WEITERFAHREN_VERGLEICHE)):
         if verlangt:
@@ -1971,7 +2023,9 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
         gruende.append(WIEDERFINDEN_OHNE_ANTRIEB_GRUND)
     # Paket Freikommen (nur mit der Option; sonst wie vorher)
     if befund.get('freikommen') is True:
-        zeilen.append(f'Freikommen: verlangt ({FREIKOMMEN_WIRKUNG}; den Stand der Knoten prüft '
+        wirkung = (f'{ZURUECK_WIRKUNG}. {FREIKOMMEN_HINWEIS}' if befund.get('annaeherung') is True
+                   else FREIKOMMEN_WIRKUNG)
+        zeilen.append(f'Freikommen: verlangt ({wirkung}; den Stand der Knoten prüft '
                       'der Start)')
         if stufe not in FREIKOMMEN_STUFEN:
             gruende.append(FREIKOMMEN_GRUND)
@@ -2848,7 +2902,7 @@ def platzhalter(eintraege: Sequence[str]) -> list[str]:
 def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Optional[bool]:
     knoten = list(b.get('knoten') or [])
     doppelt = sorted({k for k in knoten
-                      if k in raumfahrt_knoten(WIEDERFINDEN_STUFEN[-1], True, True)
+                      if k in raumfahrt_knoten(WIEDERFINDEN_STUFEN[-1], True, True, True)
                       and knoten.count(k) > 1})
     if doppelt:
         gruende.append('doppelt im Netz: ' + ', '.join(doppelt))
@@ -2874,7 +2928,7 @@ def _modus(b: dict, erwartet: Optional[bool], zeilen: list, gruende: list) -> Op
 
 def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
                    hinweise: list, stufe: str = 'aus', freikommen: bool = False,
-                   einparken: bool = False) -> None:
+                   einparken: bool = False, annaeherung: bool = False) -> None:
     """Knoten anderer Starts und rosapi (immer ein Grund), dazu die Erlaubnisliste.
 
     Erlaubt sind nur die Knoten der Raumfahrt (Basis, Kern, App-Dienste),
@@ -2888,7 +2942,7 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
     """
     knoten = list(b.get('knoten') or [])
     angaben = b.get('knoten_angaben')
-    erlaubt = raumfahrt_knoten(stufe, freikommen, einparken)
+    erlaubt = raumfahrt_knoten(stufe, freikommen, einparken, annaeherung)
     fremd = sorted({k for k in knoten if k in KONFLIKT_KNOTEN and k not in erlaubt
                     and k not in WIEDERFINDEN_KNOTEN})
     rosapi = sorted({k for k in knoten if k.startswith('rosapi')})
@@ -2898,7 +2952,8 @@ def _fremde_knoten(b: dict, mit_antrieb: bool, zeilen: list, gruende: list,
     if rosapi:
         gruende.append('rosapi läuft im Netz (über die App erreichbar): ' + ', '.join(rosapi))
     unbekannt = sorted({k for k in knoten if not ist_bekannter_knoten(k, angaben, stufe,
-                                                                      freikommen, einparken)
+                                                                      freikommen, einparken,
+                                                                      annaeherung)
                         and k not in fremd and k not in rosapi
                         and k not in WIEDERFINDEN_KNOTEN})
     # Bei ros2-Kommandos steht dabei, warum sie nicht nur lesen.
@@ -4023,20 +4078,31 @@ def _notaus(b: dict, zeilen: list, gruende: list) -> None:
         gruende.append('safety_monitor empfängt die NOT-AUS-Anforderung der App nicht')
 
 
-def _quellen(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> None:
+def _quellen(b: dict, zeilen: list, gruende: list, freikommen: bool = False,
+             annaeherung: bool = False) -> None:
     """Genau ein Absender je Status- und Sensorthema (wie beim NOT-AUS); auch Werkzeuge zählen.
 
     Paket Freikommen: mit dem Schalter dazu FREIKOMMEN_QUELLEN (Stand des
-    Fahrtors und des Knotens); ohne ihn darf dort niemand senden.
+    Fahrtors und des Knotens); ohne ihn darf dort niemand senden. Mit beiden
+    Paketen dazu ZURUECK_QUELLEN (Kontur für den Kollisionsmonitor): Ein
+    zweiter Absender könnte ihm eine kleinere unterschieben.
     """
     endpunkte = b.get('endpunkte') or {}
     falsch = []
     quellen = dict(STATUS_QUELLEN, **(FREIKOMMEN_QUELLEN if freikommen else {}))
+    if freikommen and annaeherung:
+        quellen.update(ZURUECK_QUELLEN)
     for thema, soll in quellen.items():
         sender = sorted(endpunkte.get(thema, ([], []))[0])
         if sender != [soll]:
             falsch.append(thema)
             gruende.append(f'{thema} sollte genau {soll} senden, senden: {liste(sender)}')
+    if freikommen and annaeherung:
+        for thema, knoten in ZURUECK_LESER.items():
+            if knoten not in endpunkte.get(thema, ([], []))[1]:
+                falsch.append(thema)
+                gruende.append(f'{thema} sollte {knoten} empfangen, empfangen: '
+                               f'{liste(sorted(endpunkte.get(thema, ([], []))[1]))}')
     if not freikommen:
         for thema in FREIKOMMEN_QUELLEN:
             sender = sorted(endpunkte.get(thema, ([], []))[0])
@@ -4047,7 +4113,10 @@ def _quellen(b: dict, zeilen: list, gruende: list, freikommen: bool = False) -> 
     zeilen.append(f'Absender der {len(quellen)} Status- und Sensorthemen (/map, '
                   '/scan_normiert, /odom, Wiederfinden, Position, Karten- und Raumspeicher, '
                   'HWT-Prüfung, Missionsstatus' + (', Stand von Fahrtor und Knoten des '
-                                                   'Freikommens' if freikommen else '') + '): '
+                                                   'Freikommens' if freikommen else '')
+                  + (', Kontur für den und vom Kollisionsmonitor, Erlaubnis zum Zurücksetzen'
+                     if freikommen and annaeherung else '')
+                  + '): '
                   + ('je genau der vorgesehene' if not falsch else 'FALSCH bei '
                      + ', '.join(falsch)))
 
@@ -4185,13 +4254,19 @@ def _monitor(b: dict, zeilen: list, gruende: list) -> tuple[list, int]:
     return polygon, grenze
 
 
-def _monitor_annaeherung(b: dict, zeilen: list, gruende: list) -> tuple[list, int]:
+def _monitor_annaeherung(b: dict, zeilen: list, gruende: list,
+                         zurueck: bool = False) -> tuple[list, int]:
     """Wie _monitor, mit dem Paket Annäherung (ANNAEHERUNG_MONITOR_*) -> (Kontur, Grenze).
 
     Gezählt wird später in der gepolsterten Kontur (StopKontur, wie der Monitor sie
     nutzt); die Grenze ist ANNAEHERUNG_HALT_AB - 1: Die Annäherung hält schon ab
-    max_points Punkten (Humble: >=), StopKontur erst ab mehr.
+    max_points Punkten (Humble: >=), StopKontur erst ab mehr. ``zurueck``: beide
+    Pakete zusammen, Kontur vom Knoten monitor_kontur und StopKontur nur bis zum
+    Gehäuse (ZURUECK_MONITOR_SOLL, ZURUECK_STOPKONTUR); gezählt wird weiter in der
+    gepolsterten Kontur, denn vorwärts prüft der Monitor gegen sie.
     """
+    stopkontur = ZURUECK_STOPKONTUR if zurueck else ANNAEHERUNG_KONTUR
+    datei = 'kollisionsmonitor_annaeherung' + ('_zurueck' if zurueck else '') + '.yaml'
     zustand = (b.get('lebenszyklus') or {}).get(MONITOR)
     polygon, grenze = list(ANNAEHERUNG_KONTUR), ANNAEHERUNG_HALT_AB - 1
     teile = [f'Zustand {zustand or "keine Antwort"}']
@@ -4211,17 +4286,18 @@ def _monitor_annaeherung(b: dict, zeilen: list, gruende: list) -> tuple[list, in
     if p.get('laser.topic') != MONITOR_LASERTHEMA:
         abweichung.append(f'Laserquelle des Kollisionsmonitors ist {p.get("laser.topic")} '
                           f'statt {MONITOR_LASERTHEMA}')
-    for name, soll in ANNAEHERUNG_MONITOR_SOLL.items():
+    for name, soll in {**ANNAEHERUNG_MONITOR_SOLL,
+                       **(ZURUECK_MONITOR_SOLL if zurueck else {})}.items():
         if p.get(name) != soll:
             abweichung.append(f'Kollisionsmonitor: {name} {kurz(p.get(name), 60)} statt '
                               f'{kurz(soll, 60)}')
     live = polygon_aus_parameter(p.get('StopKontur.points'))
     if live is None:
         abweichung.append('Rückhalt StopKontur nicht lesbar')
-    elif len(live) != len(ANNAEHERUNG_KONTUR) or any(
+    elif len(live) != len(stopkontur) or any(
             abs(a - c) > 1e-6 or abs(bb - d) > 1e-6
-            for (a, bb), (c, d) in zip(live, ANNAEHERUNG_KONTUR)):
-        abweichung.append('Rückhalt StopKontur weicht von kollisionsmonitor_annaeherung.yaml ab')
+            for (a, bb), (c, d) in zip(live, stopkontur)):
+        abweichung.append(f'Rückhalt StopKontur weicht von {datei} ab')
         polygon = live
     for name in ('Annaeherung.max_points', 'StopKontur.max_points'):
         wert = p.get(name)
@@ -4254,7 +4330,10 @@ def _monitor_annaeherung(b: dict, zeilen: list, gruende: list) -> tuple[list, in
                    'der Laser zählt nicht, nichts hält an'))
     if not abweichung:
         teile.append('Annäherung wie vorgesehen (bremst an der gepolsterten Kontur, Annaeherung; '
-                     'Rückhalt StopKontur), Kette cmd_vel_smoothed -> cmd_vel')
+                     'Rückhalt StopKontur' + (
+                         f' am Gehäuse; gerade zurück frei, Kontur von {ZURUECK_KNOTEN}, er '
+                         'meldet sie dem Fahrtor'
+                         if zurueck else '') + '), Kette cmd_vel_smoothed -> cmd_vel')
         if an:
             teile.append('eingeschaltet: ' + ', '.join(an))
     zeilen.append('Kollisionsmonitor: ' + ', '.join(teile))
@@ -4693,7 +4772,8 @@ def erwartete_sender(thema: str, heck: bool = False,
 
 
 def erwartete_empfaenger(thema: str, wiederfinden: str = 'aus',
-                         freikommen: bool = False) -> Optional[tuple]:
+                         freikommen: bool = False,
+                         annaeherung: bool = False) -> Optional[tuple]:
     """Erwartete Empfänger eines Fahrbefehlsthemas; None: keine Erwartung.
 
     ERWARTETE_EMPFAENGER (unverändert, wie vor dem Paket), ab der Stufe dazu
@@ -4710,16 +4790,20 @@ def erwartete_empfaenger(thema: str, wiederfinden: str = 'aus',
         soll += (zusatz[0],)
     if freikommen and thema in FREIKOMMEN_EMPFAENGER:
         soll += tuple(FREIKOMMEN_EMPFAENGER[thema])
+    if freikommen and annaeherung and thema in ZURUECK_EMPFAENGER:
+        soll += tuple(ZURUECK_EMPFAENGER[thema])
     return soll
 
 
 def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
                  wiederfinden: str = 'aus', heck: bool = False,
-                 freikommen: bool = False, weiterfahren: bool = False) -> None:
+                 freikommen: bool = False, weiterfahren: bool = False,
+                 annaeherung: bool = False) -> None:
     """Sender und Empfänger der Fahrbefehlskette.
 
     Mit ``weiterfahren`` liest der Missionsdienst /cmd_vel mit (WEITERFAHREN_WERTE);
-    ohne ist er dort ein Grund wie jeder andere Empfänger.
+    ohne ist er dort ein Grund wie jeder andere Empfänger. Mit ``freikommen`` und
+    ``annaeherung`` zusammen lesen die Knoten aus ZURUECK_EMPFAENGER mit.
     """
     endpunkte = b.get('endpunkte') or {}
     sender, empfaenger = endpunkte.get('/cmd_vel', ([], []))
@@ -4728,10 +4812,14 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
                   f'{liste(echt)}')
     kette_gut = True
     mit = [AUFTRAGSDIENST] if weiterfahren else []
+    warum = {AUFTRAGSDIENST: 'Weiterfahren'}
+    if freikommen and annaeherung:
+        mit = sorted(mit + list(ZURUECK_EMPFAENGER['/cmd_vel']))
+        warum.update({x: 'Zurücksetzen' for x in ZURUECK_EMPFAENGER['/cmd_vel']})
     if antrieb is not None and echt != ([ANTRIEB_KNOTEN] if antrieb else []) + mit:
         kette_gut = False
         gruende.append('/cmd_vel sollte ' + ('genau base_hardware' if antrieb else 'niemand')
-                       + (f' und {AUFTRAGSDIENST} (liest nur mit, Weiterfahren)' if mit else '')
+                       + ''.join(f' und {x} (liest nur mit, {warum[x]})' for x in mit)
                        + ' empfangen, empfangen: ' + liste(echt))
     elif antrieb is None and echt not in (mit, [ANTRIEB_KNOTEN] + mit):
         kette_gut = False
@@ -4756,7 +4844,7 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
             if fremd:
                 kette_gut = False
                 gruende.append(f'fremder Sender auf {thema}: ' + ', '.join(fremd))
-        soll = erwartete_empfaenger(thema, wiederfinden, freikommen)
+        soll = erwartete_empfaenger(thema, wiederfinden, freikommen, annaeherung)
         if not freikommen and thema == FREIKOMMEN_EINGANG:
             # ohne den Schalter hat das Fahrtor diesen Eingang nicht
             hoert = sorted(x for x in e if not ist_beobachter(x))
@@ -4771,6 +4859,8 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
                 gruende.append(f'{thema} sollte genau {soll[0]} '
                                + ''.join(f'und {x} (liest nur mit, '
                                          + ('Freikommen' if x == FREIKOMMEN_KNOTEN
+                                            else 'Zurücksetzen'
+                                            if x in ZURUECK_EMPFAENGER.get(thema, ())
                                             else f'Wiederfinden-Stufe {wiederfinden}')
                                          + ') ' for x in soll[1:])
                                + f'empfangen, empfangen: {liste(hoert)}')
@@ -4796,7 +4886,7 @@ def _fahrbefehle(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
 
 
 def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
-         freikommen: bool = False) -> None:
+         freikommen: bool = False, annaeherung: bool = False) -> None:
     p = b.get('tor_parameter')
     if not isinstance(p, dict):
         zeilen.append('Fahrtor: Einstellung nicht lesbar')
@@ -4808,6 +4898,9 @@ def _tor(b: dict, antrieb: Optional[bool], zeilen: list, gruende: list,
     if freikommen:
         # Paket Freikommen: Eingang Freikommen, Spur und Zähler im Fahrtor
         soll.update(TOR_FREIKOMMEN_SOLL)
+    if freikommen and annaeherung:
+        # Flächenregel, vorwärts nur mit frischer voller Kontur des Monitors
+        soll.update(ZURUECK_TOR_SOLL)
 
     def text(wert):
         return str(wert).lower() if isinstance(wert, bool) else str(wert)
@@ -5132,7 +5225,7 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     # eine nicht lesbare Ausgabe des Starts.
     mit_antrieb = erwartet is True or antrieb is True
     _fremde_knoten(b, mit_antrieb, zeilen, gruende, hinweise, wiederfinden, freikommen,
-                   einparken)
+                   einparken, annaeherung)
     _odometrie(b, zeilen, gruende)
     _hwt(b, antrieb, zeilen, gruende, sensorheilung)
     _startschalter(b, 'Selbstheilung der Sensoren',
@@ -5162,12 +5255,12 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     gruende.extend(raum_gruende)
     _startplatz(b, zeilen, gruende)
     _notaus(b, zeilen, gruende)
-    _quellen(b, zeilen, gruende, freikommen)
+    _quellen(b, zeilen, gruende, freikommen, annaeherung)
     _ziele(b, zeilen, gruende, freikommen)
     _app(b, zeilen, gruende)
     # Paket Annäherung: der andere Kollisionsmonitor (ohne die Option wie vorher)
     if annaeherung:
-        polygon, grenze = _monitor_annaeherung(b, zeilen, gruende)
+        polygon, grenze = _monitor_annaeherung(b, zeilen, gruende, freikommen)
         if not einparken:
             gruende.append(ANNAEHERUNG_GRUND)
     else:
@@ -5179,8 +5272,9 @@ def bewerte_zustand(b: dict, erwartet: Optional[bool] = None,
     _anfahrverhalten(b, mit_antrieb or ANTRIEB_KNOTEN in (b.get('knoten') or []), zeilen,
                      gruende)
     _laser(b, polygon, grenze, zeilen, gruende, annaeherung)
-    _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden, heck, freikommen, weiterfahren)
-    _tor(b, antrieb, zeilen, gruende, freikommen)
+    _fahrbefehle(b, antrieb, zeilen, gruende, wiederfinden, heck, freikommen, weiterfahren,
+                 annaeherung)
+    _tor(b, antrieb, zeilen, gruende, freikommen, annaeherung)
     _simzeit(b, zeilen, gruende, freikommen)
     _nav2(b, zeilen, gruende)
     _umfahren(b, zeilen, gruende, freikommen, einparken)
@@ -5520,6 +5614,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
     # bewegung_scharf nur mit den Stufen, mit denen er gilt.
     wf_paare = schalter_paare(wiederfinden)
     monitor_namen = ANNAEHERUNG_MONITOR_PARAMETER if annaeherung else MONITOR_PARAMETER
+    if annaeherung and freikommen:
+        monitor_namen += tuple(n for n in ZURUECK_MONITOR_SOLL if n not in monitor_namen)
     monitor_schalter = ANNAEHERUNG_MONITOR_SCHALTER if annaeherung else MONITOR_SCHALTER
     import rclpy
     from geometry_msgs.msg import PoseStamped
@@ -5629,7 +5725,7 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                          for t in sorted({t for t in themen if t.startswith(FAHRBEFEHL_PRAEFIX)}
                                          | set(ERWARTETE_SENDER) | set(HECK_SENDER)
                                          | set(FREIKOMMEN_SENDER) | set(FREIKOMMEN_QUELLEN)
-                                         | set(STATUS_QUELLEN)
+                                         | set(ZURUECK_QUELLEN) | set(STATUS_QUELLEN)
                                          | set(WIEDERFINDEN_QUELLEN)
                                          | set(WIEDERFINDEN_EMPFAENGER)
                                          | {NOTAUS, NOTAUS_ANFORDERUNG, ZIELTHEMA, STARTLAGE})}
@@ -5669,7 +5765,8 @@ def beobachte(sammeln_s: float, anstossen: bool = True, wiederfinden: str = 'aus
                                             namen_anfrage)
             anfragen[('parameter', GLAETTER)] = (GetParameters, f'/{GLAETTER}/get_parameters',
                                                  parameter_anfrage(GLAETTER_PARAMETER))
-            tor_namen = TOR_PARAMETER + (tuple(TOR_FREIKOMMEN_SOLL) if freikommen else ())
+            tor_namen = TOR_PARAMETER + (tuple(TOR_FREIKOMMEN_SOLL) if freikommen else ()) + (
+                tuple(ZURUECK_TOR_SOLL) if freikommen and annaeherung else ())
             anfragen[('parameter', 'tor')] = (GetParameters,
                                               '/cmd_vel_mission_gate/get_parameters',
                                               parameter_anfrage(tor_namen))

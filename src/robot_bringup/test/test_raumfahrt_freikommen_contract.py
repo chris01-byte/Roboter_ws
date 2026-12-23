@@ -108,6 +108,7 @@ MELDUNG_FK = ('Freikommen: an einer Engstelle setzt Amadeus selbst kurz zurück 
               'Nach hinten sieht er nichts: hinter ihm nichts abstellen, solange er an einer '
               'Engstelle steht.')
 PROBE_BELEGT = "RUECKWAERTS_PROBE = 'docs/handkartierung/archiv/probe_gespielt'\n"
+PROBE_FEHLT = 'RUECKWAERTS_PROBE = None\n'
 TOR = 'cmd_vel_mission_gate'
 GLAETTER = 'velocity_smoother'
 NAV2_ANDERE = ('controller_server', 'planner_server', 'behavior_server', 'bt_navigator')
@@ -214,12 +215,21 @@ def test_freikommen_nur_mit_laufender_lagepruefung(karte, tmp_path, monkeypatch,
 @braucht_pakete
 @pytest.mark.parametrize('stufe', STUFEN_MIT)
 def test_mit_antrieb_ohne_antriebsprobe_abbruch(karte, tmp_path, monkeypatch, stufe):
-    _stand_fk(tmp_path, monkeypatch)
+    _stand_fk(tmp_path, monkeypatch, {('robot_navigation', 'freikommen_spur.py'): (
+        (NAVIGATION / 'freikommen_spur.py').read_text(encoding='utf-8') + PROBE_FEHLT)})
     lauf = Lauf()
     with pytest.raises(RuntimeError, match=re.escape(
             'freikommen:=true mit antrieb:=true erst nach der Antriebsprobe rückwärts')):
         _kern(karte, lauf, antrieb='true', wiederfinden=stufe, freikommen='true')
     assert lauf.knoten == [] and lauf.meldungen == []
+
+
+@braucht_pakete
+def test_dieser_stand_startet_mit_antrieb(karte, tmp_path, monkeypatch):
+    """Die Probe ist gefahren (K-6r, K-6s): RUECKWAERTS_PROBE nennt das Archiv."""
+    _stand_fk(tmp_path, monkeypatch)
+    assert FK_KNOTEN in _kern(karte, antrieb='true', wiederfinden='selbst',
+                              wiederfinden_heck_bestaetigt='true', freikommen='true').satz()
 
 
 @braucht_pakete
@@ -538,7 +548,8 @@ def test_raumfahrt_freikommen_ohne_lagepruefung_startet_nichts(karte, tmp_path, 
 @braucht_pakete
 def test_raumfahrt_freikommen_mit_antrieb_ohne_probe_startet_nichts(karte, tmp_path,
                                                                     monkeypatch):
-    _stand_fk(tmp_path, monkeypatch)
+    _stand_fk(tmp_path, monkeypatch, {('robot_navigation', 'freikommen_spur.py'): (
+        (NAVIGATION / 'freikommen_spur.py').read_text(encoding='utf-8') + PROBE_FEHLT)})
     for stufe in ('suchen', 'umsehen'):
         lauf = Lauf()
         with pytest.raises(RuntimeError, match='erst nach der Antriebsprobe rückwärts'):

@@ -471,10 +471,87 @@ def test_konstanten_aus_ihren_formeln():
     assert ANHALTEWEG_M >= 0.0065 + 0.0104 + 0.0025 - 1e-9
 
 
-def test_probe_rueckwaerts_nicht_belegt():
-    """Ohne Antriebsprobe rueckwaerts sind die Werte vorlaeufig (Entscheidung
-    4.10); das Kennzeichen ist ausdruecklich None."""
-    assert fs.RUECKWAERTS_PROBE is None
+def test_probe_rueckwaerts_belegt():
+    """Die Antriebsprobe rueckwaerts (Entscheidung 4.10) ist gefahren: Das Archiv
+    nennt Strecke, Versatz und Nachlauf, und sie passen zu den Konstanten."""
+    archiv = PACKAGE_ROOT.parents[1] / fs.RUECKWAERTS_PROBE / 'README.md'
+    text = archiv.read_text(encoding='utf-8')
+    assert '| Strecke | 0,389 m (befohlen 0,40 m)' in text
+    assert '| seitlicher Versatz | 0,002 m' in text
+    assert '0,007 und 0,008 m' in text and ANHALTEWEG_M >= 0.008
+
+
+def _spur(lagen):
+    """Spur aus (x, y, Gier) im Abstand von 0,1 s, neueste zuletzt bei t = 0."""
+    spur = Spur()
+    for k, (x, y, g) in enumerate(lagen):
+        assert spur.aufnehmen(x, y, g, 0.1 * (k - len(lagen) + 1))
+    return spur
+
+
+def _flaeche(spur, x, y, g, jetzt=0.0, rand=0.0085, mindestens=0.08, hoechstens=0.24):
+    return spur.rueckweg_flaeche_m(x, y, g, jetzt, rand_m=rand, min_m=mindestens,
+                                   max_m=hoechstens)
+
+
+GERADE = [(0.02 * k, 0.0, 0.0) for k in range(21)]          # 0,40 m nach +x
+
+
+def test_flaechenregel_gerade_spur_bis_zum_hoechstwert():
+    weit, grund, weg = _flaeche(_spur(GERADE), 0.40, 0.0, 0.0)
+    assert (weit, grund) == (pytest.approx(0.24), '')
+    # der Rueckweg: gerade nach hinten, die jetzige Lage zuerst
+    assert weg[0] == (0.40, 0.0, 0.0) and len(weg) == 13
+    assert weg[-1] == (pytest.approx(0.16), pytest.approx(0.0), 0.0)
+    assert fs.auf_kette(weg, weg[0], 0.30, 0.0, 0.0)
+    assert fs.eckenabstand_m(weg, weg[0], 0.30, 0.004, 0.0) == pytest.approx(0.004)
+    # nicht weiter als die Spur zurueckreicht (Heck: 2 cm Raster, Rand 8,5 mm)
+    kurz = _spur(GERADE[14:])                                 # 0,12 m
+    assert _flaeche(kurz, 0.40, 0.0, 0.0)[0] == pytest.approx(0.12)
+    assert _flaeche(_spur(GERADE[17:]), 0.40, 0.0, 0.0) == (0.0, fs.GRUND_SPUR_ZU_KURZ, ())
+
+
+def test_flaechenregel_rand_achse_und_heck_einzeln():
+    spur = _spur(GERADE)
+    # schraeg nach dem Halt (auf der Stelle gedreht): die Heckecke kommt um
+    # (0,11 m + Weg) x sin(Winkel) hinaus, erlaubt sind 8,5 mm
+    for grad, frei in ((0.0, 0.24), (1.0, 0.24), (2.0, 0.12), (-2.0, 0.12), (3.0, 0.0)):
+        weit = _flaeche(spur, 0.40, 0.0, math.radians(grad))[0]
+        assert weit == pytest.approx(frei), grad
+        # nachgerechnet: kein Heckpunkt weiter als der Rand ausserhalb jedes Gehaeuses
+        if weit:
+            punkte = fs.heckpunkte(0.40, 0.0, math.radians(grad), weit)
+            assert all(any(im_gehaeuse(px, py, lage, 0.0085) for lage in GERADE)
+                       for px, py in punkte)
+    # mehr Rand: weiter; ohne Rand bleibt schon bei 1 Grad fast nichts
+    assert _flaeche(spur, 0.40, 0.0, math.radians(3.0), rand=0.02)[0] == pytest.approx(0.24)
+    assert _flaeche(spur, 0.40, 0.0, math.radians(1.0), rand=0.0)[0] == 0.0
+    # seitlich neben der eigenen Spur (Achse mehr als 2 cm daneben): nichts
+    assert _flaeche(spur, 0.40, 0.021, 0.0, rand=0.05)[0] == 0.0
+    assert _flaeche(spur, 0.40, 0.019, 0.0, rand=0.05)[0] == pytest.approx(0.24)
+
+
+def test_flaechenregel_luecke_alter_und_unlesbares():
+    # eine Luecke ueber 5 cm: dahinter zaehlt nichts
+    mit_luecke = GERADE[:8] + GERADE[12:]
+    assert _flaeche(_spur(mit_luecke), 0.40, 0.0, 0.0)[0] == pytest.approx(0.16)
+    # die jetzige Lage schliesst nicht an
+    assert _flaeche(_spur(GERADE), 0.46, 0.0, 0.0)[0] == 0.0
+    # zu alt: ganz, oder nur der aeltere Teil
+    spur = _spur(GERADE)
+    assert _flaeche(spur, 0.40, 0.0, 0.0, jetzt=fs.SPUR_ALTER_S + 0.1)[1] == \
+        fs.GRUND_SPUR_ZU_ALT
+    teils = _flaeche(spur, 0.40, 0.0, 0.0, jetzt=fs.SPUR_ALTER_S - 0.95)
+    assert 0.08 <= teils[0] < 0.24
+    assert _flaeche(Spur(), 0.0, 0.0, 0.0) == (0.0, fs.GRUND_KEINE_SPUR, ())
+    assert _flaeche(spur, math.nan, 0.0, 0.0) == (0.0, fs.GRUND_LAGE_UNGUELTIG, ())
+
+
+def test_flaechenregel_nach_einer_wende_nichts():
+    # nach der Wende laege „zurueck“ dort, wo er noch nie war
+    assert _flaeche(_spur(GERADE), 0.40, 0.0, math.pi)[0] == 0.0
+    # quer zur Spur gedreht: die Achse verliesse die Spur
+    assert _flaeche(_spur(GERADE), 0.30, 0.0, math.pi / 2)[0] == 0.0
 
 
 def _profil():

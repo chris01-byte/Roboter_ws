@@ -119,7 +119,10 @@
 #                 geladenen Umgebung; Entscheidung des Integrators 4.10); der
 #                 Kern prüft das noch einmal. Die Option geht auch an die
 #                 Vorprüfung (raumfahrt_pruefen.py --vor-start --freikommen)
-#                 und in die Zeile zum Zustand.
+#                 und in die Zeile zum Zustand. Zusammen mit --annaeherung
+#                 (KONZEPT 10.44): Klemmt er an einer engen Tür, setzt er
+#                 höchstens 0,24 m mit 2 cm/s zurück, nur wo sein Gehäuse eben
+#                 war, und setzt versetzt neu an; an anderen Stellen nicht.
 #  --einparken:   Einparken (KONZEPT 10.32), als einparken:=true an
 #                 raumfahrt.launch.py; ohne die Option wird das Argument nicht
 #                 übergeben (Vorgabe false). Vor engen Türen der gespeicherten
@@ -296,6 +299,9 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       ihm nichts abstellen, solange er an einer Engstelle
                       steht. Mit --antrieb erst nach der Antriebsprobe
                       rückwärts (sonst Abbruch).
+                      Mit --annaeherung: nur aus einer Klemme an einer engen
+                      Tür, höchstens 0,24 m mit 2 cm/s, dann versetzt neu
+                      (KONZEPT 10.44).
   --einparken         Einparken: vor engen Türen der gespeicherten Karte hält
                       Amadeus auf der Türachse, dreht zur Tür und fährt gerade
                       hindurch; ohne Platz zum Drehen oder mit Hindernis
@@ -741,7 +747,14 @@ if [ "$HECK_BESTAETIGT" = "true" ]; then
     echo "Laser nicht."
     ZUSTAND="$ZUSTAND --heck-bestaetigt"
 fi
-if [ "$FREIKOMMEN" = "true" ]; then
+if [ "$FREIKOMMEN" = "true" ] && [ "$ANNAEHERUNG" = "true" ]; then
+    echo "Freikommen (freikommen:=true) mit Annäherung – klemmt Amadeus an einer engen Tür,"
+    echo "setzt er selbst gerade zurück (höchstens 0,24 m, 2 cm/s, nur wo sein Gehäuse eben"
+    echo "war) und setzt versetzt neu an; an anderen Stellen nicht. Steht etwas Neues in der"
+    echo "Tür, etwa eine Person, wartet er. Nach hinten sieht er nichts: nicht hinter ihm"
+    echo "stehen, hinter ihm nichts abstellen."
+    ZUSTAND="$ZUSTAND --freikommen"
+elif [ "$FREIKOMMEN" = "true" ]; then
     echo "Freikommen (freikommen:=true) – an einer Engstelle setzt Amadeus selbst kurz zurück"
     echo "(gerade, höchstens 0,40 m, nur auf der eben gefahrenen Spur). Nach hinten sieht er"
     echo "nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht."

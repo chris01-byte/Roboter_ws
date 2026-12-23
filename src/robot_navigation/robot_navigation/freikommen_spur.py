@@ -31,6 +31,15 @@ einem Bogen unter etwa 2 m Halbmesser bleibt deshalb keine Rueckfahrt
 festgehalten (Rand und Strenge, Entscheidung 4.2): darum ist ``RAND_M`` eine
 einzige benannte Konstante, aus der die Giergrenze hergeleitet ist.
 
+Im Paket Annaeherung (KONZEPT 10.44) gilt statt der Kette die **Flaechenregel**
+(``Spur.rueckweg_flaeche_m``). Sie prueft dieselben zwei Bedingungen, aber
+direkt: Achse hoechstens ``RAND_M`` neben der eigenen Spur, Heckkante nur dort,
+wo das Gehaeuse in den letzten ``SPUR_ALTER_S`` war. Die Kette verlangt dazu,
+dass Amadeus schon vorwaerts gerade fuhr (jede Ecke hoechstens 8 mm neben
+derselben Ecke der Spurlagen). An einer engen Tuer lenkt er vorher auf die
+Mittellinie; in 127 nachgerechneten Klemmen davor liess die Kette 25-mal eine
+Rueckfahrt zu, die Flaechenregel 117-mal (KONZEPT 2.50).
+
 Aufnahmeregel (im Fahrtor durchgesetzt, hier nur angenommen): Spurpunkte
 entstehen nur aus Vorwaertsfahrt in einer freigegebenen Raumfahrt bei
 gueltiger Kennung der Stetigkeit; Drehen auf der Stelle erzeugt keinen.
@@ -93,10 +102,13 @@ UMKEHR_TOLERANZ_M = 0.001
 # hoechstens ein Schritt).
 HECK_PUNKTE = 5
 # Antriebsprobe rueckwaerts (Entwurf 3.9, Entscheidung 4.10): Pfad des
-# Archivs, aus dem ANHALTEWEG_M und die Fristen stammen. None heisst
-# ausdruecklich "Probe nicht belegt": Die Werte oben sind vorlaeufig, und der
-# Start der Raumfahrt darf Freikommen mit Antrieb nicht starten.
-RUECKWAERTS_PROBE: Optional[str] = None
+# Archivs, das ANHALTEWEG_M und die Fristen belegt. K-6r (aufgebockt) und K-6s
+# (am Boden, 19.12.2026): 0,389 m gerade zurueck mit 0,036 m/s, 2 mm Versatz,
+# 0,5 Grad Drehung, beide Raeder liefen gleich an, Verzug 0,56 s, Nachlauf 7
+# und 8 mm. None hiesse ausdruecklich "Probe nicht belegt"; dann startet die
+# Raumfahrt Freikommen mit Antrieb nicht.
+RUECKWAERTS_PROBE: Optional[str] = (
+    'docs/handkartierung/archiv/20261219-k6s-zuruecksetzen-am-boden')
 
 # Eckenabstand (Anlauf-Sicherung, KONZEPT 10.19 Befund und 10.20 b): Waehrend
 # der Rueckfahrt liegt jede Ecke des Gehaeuses hoechstens
@@ -392,3 +404,50 @@ class Spur:
         if bester < ZUL_MIN_M - 1e-9:
             return 0.0, GRUND_SPUR_ZU_KURZ, glieder
         return bester, '', glieder
+
+    def rueckweg_flaeche_m(self, x: float, y: float, gier: float, jetzt: float, *,
+                           rand_m: float, min_m: float, max_m: float,
+                           heck_punkte: int = HECK_PUNKTE
+                           ) -> Tuple[float, str, Tuple[Lage, ...]]:
+        """(zulaessig_m, Grund, Lagen des Rueckwegs) nach der Flaechenregel (Kopf).
+
+        Gerade zurueck aus (x, y, Gier), so weit wie in jedem Schritt die Achse
+        hoechstens ``RAND_M`` neben der lueckenlosen eigenen Spur liegt und alle
+        Punkte der Heckkante hoechstens ``rand_m`` ausserhalb eines Gehaeuses
+        liegen, das auf dieser Spur stand (die jetzige Lage zaehlt mit). Der
+        Rest des Gehaeuses kommt bei gerader Rueckfahrt nur dorthin, wo es
+        jetzt schon steht. Unter ``min_m`` nichts (0, spur_zu_kurz),
+        hoechstens ``max_m``. Die Lagen des Rueckwegs (jetzige zuerst, dann
+        gerade nach hinten) sind fuer ``auf_kette`` und ``eckenabstand_m``
+        waehrend der Fahrt.
+        """
+        if not self._punkte:
+            return 0.0, GRUND_KEINE_SPUR, ()
+        if not _endlich(x, y, gier, jetzt):
+            return 0.0, GRUND_LAGE_UNGUELTIG, ()
+        if not 0.0 <= jetzt - self._juengste_zeit <= SPUR_ALTER_S:
+            return 0.0, GRUND_SPUR_ZU_ALT, ()
+        lagen = [(float(x), float(y), float(gier))]
+        for px, py, pg, pt in reversed(self._punkte):
+            if (not 0.0 <= jetzt - pt <= SPUR_ALTER_S
+                    or math.hypot(px - lagen[-1][0], py - lagen[-1][1]) > LUECKE_M):
+                break
+            lagen.append((px, py, pg))
+        c, s = math.cos(gier), math.sin(gier)
+        rueckweg = [lagen[0]]
+        while len(rueckweg) * SCHRITT_M <= max_m + 1e-9:
+            zurueck = len(rueckweg) * SCHRITT_M
+            ax, ay = x - c * zurueck, y - s * zurueck
+            if len(lagen) < 2 or min(
+                    _abstand_strecke(ax, ay, a[0], a[1], b[0], b[1])
+                    for a, b in zip(lagen, lagen[1:])) > RAND_M:
+                break
+            if not all(
+                    any(im_gehaeuse(px, py, lage, rand_m) for lage in lagen)
+                    for px, py in heckpunkte(x, y, gier, zurueck, heck_punkte)):
+                break
+            rueckweg.append((ax, ay, float(gier)))
+        zulaessig = (len(rueckweg) - 1) * SCHRITT_M
+        if zulaessig < min_m - 1e-9:
+            return 0.0, GRUND_SPUR_ZU_KURZ, ()
+        return zulaessig, '', tuple(rueckweg)

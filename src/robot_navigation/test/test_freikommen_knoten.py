@@ -91,6 +91,7 @@ class Welt:
         self.tor_sperrgrund = fs.GRUND_KEINE_SPUR
         self.tor_spur_grund = 'rueckfahrt'
         self.tor_ende = None          # (Strecke, Grund): Tor endet dort
+        self.tor_abzug = 2 * fs.ANHALTEWEG_M    # Ziel des Tors vor dem Zulaessigen
         self._tor_start = None
         self._tor_versucht = False
         self._befehl = None           # (Zeit, v)
@@ -171,7 +172,7 @@ class Welt:
             self.tor['gefahren_m'] = round(gefahren, 3)
             if self.tor_ende is not None and gefahren >= self.tor_ende[0]:
                 self._tor_aus(self.tor_ende[1])
-            elif gefahren >= self.tor['zulaessig_m'] - 2 * fs.ANHALTEWEG_M:
+            elif gefahren >= self.tor['zulaessig_m'] - self.tor_abzug:
                 self._tor_aus('weg')
 
     def _tor_aus(self, grund):
@@ -790,7 +791,11 @@ def test_quelltext_sendet_nur_auf_den_eingang_des_tors():
     text = (PACKAGE_ROOT / 'robot_navigation' / 'freikommen.py').read_text(encoding='utf-8')
     assert modul.COMMAND_TOPIC == '/cmd_vel_freikommen_raw'
     assert text.count('create_publisher(Twist') == 1
-    assert "'/cmd_vel'" not in text and "'/cmd_vel_nav'," not in text
+    assert "'/cmd_vel_nav'," not in text
+    # /cmd_vel nur gelesen und nur im Paket Annaeherung (KONZEPT 10.44)
+    assert text.count("'/cmd_vel'") == 1
+    assert "themen['monitor_aus_topic'] = parameter('monitor_aus_topic', '/cmd_vel')" in text
+    assert "Twist, themen['monitor_aus_topic'], self._on_monitor_ausgang, 10)" in text
 
 
 # ---------------------------------------------------------------------------
@@ -871,6 +876,8 @@ PARAMETER = {
     'scan_min_valid_points': 50,
     # Commit G4: gebogenes Freikommen, Vorgabe false (Themen nur mit true)
     'gebogen': False,
+    # Paket Annaeherung (KONZEPT 10.44), Vorgabe false (Themen nur mit true)
+    'annaeherung': False,
 }
 EMPFAENGER = [
     ('/cmd_vel_nav', 'Twist'), ('/cmd_vel_nav_raw', 'Twist'),

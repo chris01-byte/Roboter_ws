@@ -27,6 +27,7 @@ sys.path.insert(0, str(HIER))
 import raumfahrt_pruefen as rp  # noqa: E402
 import test_raumfahrt_pruefen as basis  # noqa: E402
 import test_raumfahrt_pruefen_einparken as ep_test  # noqa: E402
+import test_raumfahrt_pruefen_freikommen as fk_test  # noqa: E402
 
 DATEI = REPO / 'src' / 'robot_bringup' / 'config' / 'kollisionsmonitor_annaeherung.yaml'
 
@@ -272,6 +273,152 @@ class AufrufTest(unittest.TestCase):
         self.assertIn("p.add_argument('--annaeherung', action='store_true'", text)
         self.assertIn('annaeherung=a.annaeherung', text)
         self.assertIn('a.einparken, a.annaeherung, a.sensorheilung,', text)
+
+
+# --- Beide Pakete zusammen: aus der Klemme zurück (KONZEPT 10.44) -------------------------
+
+ZURUECK = DATEI.with_name('kollisionsmonitor_annaeherung_zurueck.yaml')
+
+
+def beide(stufe='suchen', antrieb=False):
+    """Beobachtung eines Starts mit einparken, annaeherung und freikommen."""
+    b = beobachtung(stufe, antrieb)
+    fk = fk_test.freikommen_beobachtung(stufe, antrieb)
+    b['knoten'] = list(b['knoten']) + [rp.FREIKOMMEN_KNOTEN, rp.ZURUECK_KNOTEN]
+    ep = b['endpunkte']
+    for thema in set(rp.FREIKOMMEN_EMPFAENGER) | set(rp.FREIKOMMEN_QUELLEN):
+        ep[thema] = fk['endpunkte'][thema]
+    ep[rp.ZURUECK_KONTUR] = ([rp.ZURUECK_KNOTEN], ['collision_monitor'])
+    ep[rp.ZURUECK_SICHT] = (['collision_monitor'], ['cmd_vel_mission_gate'])
+    ep[rp.ZURUECK_ERLAUBNIS] = ([rp.EINPARKEN_KNOTEN], [rp.FREIKOMMEN_KNOTEN])
+    for thema, leser in rp.ZURUECK_EMPFAENGER.items():
+        sender, empfaenger = ep[thema]
+        ep[thema] = (list(sender), list(empfaenger) + list(leser))
+    b['aktionskunden'][rp.FREIKOMMEN_AKTION] = fk['aktionskunden'][rp.FREIKOMMEN_AKTION]
+    b['tor_parameter'] = dict(b['tor_parameter'], allow_freikommen=True,
+                              freikommen_annaeherung=True)
+    for name in ('navigator_parameter', 'auftrag_parameter'):
+        b[name] = {k: v.replace(rp.EINPARKEN_BAUM, rp.EINPARKEN_FREIKOMMEN_BAUM)
+                   if isinstance(v, str) else v for k, v in b[name].items()}
+    for name in ('glaetter_parameter', 'glaetter_soll', 'freikommen_tor_stand',
+                 'freikommen_tor_stand_alter_s', 'freikommen_stand', 'freikommen_stand_alter_s',
+                 'rueckwaerts_probe'):
+        b[name] = fk[name]
+    b['simzeit'] = dict(b['simzeit'], **{rp.FREIKOMMEN_KNOTEN: False})
+    b['monitor_parameter'].update({
+        'Annaeherung.footprint_topic': '/kollisionsmonitor_kontur',
+        'Annaeherung.visualize': True,
+        'Annaeherung.polygon_pub_topic': '/kollisionsmonitor_sicht',
+        'StopKontur.points': [0.31, 0.23, 0.31, -0.23, -0.11, -0.23, -0.11, 0.23]})
+    return b
+
+
+def bewerte_beide(b, freikommen=True, antrieb=None):
+    return rp.bewerte_zustand(b, antrieb, 'suchen', False, False, freikommen, True, True)
+
+
+class BeideTest(unittest.TestCase):
+
+    def test_konstanten_gleich_overlay_fahrtor_und_start(self):
+        neu = yaml.safe_load(ZURUECK.read_text(encoding='utf-8'))['collision_monitor'][
+            'ros__parameters']
+        p = neu['StopKontur']['points']
+        self.assertEqual([tuple(p[i:i + 2]) for i in range(0, len(p), 2)],
+                         list(rp.ZURUECK_STOPKONTUR))
+        self.assertEqual({f'Annaeherung.{k}': v for k, v in neu['Annaeherung'].items()},
+                         rp.ZURUECK_MONITOR_SOLL)
+        from robot_navigation import cmd_vel_mission_gate as tor, freikommen, tuerweg_planer
+        self.assertEqual(rp.ZURUECK_SICHT, tor.FREIKOMMEN_KONTUR_THEMA)
+        self.assertEqual(rp.ZURUECK_ERLAUBNIS, freikommen.RUECKZUG_THEMA)
+        self.assertEqual(rp.ZURUECK_ERLAUBNIS, tuerweg_planer.RUECKZUG_THEMA)
+        namen = ('MONITOR_KONTUR_KNOTEN', 'ZURUECK_TOR')
+        kern = dict(zip(namen, basis.kern_konstanten(*namen)))
+        self.assertEqual(kern['MONITOR_KONTUR_KNOTEN'], rp.ZURUECK_KNOTEN)
+        self.assertEqual(kern['ZURUECK_TOR'], rp.ZURUECK_TOR_SOLL)
+        for name, _paket, muster, eigen in rp.ZURUECK_VERGLEICHE:
+            self.assertTrue((REPO / eigen).is_file(), name)
+            self.assertTrue(muster.endswith(Path(eigen).name), name)
+
+    def test_bereit(self):
+        for antrieb in (False, True):
+            with self.subTest(antrieb=antrieb):
+                bereit, zeilen = bewerte_beide(beide(antrieb=antrieb), antrieb=antrieb)
+                self.assertTrue(bereit, zeilen[-1])
+                text = '\n'.join(zeilen)
+                self.assertIn('Rückhalt StopKontur am Gehäuse; gerade zurück frei, Kontur von '
+                              'monitor_kontur', text)
+                self.assertIn('Kontur für den und vom Kollisionsmonitor, Erlaubnis zum '
+                              'Zurücksetzen', text)
+                self.assertIn('Laserpunkte in der gepolsterten Kontur (Annäherung): 0', text)
+
+    def test_jede_abweichung_ein_grund(self):
+        def setze(name, schluessel, wert):
+            return lambda b: b[name].__setitem__(schluessel, wert)
+
+        def ohne_leser(thema, knoten):
+            def aendern(b):
+                sender, empfaenger = b['endpunkte'][thema]
+                b['endpunkte'][thema] = (sender, [x for x in empfaenger if x != knoten])
+            return aendern
+        faelle = {
+            'Fahrtor ohne Schalter': (
+                setze('tor_parameter', 'freikommen_annaeherung', False), 'freikommen_annaeherung'),
+            'Monitor ohne Overlay': (
+                lambda b: b['monitor_parameter'].update(monitor_parameter()),
+                'Annaeherung.footprint_topic'),
+            'StopKontur am Polster': (
+                setze('monitor_parameter', 'StopKontur.points',
+                      monitor_parameter()['StopKontur.points']),
+                'weicht von kollisionsmonitor_annaeherung_zurueck.yaml ab'),
+            'Kontur sendet niemand': (
+                setze('endpunkte', rp.ZURUECK_KONTUR, ([], ['collision_monitor'])),
+                '/kollisionsmonitor_kontur sollte genau monitor_kontur senden'),
+            'zweiter Absender der Kontur': (
+                setze('endpunkte', rp.ZURUECK_KONTUR, ([rp.ZURUECK_KNOTEN, 'fremd'], [])),
+                '/kollisionsmonitor_kontur sollte genau monitor_kontur senden'),
+            'Monitor bekommt die Kontur nicht': (
+                setze('endpunkte', rp.ZURUECK_KONTUR, ([rp.ZURUECK_KNOTEN], ['fremd'])),
+                '/kollisionsmonitor_kontur sollte collision_monitor empfangen'),
+            'Fahrtor sieht den Monitor nicht': (
+                setze('endpunkte', rp.ZURUECK_SICHT, (['collision_monitor'], [])),
+                '/kollisionsmonitor_sicht sollte cmd_vel_mission_gate empfangen'),
+            'Monitor meldet seine Kontur nicht': (
+                setze('monitor_parameter', 'Annaeherung.visualize', False),
+                'Annaeherung.visualize'),
+            'niemand erlaubt das Zurücksetzen': (
+                setze('endpunkte', rp.ZURUECK_ERLAUBNIS, ([], [rp.FREIKOMMEN_KNOTEN])),
+                '/tuerweg/rueckzug_json sollte genau tuerweg_planer senden'),
+            'Kontur hört den Glätter nicht': (
+                ohne_leser('/cmd_vel_smoothed', rp.ZURUECK_KNOTEN), '/cmd_vel_smoothed sollte'),
+            'Türplaner liest nicht mit': (
+                ohne_leser('/cmd_vel', rp.EINPARKEN_KNOTEN), '/cmd_vel sollte'),
+        }
+        for name, (aendern, grund) in faelle.items():
+            with self.subTest(name):
+                b = beide()
+                aendern(b)
+                bereit, zeilen = bewerte_beide(b)
+                self.assertFalse(bereit, name)
+                self.assertIn(grund, zeilen[-1])
+
+    def test_nur_mit_beiden_schaltern_erlaubt(self):
+        # dieselbe Beobachtung ohne --freikommen: Knoten, Leser und Monitor sind Gründe
+        bereit, zeilen = bewerte_beide(beide(), freikommen=False)
+        self.assertFalse(bereit)
+        self.assertIn('/cmd_vel_smoothed sollte genau collision_monitor empfangen', zeilen[-1])
+        self.assertNotIn(rp.ZURUECK_KNOTEN, rp.raumfahrt_knoten('suchen', True, True))
+        self.assertNotIn(rp.ZURUECK_KNOTEN, rp.raumfahrt_knoten('suchen', False, True, True))
+        self.assertIn(rp.ZURUECK_KNOTEN, rp.raumfahrt_knoten('suchen', True, True, True))
+        self.assertIn(rp.ZURUECK_KNOTEN, rp.KONFLIKT_KNOTEN)
+
+    def test_vor_dem_start_nennt_die_rueckfahrt_am_tuerrahmen(self):
+        befund = VorStartTest.befund(self, einparken=True, annaeherung=True)
+        befund.update(freikommen=True, wiederfinden='suchen')
+        _frei, zeilen = rp.bewerte_vor_start(befund, False)
+        text = '\n'.join(zeilen)
+        self.assertIn('Freikommen: verlangt (Klemmt Amadeus in einer engen Tür, setzt er gerade '
+                      'zurück, höchstens 0,24 m mit 0,02 m/s', text)
+        self.assertNotIn('0,40 m', text)
 
 
 if __name__ == '__main__':

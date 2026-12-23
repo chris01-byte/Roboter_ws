@@ -2481,5 +2481,11 @@ def test_tor_rechnet_zulaessig_mit_der_eckengrenze():
     faehrt)."""
     quelle = (Path(__file__).resolve().parents[1] / 'robot_navigation'
               / 'cmd_vel_mission_gate.py').read_text(encoding='utf-8')
-    assert 'ecke_max_m=freikommen_gleichlauf.ECKE_MAX_M)' in quelle
-    assert quelle.count('rueckweg_m(') == 1
+    assert quelle.count('art.rueckweg(spur, x, y, yaw, now)') == 1
+    assert 'rueckweg_m(' not in quelle
+    # die Art ohne Paket Annaeherung rechnet mit derselben Grenze
+    assert gl.ART_SPUR.ecke_m == gl.ECKE_MAX_M and gl.ART_SPUR.flaeche is False
+    gerufen = []
+    spur = SimpleNamespace(rueckweg_m=lambda *a, **k: gerufen.append((a, k)))
+    gl.ART_SPUR.rueckweg(spur, 1.0, 2.0, 3.0, 4.0)
+    assert gerufen == [((1.0, 2.0, 3.0, 4.0), {'ecke_max_m': gl.ECKE_MAX_M})]

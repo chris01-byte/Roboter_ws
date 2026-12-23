@@ -49,6 +49,7 @@ Antriebsprobe rueckwaerts (``tools/kartierung/freikommen_probe.py``, FK-P und
 FK-L). Ein Ende ist endgueltig (der erste Grund bleibt).
 """
 
+from dataclasses import dataclass
 import math
 from typing import Optional, Sequence, Tuple
 
@@ -180,6 +181,67 @@ def anhalteweg_m(tempo_mps: float) -> float:
 # Bremskette kam das Gehaeuse damit bei 0,049 m/s 23 bis 27 mm hinaus.
 ECKE_MAX_M = (freikommen_spur.RAND_M
               - QUER_HEBEL_BUG * anhalteweg_m(FAHRT_MAX_MPS))
+
+
+# --- Arten der geraden Rueckfahrt (KONZEPT 10.44) ------------------------------
+@dataclass(frozen=True)
+class Rueckfahrtart:
+    """Grenzen einer geraden Rueckfahrt, dieselben fuer Fahrtor und Knoten.
+
+    ``flaeche``: Flaechenregel statt Kette (freikommen_spur). ``tempo_mps``: so
+    schnell hoechstens. ``ecke_m``: weicht eine Ecke so weit ab, endet die
+    Rueckfahrt. ``rand_m``: so weit darf die geplante Heckkante neben der eben
+    ueberstrichenen Flaeche liegen (nur Flaechenregel). ``min_m``/``max_m``:
+    zulaessiger Weg. ``anhalteweg_m``: das Ziel liegt zwei davon vor dem
+    zulaessigen Weg. ``gelungen_ab_m``: ein Ende ohne Fortschritt gilt ab hier
+    als gelungene Rueckfahrt."""
+
+    name: str
+    flaeche: bool
+    tempo_mps: float
+    ecke_m: float
+    rand_m: float
+    min_m: float
+    max_m: float
+    anhalteweg_m: float
+    gelungen_ab_m: float
+
+    def rueckweg(self, spur, x, y, gier, jetzt):
+        """(zulaessig_m, Grund, Lagen) fuer eine Rueckfahrt aus dieser Lage."""
+        if self.flaeche:
+            return spur.rueckweg_flaeche_m(x, y, gier, jetzt, rand_m=self.rand_m,
+                                           min_m=self.min_m, max_m=self.max_m)
+        return spur.rueckweg_m(x, y, gier, jetzt, ecke_max_m=self.ecke_m)
+
+
+# Wie seit der Gegenpruefung F0 (Haltebereich StopVorne, Kettenregel)
+ART_SPUR = Rueckfahrtart(
+    name='spur', flaeche=False, tempo_mps=FAHRT_MAX_MPS, ecke_m=ECKE_MAX_M,
+    rand_m=freikommen_spur.RAND_M, min_m=freikommen_spur.ZUL_MIN_M,
+    max_m=freikommen_spur.RUECK_MAX_M, anhalteweg_m=freikommen_spur.ANHALTEWEG_M,
+    gelungen_ab_m=freikommen_spur.RUECK_MIN_M)
+
+# Paket Annaeherung: Klemme an einer engen Tuer. Die geplante Heckkante darf hier
+# selbst etwas neben der eben ueberstrichenen Flaeche liegen (Amadeus kam mit
+# kleinen Drehungen). Damit das Gehaeuse trotzdem hoechstens RAND_M (2 cm)
+# hinauskommt, auch wenn ein Rad steht oder rutscht, faehrt er langsamer:
+# geplanter Rand + Abbruch der Eckenpruefung + Querweg der Bugecke im
+# Anhalteweg = RAND_M. 0,0196 m/s sind genau 30 Motor-U/min; damit bleiben
+# 6 mm fuer die Eckenpruefung (K-6s: 2 mm und 0,5 Grad auf 0,39 m) und 8,5 mm
+# geplanter Rand. Mit weniger Rand griffe die Regel im Rechenmodell seltener
+# (4 mm: 32 bis 56 % der Klemmen, 8 mm: 71 bis 88 %, 12 mm: 77 bis 96 %).
+FLAECHE_FAHRT_MPS = 0.0196
+FLAECHE_ECKE_M = 0.006
+ART_FLAECHE = Rueckfahrtart(
+    name='flaeche', flaeche=True, tempo_mps=FLAECHE_FAHRT_MPS, ecke_m=FLAECHE_ECKE_M,
+    rand_m=(freikommen_spur.RAND_M - FLAECHE_ECKE_M
+            - QUER_HEBEL_BUG * anhalteweg_m(FLAECHE_FAHRT_MPS)),
+    # Ab 6 cm (8 cm minus zwei Anhaltewege) kann er wieder drehen und versetzt neu
+    # ansetzen; hoechstens so weit, wie die Zeit des Baums reicht (time_allowance
+    # 18 s: 0,24 m sind 12,2 s, dazu Anlauf und Reserve des Fahrtors 5 s).
+    min_m=0.08, max_m=0.24,
+    # Anhalteweg aus 0,0196 m/s: gerechnet 6,8 mm, gemessen aus 0,036 m/s 7 bis 8 mm
+    anhalteweg_m=0.01, gelungen_ab_m=0.05)
 
 
 def rad_tempi(v: float, w: float, spurweite_m: float = SPURWEITE_M

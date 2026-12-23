@@ -151,8 +151,8 @@ class KonstantenTest(unittest.TestCase):
         self.assertFalse(rp.rueckwaerts_probe_belegt(''))
         self.assertFalse(rp.rueckwaerts_probe_belegt('  '))
         self.assertTrue(rp.rueckwaerts_probe_belegt('docs/x'))
-        # dieser Stand: Probe nicht belegt (Entscheidung 4.10)
-        self.assertFalse(rp.rueckwaerts_probe_belegt())
+        # dieser Stand: Probe gefahren (K-6r, K-6s; Entscheidung 4.10)
+        self.assertTrue(rp.rueckwaerts_probe_belegt())
 
 
 class AusWieHeuteTest(unittest.TestCase):
@@ -326,7 +326,7 @@ class AnTest(unittest.TestCase):
 
     def test_mit_antrieb_ohne_antriebsprobe(self):
         b = freikommen_beobachtung('suchen', antrieb=True)
-        b['rueckwaerts_probe'] = None
+        b['rueckwaerts_probe'] = ''
         self.assertIn('RUECKWAERTS_PROBE ist nicht belegt', self._grund(b, antrieb=True))
         # ohne Antrieb kein Grund
         self.assertTrue(bewerte(freikommen_beobachtung('suchen'), antrieb=False)[0])
@@ -350,7 +350,7 @@ class VorStartTest(unittest.TestCase):
         self.assertTrue(frei, zeilen[-1])
         self.assertIn('Freikommen: verlangt (gerade rückwärts höchstens 0,40 m', '\n'.join(zeilen))
         frei, zeilen = rp.bewerte_vor_start(
-            self.befund(freikommen=True, rueckwaerts_probe=None, auftrag=None), True)
+            self.befund(freikommen=True, rueckwaerts_probe='', auftrag=None), True)
         self.assertIn(rp.FREIKOMMEN_PROBE_GRUND, zeilen[-1])
         frei, zeilen = rp.bewerte_vor_start(
             self.befund(freikommen=True, rueckwaerts_probe='docs/x', auftrag=None), True)
