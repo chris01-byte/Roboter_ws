@@ -364,6 +364,11 @@ gibt“):
 - Die Kopie von `ki_auftraege/` in diesem Zweig wird hier nicht geändert.
 - Wer im Reiter „Karte“ der App Dateien ändern will, die beide brauchen, sagt
   es dem anderen vorher.
+  Seit dem 24.12.2026 arbeitet „KI-Integration“ nach eigener Angabe an P-2 und
+  ändert dafür in der App `RobotMapView.swift`, das Xcode-Projekt,
+  `Package.swift`, `Info.plist`, `mock_rosbridge.py` und die README, dazu
+  `.github/workflows/semantic-map-offline.yml`. Diese Dateien hier nicht
+  anfassen, bis P-2 fertig ist.
 - `amadeus-ki` startet neben dem Sucher auch den `llm_planner`; beim Umstellen
   beachten. Für alle Modelle zusammen gilt B5.
 
@@ -378,3 +383,5 @@ gibt“):
   (etwa ein Glas), `nicht_gefunden`, `fehlgeschlagen`, `beendet`, `abgelehnt`
   (schon den Vorschlag abgelehnt), dazu `raum_id` und ein Meldungstext.
 - Keine Koordinaten und keine Bilder an den Planer.
+- Bis P-4 behandelt die App eine unbekannte Art als Fehler und schlägt dann
+  keine Fahrt vor.
