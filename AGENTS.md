@@ -105,7 +105,15 @@ darüber kommen (2.52).
 **Seit 24.12.2026 ist auch diese Software eingefroren (Nutzerentscheidung, KONZEPT
 10.47): kein Auftrag, keine Weiterentwicklung, alles bleibt erhalten.** Nichts bauen,
 starten, fahren oder am Code ändern, solange `docs/handkartierung/AUFTRAG.md` keinen
-Auftrag nennt; archivierte Aufträge nicht fortsetzen.
+Auftrag nennt; archivierte Aufträge nicht fortsetzen. Einmalige Ausnahme vom selben Tag:
+K-7, vier kleine Verbesserungen, nur in der Cloud gebaut (KONZEPT 10.48; Stand der
+Prüfung im STATUS). Am Roboter liegt weiter der Stand von K-6x; K-7 kommt erst mit
+einem neuen Auftrag dorthin.
+**Neu seit 24.12.2026: Linie „OAK – Gegenstände finden und anfahren“** in eigener
+Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Zweig
+`claude/ki-sehen-s2`) und führt ihren Stand dort. Sie ändert die eingefrorene
+Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers und hat noch keinen Auftrag
+für den Roboter.
 **Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von
 selbst bis zu 24 cm zurück; nach hinten sieht er nichts.** Wer das startet,
 sagt es vorher jedem im Raum und lässt niemanden hinter ihm stehen.
@@ -326,7 +334,8 @@ Freigabe mit Bereich und Bedingungen. Die Handkartierung ersetzt das
 Produktziel aus MASTERPLAN §1 nicht und begründet keine WE-Abnahme.
 **Seit 24.12.2026 (Nutzerentscheidung):** Handkartierung und Raumfahrt sind
 eingefroren wie die beiden anderen Linien (KONZEPT 10.47, MASTERPLAN §11). Damit hat
-derzeit keine Linie einen Auftrag.
+derzeit keine Linie einen Auftrag für den Roboter. K-7 (KONZEPT 10.48) war eine einmalige
+Ausnahme in der Cloud.
 Aktueller Zugang, Grenzen und tatsächliche Nachweise stehen ausschließlich im STATUS;
 fehlender Zugang sperrt nur die davon abhängige Arbeit.
 Der Plan erhält einen schlanken metrischen

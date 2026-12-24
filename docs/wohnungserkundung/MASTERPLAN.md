@@ -658,3 +658,6 @@ können wir auf diesem guten Stand erst einmal einfrieren.“
   (KONZEPT 10.46). Das ist mechanisch zu lösen, nicht in der Software.
 - **Aufheben** nur durch eine neue Entscheidung des Projektinhabers und einen neuen
   Auftrag in `docs/handkartierung/AUFTRAG.md`.
+- **Einmalige Ausnahme vom selben Tag:** K-7, vier kleine Verbesserungen nur in der
+  Cloud („Du Darfst die vier Punkte an der Software noch ändern“, KONZEPT 10.48). Am
+  Roboter ändert sich dadurch nichts; für den ersten Realtest gilt §9.

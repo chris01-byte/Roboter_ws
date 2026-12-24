@@ -1,5 +1,17 @@
 # Handkartierung in der App – aktueller Status
 
+**24.12.2026 (spät): K-7, vier kleine Verbesserungen an der Software, gebaut; die
+Vergleichsfahrten in der Simulation laufen noch (KONZEPT 10.48). Am Roboter ist nichts
+geändert, es gibt keinen Auftrag.**
+- **Entscheidung** (Christopher): „Du Darfst die vier Punkte an der Software noch
+  ändern und das wird dann die K-7 okay?“ Einmalige Ausnahme vom Einfrieren.
+- **Gebaut:** unterwegs neu nachsehen, ob er vor einer Tür von 0,72 bis 0,80 m
+  einparken kann; erst zurücksetzen, wenn der letzte Fahrbefehl ausgelaufen ist;
+  Hinweis auf Nebenprogramme vor dem Start; Simulation mit gemessenem Schreibtakt.
+- **Geprüft bisher:** Einzeltests der geänderten Teile. Volltests und Simulation
+  stehen noch aus; bis dahin gilt K-7 nicht als fertig.
+- **Nächster Schritt:** Ergebnisse eintragen, danach wieder einfrieren.
+
 **24.12.2026 (abends): Software eingefroren, Hardware unverändert (KONZEPT 10.47). Es
 gibt keinen Auftrag.**
 - **Entscheidung** (Christopher): „An der Hardware baue ich erst mal nichts und die

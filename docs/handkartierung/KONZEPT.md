@@ -4586,6 +4586,10 @@ Küche aus dem Wohnzimmer mit diesem Stand nie gefahren, aus dem Labor einmal;
 Schlafzimmer (10.24) und Bad außen vor; er sieht nur in 75 cm Höhe und nach hinten
 nichts.
 
+**Nachtrag vom selben Tag:** Mit K-7 (10.48) hat Christopher die vier Punkte aus
+Schritt 3 unten vorgezogen. Eingefroren ist seitdem der Stand mit K-7; am Jetson liegt
+weiter der von K-6x.
+
 **Wenn es weitergeht, in dieser Reihenfolge:**
 1. Schwelle lösen (Keil oder größere Rollen, 10.46), ausgeschaltet von Hand prüfen.
 2. K-6x neu bei null, archivierter Auftrag als Vorlage. Der Agent fragt nach jeder
@@ -4593,7 +4597,37 @@ nichts.
 3. Erst danach Software, je Änderung einzeln: vor dem Zurücksetzen auf ruhige Räder
    warten („anlauf“, 2.51); Türen von 0,72 bis 0,80 m ohne freien Parkpunkt (2.50);
    Simulation: Schreibtakt 60 ms und flinkerer Antrieb (2.51); Rechenlast durch
-   `rustdesk` und `claude-desktop` (2.52).
+   `rustdesk` und `claude-desktop` (2.52). *Alle vier sind mit K-7 in der Cloud
+   erledigt (10.48).*
+
+### 10.48 Entscheidung und Entwurf: K-7, vier kleine Verbesserungen (24.12.2026)
+
+**Entscheidung des Projektinhabers** (wörtlich): „Du Darfst die vier Punkte an der
+Software noch ändern und das wird dann die K-7 okay?“ Das ist eine einmalige Ausnahme
+vom Einfrieren (10.47), nur in der Cloud: kein Auftrag für den Roboter, keine Fahrt.
+Danach gilt das Einfrieren wieder, mit K-7 als neuem Stand.
+
+| Nr. | Anlass | Änderung | Wirkt mit |
+|---|---|---|---|
+| K-7.1 | Türen von 0,72 bis 0,80 m: Lehnte die Regel das Einparken an seinem Planungsort ab („Ankunft am Parkpunkt nicht frei“), fuhr er mit dem normalen Regler bis dicht davor und stand dort bis zu 165 s (2.50, 2.51) | Er sieht unterwegs nach jeweils 0,30 m Fahrt neu nach, solange die Tür mindestens 1,0 m weg ist. Der Türweg-Planer meldet den Weg dann als ungültig, der Baum plant neu, ohne anzuhalten. Geht es jetzt, parkt er ein | `--annaeherung` |
+| K-7.2 (Schutzbereich) | Das Fahrtor beendete ein Zurücksetzen gleich am Anfang mit „anlauf“: Der Kollisionsmonitor hatte 0,1 s vorher noch einen Fahrbefehl durchgelassen, und die Räder zuckten erst danach (2.51) | `freikommen` beginnt erst, wenn der letzte Fahrbefehl an den Antrieb 0,4 s alt ist (Laufzeit 0,13 s, Schreibtakt bis 0,07 s, Rampe 0,1 s, Rand). Höchstens 2 s, dann endet die Anfrage wie bisher | `--annaeherung --freikommen` |
+| K-7.3 | In K-6x liefen `rustdesk` (40 % eines Kerns) und `claude-desktop` (22 %) mit, Last 13 bis 18 auf sechs Kernen (2.52) | Die Prüfung vor dem Start nennt Programme ab 10 % eines Kerns. Sie sperrt deswegen nie und beendet nichts | immer |
+| K-7.4 | Die Simulation schrieb den Antrieb alle 50 ms. Am Roboter lief die Schleife von `base_hardware` in K-6n bis K-6x mit 41 bis 45 statt 50 Durchgängen je Sekunde, und erst der dritte Durchgang nach der Sperre von 50 ms schreibt | Schreibtakt der Raumfahrten 0,07 s, gemessen 66 bis 73 ms (`antriebsmodell.wirklicher_schreibtakt`). Die Regel des Motormodells bleibt | nur Simulation |
+
+**Was sich nicht ändert:** Fahrtor, Kollisionsmonitor, Tempo, alle Abstände und
+Grenzen des Zurücksetzens, der Regler der geraden Durchfahrt und das Verhalten ohne die
+Schalter. Türen unter 0,72 m fährt er weiter nur gerade oder wartet.
+
+**Allgemein geblieben:** 0,30 m und 1,0 m kommen aus dem Ablauf des Einparkens (näher
+als 1,0 m müsste er für den Parkpunkt zurück), 0,4 s aus dem Antrieb. Keine Zahl
+stammt aus dieser Wohnung.
+
+**Für den ersten Realtest** (nur mit neuem Auftrag und neuem Build): K-7.1 zeigt sich im
+Log als neue Zeile „Einparken: …“ während der Fahrt und im Zähler `nachgesehen` des
+Türweg-Planers, K-7.2 daran, dass eine Rückfahrt nicht mehr mit „anlauf“ endet.
+
+**Rückfall:** der bis dahin eingefrorene Stand `45d8e82`, am Jetson das Release
+`k6x-20261224_1111`. Ohne `--annaeherung` wirken K-7.1 und K-7.2 nicht.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 
