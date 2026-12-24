@@ -26,7 +26,7 @@ final class TextOrderUITests: XCTestCase {
         app.launchArguments = ["-robot_bridge_url", bridge]
         app.launch()
         app.tabBars.buttons["Karte"].tap()
-        XCTAssertTrue(app.staticTexts["Raumfahrt"].waitForExistence(timeout: 20), "Raumfahrt-Betrieb")
+        waitForText("Raumfahrt", timeout: 20)
         try setUpService(address: service, code: code)
     }
 
@@ -40,12 +40,11 @@ final class TextOrderUITests: XCTestCase {
         waitForText("Amadeus fährt zu „Bad“.")
         capture("3 Fahrt ins Bad")
         waitForText("KI schlägt vor: „Küche“", timeout: 40)
-        XCTAssertTrue(app.staticTexts["„Bad“: angekommen"].exists)
+        XCTAssertTrue(text("„Bad“: angekommen").exists)
         capture("4 Vorschlag Kueche")
         drive()
-        waitForText("Fertig", timeout: 40)
-        XCTAssertTrue(app.staticTexts["Alle genannten Räume sind erreicht."].exists)
-        XCTAssertTrue(app.staticTexts["„Küche“: angekommen"].exists)
+        waitForText("Alle genannten Räume sind erreicht.", timeout: 40)
+        XCTAssertTrue(text("„Küche“: angekommen").exists)
         capture("5 Fertig")
         // Das Textfeld ist frei für den nächsten Auftrag.
         XCTAssertFalse(app.buttons["KI fragen"].isEnabled)
@@ -53,21 +52,27 @@ final class TextOrderUITests: XCTestCase {
 
     /// Rückfrage der KI, Antwort, dann „Nein“ zum Vorschlag.
     func testAQuestionAndNo() throws {
-        ask("Fahr mal los")
+        // „Senden“ auf der Tastatur wirkt wie der Knopf.
+        type("Fahr mal los\n", into: "auftrag-text")
         waitForText("In welchen Raum soll Amadeus fahren?")
         capture("6 Rueckfrage")
         type("Ins Bad bitte", into: "auftrag-antwort")
-        app.buttons["Antworten"].tap()
+        let reply = app.buttons["Antworten"]
+        scroll(to: reply)
+        reply.tap()
         waitForText("KI schlägt vor: „Bad“")
         app.buttons["Nein"].tap()
-        waitForText("Auftrag beendet")
+        waitForText("Du hast „Nein“ getippt.")
         capture("7 Nein")
         // Der Text bleibt zum Ändern stehen, ein neuer Auftrag geht sofort.
         XCTAssertTrue(app.buttons["KI fragen"].isEnabled)
-        ask("", clearing: false)
+        ask(nil)
         waitForText("In welchen Raum soll Amadeus fahren?")
-        app.buttons["Auftrag beenden"].tap()
+        let end = app.buttons["Auftrag beenden"]
+        scroll(to: end)
+        end.tap()
         waitForText("Auftrag beendet")
+        XCTAssertFalse(app.buttons["Antworten"].exists)
     }
 
     /// NOT-AUS während der Fahrt: Der Auftrag endet; nach der Freigabe geht
@@ -77,17 +82,19 @@ final class TextOrderUITests: XCTestCase {
         waitForText("KI schlägt vor: „Gästezimmer“")
         drive()
         waitForText("Amadeus fährt zu „Gästezimmer“.")
-        app.buttons["NOT-AUS"].tap()
+        button("NOT-AUS").tap()
         waitForText("NOT-AUS – Auftrag beendet")
         capture("8 NOT-AUS")
-        let release = app.buttons["NOT-AUS FREIGEBEN"]
+        let release = button("NOT-AUS FREIGEBEN")
         XCTAssertTrue(release.waitForExistence(timeout: 5))
         release.tap()
-        app.alerts.buttons["Freigeben"].tap()
-        XCTAssertTrue(app.buttons["NOT-AUS"].waitForExistence(timeout: 5))
+        let confirm = app.alerts.buttons["Freigeben"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        waitForText("Sicherheitsstatus frei")
         Thread.sleep(forTimeInterval: 2)
-        XCTAssertTrue(app.staticTexts["NOT-AUS – Auftrag beendet"].exists)
-        XCTAssertFalse(app.staticTexts["Amadeus fährt zu „Gästezimmer“."].exists)
+        XCTAssertTrue(text("NOT-AUS – Auftrag beendet").exists)
+        XCTAssertFalse(text("Amadeus fährt zu „Gästezimmer“.").exists)
     }
 
     /// Reiter gewechselt: Der Auftrag endet und sagt beim Zurückkommen, warum.
@@ -110,17 +117,19 @@ final class TextOrderUITests: XCTestCase {
         row.tap()
         let addressField = app.textFields["Adresse"]
         XCTAssertTrue(addressField.waitForExistence(timeout: 5))
-        replaceText(of: addressField, with: address)
-        replaceText(of: app.textFields["Kopplungscode"], with: code)
+        // Die Eingabetaste schließt die Tastatur, sonst verdeckt sie den Knopf.
+        replaceText(of: addressField, with: address + "\n")
+        replaceText(of: app.textFields["Kopplungscode"], with: code + "\n")
         app.buttons["Speichern und prüfen"].tap()
         waitForText("KI bereit (regel)")
         capture("1 KI-Rechner einrichten")
         app.buttons["Fertig"].tap()
-        XCTAssertTrue(app.staticTexts["Auftrag in Worten"].firstMatch.waitForExistence(timeout: 5))
+        waitForText("Auftrag in Worten")
     }
 
-    private func ask(_ text: String, clearing: Bool = true) {
-        if clearing {
+    /// `nil`: den Text nehmen, der noch dasteht.
+    private func ask(_ text: String?) {
+        if let text {
             type(text, into: "auftrag-text")
         }
         let button = app.buttons["KI fragen"]
@@ -154,21 +163,38 @@ final class TextOrderUITests: XCTestCase {
     }
 
     /// Schiebt die Liste, bis das Element zwischen Titel und NOT-AUS liegt.
+    /// Gezogen wird am rechten Rand: Über der Karte verschöbe das die Karte.
     private func scroll(to element: XCUIElement) {
-        for _ in 0..<12 {
-            if element.exists, element.isHittable { return }
-            app.swipeUp(velocity: .slow)
+        func drag(from start: CGFloat, to end: CGFloat) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: start))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: end))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
         }
-        for _ in 0..<12 {
+        for _ in 0..<14 {
             if element.exists, element.isHittable { return }
-            app.swipeDown(velocity: .slow)
+            drag(from: 0.6, to: 0.3)
         }
-        XCTAssertTrue(element.exists && element.isHittable, "Nicht erreichbar: \(element)")
+        for _ in 0..<20 {
+            if element.exists, element.isHittable { return }
+            drag(from: 0.3, to: 0.6)
+        }
+        capture("nicht erreichbar")
+        XCTFail("Nicht erreichbar: \(element)")
     }
 
-    private func waitForText(_ text: String, timeout: TimeInterval = 15) {
-        let element = app.staticTexts[text].firstMatch
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "Text fehlt: \(text)")
+    /// Ein Text der Oberfläche, auch als Teil eines zusammengefassten Elements.
+    private func text(_ part: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
+    private func button(_ part: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
+    private func waitForText(_ part: String, timeout: TimeInterval = 15) {
+        guard !text(part).waitForExistence(timeout: timeout) else { return }
+        capture("Text fehlt")
+        XCTFail("Text fehlt: \(part)")
     }
 
     private func capture(_ name: String) {

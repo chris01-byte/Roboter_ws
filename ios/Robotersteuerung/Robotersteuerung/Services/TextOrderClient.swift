@@ -13,8 +13,9 @@ struct TextOrderClient: Sendable {
     }
 
     /// Für den Zustand: Ist der KI-Rechner aus, soll das nach wenigen
-    /// Sekunden feststehen.
-    static let statusTimeout: TimeInterval = 5
+    /// Sekunden feststehen. Ein Name mit „.local“ muss in der Zeit erst
+    /// gefunden werden.
+    static let statusTimeout: TimeInterval = 8
     /// Für eine Entscheidung. Der Dienst fragt das Modell höchstens zweimal
     /// mit je 30 s (`--zeitgrenze`); danach kommt keine Antwort mehr.
     static let decisionTimeout: TimeInterval = 70
