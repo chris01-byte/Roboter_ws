@@ -112,12 +112,15 @@ einem neuen Auftrag dorthin.
 **Neu seit 24.12.2026: Linie „OAK – Gegenstände finden und anfahren“** in eigener
 Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Zweig
 `claude/ki-sehen-s2`) und führt ihren Stand dort. Sie ändert die eingefrorene
-Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers und hat noch keinen Auftrag
-für den Roboter.
+Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers. Ihr einziger Auftrag am
+Roboter ist S-2 „Sehen im Stand“ ([ki_sehen/AUFTRAG_S2.md](ki_sehen/AUFTRAG_S2.md)), am
+24.12.2026 freigegeben: nur die Kamera auf dem Jetson, kein Antrieb. Der Teil, der
+Gegenstände findet, soll auch für HomeMY gelten (`ki_sehen/KONZEPT.md` 14); wer in
+`ki_sehen/` und `ki_auftraege/` was macht, steht dort in 15.
 **Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von
 selbst bis zu 24 cm zurück; nach hinten sieht er nichts.** Wer das startet,
 sagt es vorher jedem im Raum und lässt niemanden hinter ihm stehen.
-Den aktuellen Auftrag nennt nur
+Den aktuellen Auftrag der Handkartierung nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Sitzung mit Antrieb braucht eine eigene festgehaltene Freigabe
 mit Bereich und Bedingungen. Details in Abschnitt 7.
@@ -336,8 +339,9 @@ Freigabe mit Bereich und Bedingungen. Die Handkartierung ersetzt das
 Produktziel aus MASTERPLAN §1 nicht und begründet keine WE-Abnahme.
 **Seit 24.12.2026 (Nutzerentscheidung):** Handkartierung und Raumfahrt sind
 eingefroren wie die beiden anderen Linien (KONZEPT 10.47, MASTERPLAN §11). Damit hat
-derzeit keine Linie einen Auftrag für den Roboter. K-7 (KONZEPT 10.48) war eine einmalige
-Ausnahme in der Cloud.
+derzeit keine Linie einen Auftrag mit Antrieb. Ohne Antrieb läuft S-2 der OAK-Linie
+(`ki_sehen/AUFTRAG_S2.md`, freigegeben am 24.12.2026). K-7 (KONZEPT 10.48) war eine
+einmalige Ausnahme in der Cloud.
 Aktueller Zugang, Grenzen und tatsächliche Nachweise stehen ausschließlich im STATUS;
 fehlender Zugang sperrt nur die davon abhängige Arbeit.
 Der Plan erhält einen schlanken metrischen

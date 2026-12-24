@@ -6,13 +6,9 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**S-2 ist gebaut, aber noch nicht am Roboter gelaufen.** Christopher bereitet
-den Aufbau vor (24.12.2026). Es fehlt sein Ja, dass dafür die Kamera auf dem
-Jetson laufen darf, ohne Antrieb: `AGENTS.md` nennt seit dem 24.12. für diese
-Linie noch keinen Auftrag am Roboter. Erst danach bekommt der lokale Agent
-seinen Prompt.
-
-Der lokale Agent
+**S-2 ist freigegeben, aber noch nicht am Roboter gelaufen.** Christopher am
+24.12.2026: „S-2 freigeben“. Auf dem Jetson läuft dafür nur die Kamera, kein
+Antrieb. Christopher bereitet den Aufbau vor. Der lokale Agent
 richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
 Instanz des Suchers starten, mit Christopher an 4 Standplätzen je 3 Tassen
 B3 messen (Ausrichten nicht nötig). Erst
@@ -20,6 +16,42 @@ wenn B3 erfüllt ist: die gemessene Neigung als eigener Sensor-Schritt in
 `oak.launch.py` eintragen und den Dienst `amadeus-ki` auf llmdet umstellen.
 Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
 KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
+
+## 24.12.2026 (spät): S-2 freigegeben und mit echtem ROS durchgespielt
+
+S-2 lief bis dahin nie mit echtem ROS. Darum wurde der Auftrag vor dem Termin
+Schritt für Schritt abgearbeitet, mit derselben ROS-Fassung wie auf dem
+KI-Rechner (RoboStack Humble, Python 3.12). Echt waren Bau, Tests,
+Bildweitergabe, Knoten, Werkzeuge und die Messseite in einem Handy-Browser.
+Nachgestellt waren Kamera und Szene (`probe/`).
+
+**Ergebnis:**
+
+- Neigung: 20,56° gemessen, 20,60° wahr, bei eingetragenen 18,94°.
+- Ort: 12 von 12 Tassen in der Grenze, größte Abweichung 2,0 cm, Amadeus dabei
+  6° bis 12° schräg. Dafür war das Modell ersetzt, weil es ohne Grafikkarte bis
+  zu einer Minute je Bild braucht.
+- Einmal mit dem echten llmdet base durch die ganze Kette: 1,49 m gemessen,
+  1,50 m wahr.
+
+**Gefunden und behoben:**
+
+1. Der Sucher ließ sich nicht beenden: `ros2 run` gibt `kill -INT` nicht weiter.
+   Er wäre unbemerkt weitergelaufen und hätte die Grafikkarte belegt. Jetzt
+   startet der Auftrag das Programm direkt.
+2. Der Bau scheiterte mit „Could NOT find Python“, sobald auf dem Rechner noch
+   andere Python-Fassungen liegen. Der Auftrag nennt jetzt die richtige.
+3. Die Statuszeile der Kamera wurde abgeschnitten (`--full-length` fehlte).
+4. Die Werkzeuge mit ROS endeten bei Strg+C mit einer Fehlermeldung
+   (`sehen/ros.py`).
+5. Auf dem Handy stand der lange Bericht zwischen Live-Bild und Messknopf. Jetzt
+   steht er ganz unten.
+
+**Geprüft:** alle 182 Tests in `ki_sehen/tests`, die 26 des Knotens auch mit
+echtem ROS.
+
+**Nicht geprüft:** echte Kamera, echte Grafikkarte, WLAN. Am Roboter ist nichts
+geändert.
 
 ## 24.12.2026: Auch für HomeMY, Aufteilung geklärt, Auswertung S-2 berichtigt
 

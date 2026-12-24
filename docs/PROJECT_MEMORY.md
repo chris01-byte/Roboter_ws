@@ -3483,8 +3483,11 @@ und 15). Christopher: Finden und Anfahren mit der OAK soll auch für HomeMY gelt
 derselben Kamera, aber eigener Fahrsoftware. Der Teil, der Gegenstände findet und ihren
 Ort meldet, wird einmal gebaut und zuerst bei Amadeus geprüft; Maße, Karten und Fahren
 bleiben je Roboter getrennt. `ki_sehen/` führt jetzt die Session „OAK“, Aufträge in
-Worten bleiben bei „KI-Integration“ (`ki_auftraege/`). Lehre: **Die Auswertung eines
-Tests vorher mit absichtlich falschen Werten füttern.** Der Bericht zu S-2 hätte bei
-falscher Kameraneigung die Gehäusefront verdächtigt; das fiel in einer Rechnung auf,
-bevor jemand mit dem Maßband loslief. Offen: Der Laser misst auf 0,75 m (Maß vom
-11.08.2026, so rechnet die Fahrsoftware) oder auf 0,705 m (10.11.2026); S-2 misst nach.
+Worten bleiben bei „KI-Integration“ (`ki_auftraege/`). Lehren: (1) **Die Auswertung
+eines Tests vorher mit absichtlich falschen Werten füttern.** Der Bericht zu S-2 hätte
+bei falscher Kameraneigung die Gehäusefront verdächtigt; das fiel in einer Rechnung auf,
+bevor jemand mit dem Maßband loslief. (2) **Einen Auftrag vor dem Termin mit echtem ROS
+durchspielen, auch wenn alle Tests grün sind.** Die Probe zu S-2 fand an einem Abend fünf
+Stellen, die kein Test gezeigt hatte, darunter einen Sucher, der sich nicht beenden ließ.
+Offen: Der Laser misst auf 0,75 m (Maß vom 11.08.2026, so rechnet die Fahrsoftware) oder
+auf 0,705 m (10.11.2026); S-2 misst nach.

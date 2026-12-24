@@ -4,8 +4,12 @@ Für den lokalen KI-Agenten auf dem KI-Rechner. Festgehalten am 21.12.2026,
 nach Christophers Auftrag „S-2 bauen“. Hintergrund: [KONZEPT.md](KONZEPT.md),
 Abschnitte 5, 8 und 9. Ablauf von S-1 zum Vergleich: [AUFTRAG.md](AUFTRAG.md).
 
-**Freigabe (Kamera auf dem Jetson, ohne Antrieb): steht noch aus.** Solange
-hier kein Ja von Christopher mit Datum steht, nicht beginnen.
+**Freigabe:** Christopher hat am 24.12.2026 auf die Frage „Darf für S-2 die
+Kamera auf dem Jetson laufen, während der Antrieb aus bleibt?“ geantwortet:
+„S-2 freigeben“. Freigegeben ist genau das: auf dem Jetson nur die Kamera mit
+ihrer Bildweitergabe. Kein Antrieb, keine Fahrt. Dass die Fahrsoftware
+eingefroren ist (`AGENTS.md`), berührt diesen Auftrag nicht: Von ihr wird
+nichts gestartet.
 
 Seit dem 24.12.2026 gilt diese Fassung auf dem Zweig
 `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst. Den Bericht
@@ -91,11 +95,14 @@ machst du.
 4. Nur die zwei nötigen Pakete bauen, nur in der Arbeitskopie:
 
    ```bash
-   cd ~/roboter_ws_sehen && colcon build --packages-select robot_interfaces semantic_perception
+   cd ~/roboter_ws_sehen && colcon build --packages-select robot_interfaces semantic_perception \
+     --cmake-args -DPython_EXECUTABLE=$(which python3)
    source ~/roboter_ws_sehen/install/setup.bash
    ```
 
-   Erwartet: beide Pakete fertig, keine Fehler.
+   Erwartet: beide Pakete fertig, keine Fehler. Ohne die Angabe zu Python
+   scheiterte der Bau in der Probe mit „Could NOT find Python“, weil auf dem
+   Rechner noch andere Python-Fassungen liegen.
 5. Tests des Knotens, jetzt mit echtem ROS:
 
    ```bash
@@ -136,7 +143,7 @@ machst du.
 5. Nach etwa 25 Sekunden auf dem KI-Rechner prüfen:
 
    ```bash
-   ros2 topic echo /oak/semantic/stream_status_json --once
+   ros2 topic echo /oak/semantic/stream_status_json --once --full-length
    timeout -s INT 12 ros2 topic hz /oak/semantic/depth/compressed
    ```
 
@@ -174,10 +181,12 @@ läuft die Kamera mit diesem Wert.
 ## Schritt 4: Sucher starten
 
 In der Umgebung aus Schritt 1 (mit `install/setup.bash`), Prozessnummer
-merken:
+merken. Das Programm direkt starten, nicht mit `ros2 run`: Das gibt ein
+`kill -INT` nicht weiter, der Sucher liefe dann unbemerkt weiter.
 
 ```bash
-nohup ros2 run semantic_perception semantic_perception --ros-args -r __node:=ki_sehen_sucher \
+nohup env --default-signal=INT "$(ros2 pkg prefix semantic_perception)/lib/semantic_perception/semantic_perception" \
+  --ros-args -r __node:=ki_sehen_sucher \
   --params-file ~/roboter_ws_sehen/src/semantic_perception/config/semantic_perception_s2_params.yaml \
   > ~/amadeus_bilder/s2_sucher.log 2>&1 < /dev/null & echo $! > ~/amadeus_bilder/s2_sucher.pid
 ```
@@ -200,7 +209,7 @@ nicht gebraucht und nicht berührt.
 Im Ordner `~/roboter_ws_sehen` die Seite starten:
 
 ```bash
-nohup python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0 \
+nohup env --default-signal=INT python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0 \
   > ~/amadeus_bilder/s2_ort.log 2>&1 < /dev/null & echo $! > ~/amadeus_bilder/s2_ort.pid
 sleep 3; cat ~/amadeus_bilder/s2_ort.log
 ```
@@ -255,7 +264,8 @@ python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht
 
 2. In dieser Reihenfolge beenden, jeweils mit `kill -INT` auf die gemerkte
    Nummer: Seite (`s2_ort.pid`), Sucher (`s2_sucher.pid`), Kamera
-   (`~/amadeus_kamera_s2/oak.pid`).
+   (`~/amadeus_kamera_s2/oak.pid`). Nach 10 Sekunden mit `ps -p` prüfen, dass
+   alle drei weg sind.
 3. Christopher kurz berichten:
    - beide Berichte als Text, unverändert, dazu den Inhalt von
      `~/amadeus_bilder/s2_neigung.json` und `~/amadeus_bilder/s2_ort.json`
