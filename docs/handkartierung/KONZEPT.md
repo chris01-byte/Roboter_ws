@@ -4526,6 +4526,40 @@ bei null, und der Agent fragt nach jeder Durchfahrt, ob jemand geholfen hat.
 **Bis dahin Amadeus nicht anheben, während er fährt:** Die Räder drehen dabei, und er
 fährt von selbst weiter.
 
+**Nachtrag 24.12.2026: Maße, die Empfehlung ändert sich.** Christopher (wörtlich):
+„Die Schwelle ist ca. 3,5mm hoch und das Stützrad ist 5mm im Durchmesser“. Im
+CAD-Modell (`Roboter+Arm.step`, Stand 09.11.2026, Zweig `chore/cad-lidar`) sind es
+zwei Lenkrollen mit **30 mm** Rad und 37 mm Bauhöhe, 21 cm vor der Antriebsachse
+und je 15 cm neben der Mitte. Radabstand (38,4 cm) und Raddurchmesser (12,5 cm)
+des Modells stimmen mit der Kalibrierung überein. Welche Rolle wirklich verbaut
+ist, ist offen; für den Keil spielt es keine Rolle.
+
+- **Unter der Bodenplatte sind nur 23,5 mm Platz.** Eine 50-mm-Rolle baut rund
+  70 mm hoch und müsste über 4 cm tief in den Roboter hinein. Das ist ein größerer
+  Umbau. (Schon die 37-mm-Rolle stünde im Modell 13,5 mm tiefer als die
+  Antriebsräder, also 3,7 Grad Neigung. Vor einem Umbau mit der Wasserwaage prüfen,
+  wie er wirklich steht: Die Karte ist mit der heutigen Neigung aufgenommen.)
+- **Ein flacher Keil genügt.** Schubkraft im Verhältnis zur Last auf den Rollen,
+  gerechnet:
+
+| | Kante 3,5 mm | Kante 2 mm |
+|---|---|---|
+| Rad 15 mm | 1,59 | 0,93 |
+| Rad 30 mm | 0,84 | 0,58 |
+| Rad 50 mm | 0,59 | 0,43 |
+| Keil 4 cm lang (5 Grad), jedes Rad | 0,09 | 0,05 |
+
+  Liegt vorn knapp die Hälfte des Gewichts, schaffen die Antriebsräder etwa 0,5 bis
+  0,8. Das passt zur Beobachtung: ohne Gummi gerade noch, mit Gummi nicht mehr.
+
+**Neue Empfehlung (Agent, noch nicht entschieden):** für Amadeus ein Keil vor und
+hinter der Schwelle, 4 cm tief, von 0 auf 3,5 mm, über die ganze Türbreite; die Tür
+muss noch darüber gehen. Prüfung: ausgeschaltet zehnmal in jede Richtung darüber
+schieben, ohne Hängenbleiben. Danach beginnt die Reihe K-6x neu bei null. Er bleibt
+ein Hilfsmittel für diese Wohnung: Amadeus schafft Kanten nur bis etwa 2 mm.
+**Für HomeMY größere Rollen gleich einplanen:** In `Roboter_HomeMY.step` sitzen
+dieselben 30-mm-Rollen.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.

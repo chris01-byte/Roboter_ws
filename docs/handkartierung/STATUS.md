@@ -13,9 +13,10 @@ Antrieb ist gesperrt.**
 - **Messwerte an der Schwelle** (Rutschen, Dauer) sind durch das Anheben verfälscht.
 - **Vorschlag „Antrieb nur alle 100 ms“ erledigt** (2.51): Der Richtungswechsel am
   Rad dauert 0,45 s, die vorher festgelegte Grenze war 0,5 s.
-- **Nächster Schritt:** Christopher entscheidet über die Stützräder (10.46).
-  Vorschlag: größere Räder, höher angeschraubt, damit er sich nicht neigt. Keine Fahrt
-  durch die Küchentür, bis das gelöst ist.
+- **Nächster Schritt:** Christopher entscheidet, wie Amadeus über die Schwelle kommt
+  (10.46). Vorschlag seit dem Nachmessen (3,5 mm hoch, unter dem Roboter nur 23,5 mm
+  Platz): ein flacher Keil vor und hinter der Schwelle statt größerer Stützräder.
+  Keine Fahrt durch die Küchentür, bis das gelöst ist.
 
 **23.12.2026 (spät): Vorschlag „Antrieb nur alle 100 ms ansteuern“ in der
 Simulation geprüft (KONZEPT 2.51). An der Software, am Roboter und am Auftrag
