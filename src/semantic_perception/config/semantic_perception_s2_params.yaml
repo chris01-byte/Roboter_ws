@@ -1,0 +1,78 @@
+# =====================================================================
+#  semantic_perception_s2_params.yaml  -  Stufe S-2 der Linie ki_sehen
+# ---------------------------------------------------------------------
+#  Zweite Instanz des Knotens fuer die Probe im Stand (Ort gegen Massband,
+#  ki_sehen/AUFTRAG_S2.md). Laeuft NEBEN dem Dienst amadeus-ki und stoert
+#  ihn nicht: eigener Knotenname beim Start, eigener Dienstname, kein Katalog.
+#
+#    ros2 run semantic_perception semantic_perception --ros-args \
+#      -r __node:=ki_sehen_sucher --params-file <dieser Pfad>
+#
+#  Modell und Schwelle aus S-1 (ki_sehen/STATUS.md, 21.12.2026): llmdet_base
+#  allein, Schwelle 0,34 mit genau dieser Wortliste in genau dieser
+#  Reihenfolge. Eine andere Liste braucht eine neue Messung.
+#
+#  global_frame base_link: Orte relativ zum Roboter, ohne Karte und ohne
+#  Lokalisierung. So misst die Probe nur Kamera, Tiefe und Modell.
+# =====================================================================
+/**:
+  ros__parameters:
+    model_backend: "grounding"
+    model_id: "iSEE-Laboratory/llmdet_base"
+    confidence_threshold: 0.34
+    text_threshold: 0.25
+    service_name: "/ki_sehen/get_object_pose"
+
+    compressed_input: true
+    rgb_topic: "/oak/semantic/rgb/compressed"
+    depth_topic: "/oak/semantic/depth/compressed"
+    camera_info_topic: "/oak/semantic/camera_info"
+    global_frame: "base_link"
+    camera_frame: "oak_rgb_camera_optical_frame"
+    depth_scale: 0.001
+    max_input_age_s: 2.0
+    max_rgb_depth_skew_s: 0.20
+    input_pair_queue_size: 10
+
+    # Tiefe ueber die Flaeche: innere Haelfte des Rahmens, 25-%-Perzentil.
+    depth_mode: "flaeche"
+    depth_area_fraction: 0.5
+    depth_percentile: 25.0
+
+    # Wortgruppen wie in S-1. Vokabular in dieser Reihenfolge:
+    # cup, mug, bottle, drinking glass, bowl, remote control, apple, knife,
+    # fork, plate, lamp, spoon, can, tin can
+    class_queries:
+      - Tasse
+      - Flasche
+      - Glas
+      - Schuessel
+      - Fernbedienung
+      - Apfel
+      - Messer
+      - Gabel
+      - Teller
+      - Lampe
+      - Loeffel
+      - Dose
+    model_class_prompts:
+      - "cup|mug"
+      - bottle
+      - drinking glass
+      - bowl
+      - remote control
+      - apple
+      - knife
+      - fork
+      - plate
+      - lamp
+      - spoon
+      - "can|tin can"
+
+    # Kein Katalog: Der Katalog des Dienstes amadeus-ki bleibt unberuehrt.
+    publish_catalog: false
+
+    # Jede Sekunde ein Bild auswerten (llmdet_base braucht etwa 0,2 s).
+    scan_period_s: 1.0
+    memory_ttl_s: 0.0
+    live_fallback: true

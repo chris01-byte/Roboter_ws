@@ -1,0 +1,356 @@
+# ki_sehen – Stand
+
+Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.1).
+
+## Nächster Schritt
+
+**S-2 ist gebaut, aber noch nicht am Roboter gelaufen.** Der lokale Agent
+richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
+Instanz des Suchers starten, mit Christopher an 4 Standplätzen je 3 Tassen
+B3 messen (Ausrichten nicht nötig). Erst
+wenn B3 erfüllt ist: die gemessene Neigung als eigener Sensor-Schritt in
+`oak.launch.py` eintragen und den Dienst `amadeus-ki` auf llmdet umstellen.
+Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
+KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
+
+## 21.12.2026: S-2 gebaut – Sucher im Knoten, Neigung, Ort gegen Maßband
+
+Auftrag des Projektinhabers im Gespräch: „S-2 bauen“. Branch
+`claude/ki-sehen-s2`, auf `041295f`.
+
+**Knoten `semantic_perception`:**
+
+- Neues Backend `grounding`: llmdet base über `transformers`, ein Lauf je
+  Bild für alle 14 Suchwörter, Schwelle 0,34, genau wie in S-1 gemessen.
+  Die Anbindung gibt auf einem echten Bild dieselben Treffer wie das
+  Vergleichswerkzeug aus S-1 (geprüft mit llmdet tiny, ohne Grafikkarte).
+- Wortgruppen je Klasse (`Tasse` = `cup|mug`, `Dose` = `can|tin can`).
+- Tiefe über die Fläche: 25-%-Perzentil im inneren Teil des Rahmens statt
+  des Mittelpunkts (`depth_mode: flaeche`). Die Vorgabe bleibt `mitte`.
+- Eigene Parameterdatei `semantic_perception_s2_params.yaml` für eine zweite
+  Instanz `ki_sehen_sucher`: Dienst `/ki_sehen/get_object_pose`, Ort in
+  `base_link`, kein Katalog, Speicher ohne Verfall. Die Pose trägt die Zeit
+  der Erkennung; den Raum gibt es erst mit Karte (S-3).
+- Die Datei des Dienstes `amadeus-ki` ist unverändert.
+
+**Werkzeuge:** `neigung_messen.py` (Boden im Tiefenbild: Neigung,
+Rollwinkel, Kamerahöhe; nennt das Startargument `cam_pitch:=…`) und
+`ort_pruefen.py` mit Seite (4 Standplätze von etwa 1,5 bis 3 m, je 3
+Tassen, Median aus mindestens 3 frischen Erkennungen je Tasse, Bericht mit
+Hinweisen auf Neigung, Versatz und Bildwinkel).
+
+Nachgebessert am selben Tag auf Christophers Einwand („wie soll ich aufs
+Grad genau ausrichten? das ist leider ziemlich unrealistisch“): Die erste
+Fassung verlangte, Amadeus genau zur Mittellinie auszurichten (1° schief
+sind 5 cm auf 3 m). Jetzt zählt je Standplatz nur ein Maß auf dem Boden und
+drei Marken an der Tischkante im Abstand von 30 cm; Schrägstand und Richtung
+schätzt das Werkzeug aus den Tassen. Nicht mehr prüfbar ist damit ein fester
+seitlicher Drehfehler der Kamera.
+
+**Geprüft:** 175 Tests in `ki_sehen/tests` (Python 3.11 und 3.13, auch wie
+auf dem KI-Rechner), 26 Tests der S-2-Teile des Knotens (ROS nachgebaut),
+alle Tests des Pakets bis auf den schon vorher fehlenden `cv_bridge` hier.
+Die Neigung trifft auf erfundenen Tiefenbildern 4°, 19° und 25° auf 0,1°
+genau, auch mit Wand im Bild. Bei der Ortsprüfung kostet Schrägstand bis 15°
+nichts, ein Entfernungsfehler bleibt voll sichtbar. Die Seite lief in
+Chromium mit nachgestelltem Sucher (Maß eintippen, drei Marken, nächster
+Standplatz).
+
+**Nicht geprüft:** kein Lauf mit echtem ROS, echter Kamera oder Grafikkarte;
+die Knotentests mit echtem ROS führt der Agent nach dem Bau aus (Schritt 1
+in AUFTRAG_S2.md).
+
+## 21.12.2026: S-1 abgeschlossen – llmdet base wird der Sucher
+
+Der lokale Agent hat auf `86c393e` mit dem Werkzeug selbst ausgewertet, ohne
+Modelllauf (Bericht auf dem KI-Rechner, `~/amadeus_bilder/s1_grau_glas_86c393e.log`).
+Die Zahlen aus seinem Skript sind damit bestätigt.
+
+| Regeln | llmdet base | gdino tiny | yoloe-26l | Ergebnis des Werkzeugs |
+|---|---|---|---|---|
+| `--grau Glas` (gilt, E-S9) | Schwelle 0,34: nah 66/69 (96 %), fern 76/82 (93 %), B2 1 von 65, 0,190 s, 2,44 GB | nah 96 %, fern 88 % | nah 94 %, fern 85 % | llmdet base erfüllt allein alle Kriterien |
+| `--eine-klasse-je-ort` | nah 0 %, fern 0 % (Schwelle 0,80) | nah 39 %, fern 4 % | nah 0 %, fern 0 % | kein Modell |
+| beide Regeln | nah 94 %, fern 88 % | nah 96 %, fern 88 % | nah 94 %, fern 85 % | kein Modell (B1 fern) |
+
+**Was daraus folgt:**
+
+- **Sucher:** llmdet base allein, ohne eigenen Prüfer. 0,19 s je Bild
+  reichen für die Weitergabe mit 2 Bildern je Sekunde. Grafikspeicher mit
+  Planer etwa 10 GB.
+- **Die Modelle halten Glas und Tasse nicht auseinander,** auch wenn man sie
+  zwingt, sich je Ort für eine Klasse zu entscheiden. Mit dieser Regel wird
+  es eher schlechter (bei llmdet fern 88 statt 93 %), sie wird nicht
+  verwendet. Im Betrieb wird Amadeus also gelegentlich ein Glas als Tasse
+  melden; Christopher bestätigt jeden Fund mit Bild in der App (E-S4, E-S9).
+- **Die Schwelle 0,34 gilt nur für diese Wortliste** (cup, mug, bottle,
+  drinking glass, bowl, remote control, apple, knife, fork, plate, lamp,
+  spoon, can, tin can). Der Knoten `semantic_perception` arbeitet heute mit
+  fünf Suchwörtern; in S-2 übernimmt er die 14.
+- Grenzen der Messung: ein Bildsatz aus einer Wohnung, ein Tisch, 184 Fotos.
+  Neue Räume oder Gegenstände brauchen einen eigenen Bildsatz.
+
+## 21.12.2026: Entscheidung E-S9 – Glas ist kein Fehler
+
+Christopher am 21.12.2026: „Glas ist kein Fehler“. Ein als Tasse erkanntes
+Glas zählt in S-1 weder als Fund noch als Fehler (`--grau Glas`). Begründung
+im Gespräch: Jeder Fund wird mit Bild in der App bestätigt (E-S4); fährt
+Amadeus zu einem Glas, lehnt Christopher ab. Mit dieser Regel erfüllte im
+Skript des Agenten llmdet base allein alle Kriterien (Abschnitt unten). Die
+Befehle in README und AUFTRAG enthalten jetzt `--grau Glas`.
+
+## 21.12.2026: Nachprüfung der Beschriftung – die Modelle halten Gläser für Tassen
+
+Christopher hat die genannten Fotos nachgeprüft: Die 6 Fotos mit Rahmen
+„Glas“ zeigen Wassergläser und sind richtig beschriftet, eines zeigt einen
+Kochtopf, die übrigen eine Küche ohne Tassen und Gläser. Ein paar Rahmen hat
+er ergänzt: 151 statt 148 Tassen (nah 69, fern 82).
+
+**Streng gezählt** (jeder Tassen-Treffer außerhalb eines Tassen-Rahmens ist
+falsch) ändert sich fast nichts: Kein Modell erfüllt B1.
+
+**Der Grund sind die Gläser.** Der lokale Agent hat zusätzlich mit einem
+eigenen Skript ausgewertet, in dem Tassen-Treffer auf einem Glas-Rahmen
+weder als Fund noch als Fehler zählen (95 solche Treffer in 7 Läufen, 13
+Fotos). Dann:
+
+| Modell | Schwelle | nah | fern | B2 | Zeit je Bild |
+|---|---|---|---|---|---|
+| llmdet base allein | 0,34 | 66/69 (96 %) | 76/82 (93 %) | 1 von 65 | 0,190 s |
+| gdino tiny allein | 0,39 | 66/69 (96 %) | 72/82 (88 %) | 1 von 65 | 0,151 s |
+| yoloe-26l + gdino tiny | 0,05 / 0,05 | 65/69 (94 %) | 71/82 (87 %) | 1 von 65 | 0,111 s |
+| yoloe-26l allein | 0,12 | 65/69 (94 %) | 70/82 (85 %) | 1 von 65 | 0,009 s |
+| yoloworld s allein (heute) | 0,29 | 61/69 (88 %) | 47/82 (57 %) | 0 von 65 | 0,004 s |
+
+llmdet base erfüllt so allein B1, B2, B4 und B5, auch die Zeitgrenze des
+Suchers (0,5 s). Das Ergebnis des Werkzeugs nannte ihn trotzdem nicht, weil
+es nur Sucher und Paare ansah; behoben. Streng gezählt fand llmdet nichts:
+Seine Glas-Treffer liegen bei 0,8 und mehr.
+
+**Daraus folgt:** Die Modelle finden die Tassen, auch auf 3,5 m. Was streng
+scheitert, ist die Unterscheidung von Tasse und Glas. Ob das ein Fehler ist,
+ist eine Entscheidung (E-S9, KONZEPT 10).
+
+**Gebaut:**
+
+- `vergleichen.py --grau KLASSE`: Tassen-Treffer auf Rahmen dieser Klasse
+  zählen weder als Fund noch als Fehler. Ersetzt das eigene Skript des
+  Agenten.
+- `vergleichen.py --eine-klasse-je-ort`: Je Ort zählt nur der stärkste
+  Treffer, gleich welcher Klasse. Meldet ein Modell an einem Glas
+  „drinking glass“ stärker als „cup“, zählt dort keine Tasse. Das prüft, ob
+  die Modelle Glas und Tasse auseinanderhalten können, wenn man sie lässt.
+- Der Bericht nennt die angewandten Regeln. Das Ergebnis nennt einen Prüfer,
+  der allein alle Kriterien und die Zeitgrenze des Suchers erfüllt.
+- Beide Regeln wirken nur auf die Zählung; die gespeicherten Läufe bleiben
+  roh, eine neue Auswertung dauert Sekunden.
+
+**Am Rand:** B2 zählt nur Fotos ohne Tasse. Falsche Treffer in Fotos mit
+Tasse (etwa ein Glas daneben) stehen im Bericht als „dazu … falsche
+Treffer“; bei llmdet base mit Glas als Grauklasse ist es einer.
+
+## 21.12.2026: Erster Lauf S-1 auf dem KI-Rechner
+
+Der lokale Agent hat auf dem KI-Rechner (RTX 3090) mit Christophers Fotos
+verglichen. Fotos, Beschriftung, Läufe und Ergebnisdatei liegen nur dort
+unter `~/amadeus_bilder/`; hier stehen nur Zahlen.
+
+**Bildsatz:** 184 Fotos der Mastkamera, 640 × 360, alle beschriftet. 119 mit
+Tasse (je Platz 1 m bis 3,5 m 19 bis 21 Fotos), 65 ohne; 148 Rahmen um
+Tassen (nah 68, fern 80). Die Wortliste wurde auf 14 Suchwörter erweitert
+(dazu apple, knife, fork, plate, lamp, spoon, can, tin can).
+
+| Modell | Schwelle für B2 | nah | fern | bei 0,35: nah / fern / Fotos ohne Tasse mit Treffer | Zeit je Bild | Speicher |
+|---|---|---|---|---|---|---|
+| yoloworld s (heute) | 0,91 | 4/68 | 0/80 | 88 % / 50 % / 6 von 65 | 0,004 s | 0,73 GB |
+| yoloworld l | 0,89 | 35/68 | 10/80 | 97 % / 66 % / 10 von 65 | 0,009 s | 0,91 GB |
+| yoloe-26s | 0,92 | 0/68 | 0/80 | 66 % / 44 % / 7 von 65 | 0,005 s | 0,32 GB |
+| yoloe-26l | 0,94 | 0/68 | 0/80 | 94 % / 82 % / 6 von 65 | 0,009 s | 0,30 GB |
+| gdino tiny (Prüfer) | 0,62 | 27/68 | 3/80 | – | 0,151 s | 2,35 GB |
+| gdino base (Prüfer) | 0,40 | 50/68 | 19/80 | – | 0,198 s | 2,44 GB |
+| llmdet base (Prüfer) | 0,80 | 0/68 | 0/80 | – | 0,190 s | 2,44 GB |
+
+Bestes Paar: yoloe-26l + gdino base (Schwellen 0,60 und 0,40): nah 49/68
+(72 %), fern 19/80 (24 %), 0 von 65 Fotos ohne Tasse mit Treffer, im Schnitt
+0,127 s je Bild, 10,3 GB mit Planer. Kein Sucher und kein Paar erfüllt B1.
+B2, B4 und B5 sind erfüllt.
+
+**Befunde:**
+
+- **B2 ist das Nadelöhr, nicht die Modelle.** Bei der Schwelle von heute
+  (0,35) findet yoloe-26l 94 % nah und 82 % fern. 6 von 65 Fotos ohne Tasse
+  haben dann einen Treffer. Damit höchstens eines übrig bleibt, muss die
+  Schwelle auf 0,94; dann findet es nichts mehr. Alle Modelle brauchen
+  Schwellen um 0,9. Es gibt also wenige Fotos ohne eingezeichnete Tasse, in
+  denen alle Modelle sehr sicher eine Tasse sehen.
+- **Verdacht: Beschriftungsfehler.** Auf der Beschriftungsseite blieb die
+  zuletzt gewählte Art stehen; neue Rahmen bekamen unbemerkt einen falschen
+  Namen (34 Fotos wurden nachkorrigiert). Eine als „Schüssel“ eingezeichnete
+  Tasse zählt als Foto ohne Tasse, und jeder richtige Treffer darauf als
+  falsch. Behoben: Jedes Foto beginnt wieder mit „Tasse“. Neu:
+  `--nachpruefen N` nennt die verdächtigen Fotos, die Seite springt mit „Zu
+  Foto“ dorthin.
+- **Fern ist schwer.** Auf 3 und 3,5 m findet selbst das beste Paar 7 von 23
+  und 1 von 29 Tassen. Ob das an der Bildgröße liegt, zeigt sich erst nach
+  der Bereinigung.
+- **llmdet base findet allein nichts.** Ob Modell oder Anbindung, ist
+  offen; erst nach der Bereinigung ansehen.
+- Zeit und Speicher sind kein Problem: Alle Sucher unter 0,01 s, alle Prüfer
+  unter 0,2 s je Bild, jedes Paar mit Planer unter 11 GB.
+
+**Am Rand:** In der Server-Umgebung fehlte `pip`; der Agent hat es mit
+`ensurepip` nachgerüstet und `transformers` 5.27.1 installiert (numpy und
+torch unverändert). Das Netzwerkprofil des Servers nennt die Kabelkarte
+`enp4s0`, der KI-Rechner hängt im WLAN (`wlo1`); der Dienst `amadeus-ki`
+stand auf „activating“ und ist nicht angefasst. Offen, vor S-2 zu klären.
+
+## 20.12.2026: Zweiter Befund vom KI-Rechner behoben (torch nur einmal ladbar)
+
+Nach `1a0457d` meldete der lokale Agent auf dem KI-Rechner: 1 von 115 Tests
+bricht ab (`test_modelle.Ultralytics.test_yoloworld_wie_im_knoten`,
+`SystemError: … bad call flags` beim `import torch`). Einzeln lief der Test
+durch. Seine Erklärung stimmte und ist hier nachgestellt:
+
+- `torch` lässt sich in einem Prozess nur einmal laden. Ein Test
+  (`Transformers.test_bibliothek_fehlt`) lud das echte `torch`, während die
+  Modulliste mit `mock.patch.dict` ausgetauscht war. Beim Zurücksetzen fiel
+  `torch` wieder heraus, und jedes weitere Laden scheiterte. Hier meldete
+  torch 2.16 das als ImportError, den der Code abfing; torch 2.13 mit CUDA
+  auf dem KI-Rechner meldet SystemError.
+- Behoben im Code: Die Mess- und Wartefunktionen laden `torch` nie selbst,
+  sie fragen nur ein schon geladenes (`sys.modules`).
+- Behoben in den Tests: `module_ersetzen` in `tests/hilfe.py` tauscht nur
+  die genannten Module und lässt alles andere geladen. Ein Test verbietet
+  `mock.patch.dict` auf der Modulliste; `test_hilfe.py` prüft die Hilfe mit
+  einem Paket, das sich nur einmal laden lässt.
+- Neuer CI-Schritt „wie auf dem KI-Rechner“ mit nachgestelltem torch
+  (`tests/umgebungen/ki_rechner`): Grafikkarte da, zweites Laden SystemError.
+
+**Geprüft:** 121 Tests grün ohne Grafikkarte, mit nachgestellter Grafikkarte,
+mit torch nur einmal ladbar, mit langsam ladendem torch, mit echtem torch
+2.16 (CPU), mit Python 3.11, 3.12 und 3.13.
+
+## 20.12.2026: Befund vom KI-Rechner behoben (Tests mit Grafikkarte)
+
+Der lokale Agent hat Schritt 1 des Auftrags ausgeführt und wie vorgesehen
+angehalten: Auf dem KI-Rechner (RTX 3090) schlugen 2 von 110 Tests fehl, im
+ersten Lauf 3. Hier mit nachgestellter Grafikkarte genauso nachgestellt.
+
+- `test_ein_bild_darf_scheitern` und `test_paar_rettet_einen_sucher_der_erfindet`:
+  Mit Grafikkarte maß `vergleichen.py` auch bei der Attrappe Grafikspeicher
+  (0 MiB), und B5 galt als gemessen. Das war ein Fehler im Werkzeug, nicht
+  nur im Test: Ein Modell ohne Grafikkarte hätte den Speicher eines anderen
+  Modells im selben Prozess bekommen können. Jetzt misst es Speicher nur bei
+  Modellen auf der Grafikkarte (`nutzt_grafikkarte`).
+- `test_zeit_wird_gemessen` (nur im ersten Lauf): Die Zeitmessung lud `torch`
+  beim ersten Bild selbst. Das erste Laden dauert auf dem KI-Rechner
+  Sekunden und landete in der Zeit. Jetzt fragt sie nur ein schon geladenes
+  `torch` und wartet nur bei Modellen auf der Grafikkarte.
+- Die Fototests warten nicht mehr auf ein einzelnes, zeitlich gestelltes
+  Bild, sondern auf eine laufend sendende Kamera-Attrappe. Unter Last hier
+  nie fehlgeschlagen, aber auf einem langsamen Rechner möglich.
+- Neue Tests mit nachgestellter Grafikkarte, damit der Fall auch ohne
+  RTX 3090 geprüft wird. `AUFTRAG.md`: Passwort für den Jetson tippt
+  Christopher selbst; kein `scp` nötig; nach Schritt 1 folgt Schritt 2.
+
+**Geprüft:** 115 Tests grün ohne Grafikkarte, mit nachgestellter Grafikkarte
+und mit einem absichtlich langsam ladenden `torch`.
+
+## 20.12.2026: Aufnahmeseite mit Live-Bild und Auftrag für den lokalen Agenten
+
+Christopher bat am 20.12.2026 um einen Ablauf, bei dem er „immer nur klicken
+und bestätigen“ muss, mit einem Sichtfenster der Kamera während der ganzen
+Zeit.
+
+**Gebaut:**
+
+- `aufnehmen.py` startet jetzt ohne weitere Angabe eine Seite (Port 8771):
+  Live-Bild aus der Bildweitergabe mit Raster und Rahmen, Fotoplan
+  (1 bis 3,5 m je 20 Fotos, 60 ohne Tasse), Hinweis fürs nächste Foto,
+  großer Knopf mit Selbstauslöser, „Letztes Foto löschen“. Gespeichert wird
+  das erste Bild nach dem Countdown. Fotos in falscher Größe (Vorgabe
+  640 × 360) und doppelte Bilder werden abgelehnt. `--stand` zeigt den
+  Fortschritt als Text, `--terminal` ist der alte Ablauf.
+- `sehen/seite.py`: gemeinsame Teile beider Seiten (Schlüssel, Antworten).
+- `AUFTRAG.md`: Auftrag für den lokalen KI-Agenten. Er richtet Arbeitskopie,
+  Kamera und Seiten ein, gibt Christopher die Links und berichtet am Ende.
+  Er sieht keine Fotos an.
+
+**Geprüft:** 110 Tests grün. Seite im Browser mit nachgestellter Kamera auf
+Handygröße durchgespielt: Live-Bild, Countdown, Speichern, Platzwechsel,
+Löschen, Sperre bei 320 × 180, ohne Schlüssel 403.
+
+**Nicht geprüft:** mit ROS und echter Kamera; der Auftrag ist noch nie
+gelaufen.
+
+## 17.12.2026: Werkzeuge für S-1 gebaut
+
+Auftrag des Projektinhabers im Gespräch: „Bereite S-1 vor und ich
+bestätige, dass wir die OAK auf einen festen Winkel fixieren.“ Davor am
+selben Tag die Entscheidungen E-S1 bis E-S5 (KONZEPT 10).
+
+**Gebaut** (Branch `claude/ki-sehen-s1`, abgezweigt von
+`claude/ki-auftraege` auf `c6d5758`):
+
+- `sehen/bildsatz.py`: Bildsatz als Ordner mit Fotos und `bildsatz.json`
+  (Wortliste deutsch → englisch, je Foto Rahmen, Entfernung, geprüft).
+  Erste Wortliste: Tasse („cup“, „mug“) als Ziel; Flasche, Glas, Schüssel,
+  Fernbedienung als Beiwörter. Schreiben ins Repository wird abgelehnt.
+- `sehen/treffer.py`: Zuordnung über die Überdeckung der Rahmen, Kriterien
+  B1 und B2, Suche der kleinsten Schwelle, die B2 einhält, Paar aus Sucher
+  und Prüfer, Zeit.
+- `sehen/modelle.py`: YOLO-World und YOLOE (ultralytics), Grounding DINO
+  und LLMDet (transformers), dazu eine Attrappe für Tests. Zeit und
+  Grafikspeicher je Modell.
+- `werkzeuge/vergleichen.py`: Lauf, Ablage, Bericht, Ergebnis als JSON.
+  Rückgabewert 0 nur, wenn ein Sucher oder ein Paar die Kriterien belegt
+  erfüllt (B1 für nah und fern, B2 mit mindestens 50 Fotos ohne Tasse).
+- `werkzeuge/beschriften.py` mit `beschriften.html`: Rahmen im Browser
+  ziehen; nur mit Schlüssel, nur Bilder aus dem Bildsatz.
+- `werkzeuge/aufnehmen.py`: speichert das JPEG der Bildweitergabe
+  (`/oak/semantic/rgb/compressed`).
+- `beispiel/`: zwölf erfundene Bilder.
+
+**Geprüft:**
+
+- 90 Tests grün mit Python 3.11, 3.12 und 3.13, ohne Grafikkarte, Netz und
+  ROS. Die Aufrufe von ultralytics und transformers sind darin nachgebaut.
+- Echte Modelle ohne Grafikkarte auf drei Probebildern aus dem Netz (keine
+  Wohnung): `yolov8s-worldv2.pt`, `yoloe-11s-seg.pt`, `yoloe-26s-seg.pt`,
+  Grounding DINO tiny und LLMDet tiny fanden die zwei Fernbedienungen im
+  Bild. Die ganze Kette mit Ablage, Paaren und Bericht lief damit durch.
+  Fassungen dabei: ultralytics 8.4.244, transformers 5.27.1, torch 2.16.0.
+- Die Beschriftungsseite im Browser: Rahmen ziehen, entfernen, speichern,
+  Foto ohne Gegenstand; ohne Schlüssel 403.
+- Dabei gefunden und behoben: ultralytics legt Hilfsdateien (Textmodell,
+  bis 600 MB) im Arbeitsordner ab. Während des Ladens ist das jetzt der
+  Gewichte-Ordner, damit nichts im Repository landet.
+
+**Nicht geprüft:**
+
+- Kein Lauf auf der RTX 3090: Zeiten (B4) und Grafikspeicher (B5) sind
+  ungemessen.
+- Kein Foto der Mastkamera. Ob ein Modell B1 und B2 erfüllt, ist offen.
+- `aufnehmen.py` lief nicht mit ROS; geprüft sind nur die Teile ohne ROS.
+  Es ist ein zweiter Zuhörer neben `semantic_perception` auf demselben
+  Thema; auch das ist nicht erprobt.
+- SAM 3 und ein Sprachmodell mit Bild als Prüfer sind nicht angebunden.
+
+**Nachtrag 17.12.2026:** Der Projektinhaber hat die Grenzen B1 bis B5
+bestätigt („Grenzen gelten“; KONZEPT 10, E-S8).
+
+**Am Roboter und an der App geändert:** nichts.
+
+**Rückfall:** Ordner nicht benutzen oder Commit zurücknehmen.
+
+## Offen
+
+- Bildgröße beim Suchen: Der Kamerastart ohne Angabe liefert 320 × 180,
+  S-1 misst mit 640 × 360 (`oak_params_slam.yaml`). Welches Profil die
+  Kamera in S-3 nutzt, hängt an der Last auf dem Jetson und ist offen.
+  Befund vom 18.12.2026 beim Schreiben der Fotoanleitung.
+- E-S7: Nahsensor für selbst gewählte Standplätze (KONZEPT 7).
+- Ob das Tiefenbild der OAK für S-4b die freie Fläche vor dem Tisch prüfen
+  darf (berührt die Entscheidung vom 04.11.2026).
+- Widerspruch bei der Kameraneigung: `AGENTS.md` nennt waagerecht,
+  `oak.launch.py` veröffentlicht 18,94°. Wird in S-2 mit dem festen Winkel
+  bereinigt, als eigener Sensor-Schritt.

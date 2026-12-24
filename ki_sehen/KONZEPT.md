@@ -1,0 +1,302 @@
+# Sehen, anfahren, greifen – Konzept
+
+Entwurf 0.1, Stand 17.12.2026. Eigene Linie `ki_sehen/`, Fortsetzung von
+`ki_auftraege/` (dort Stufen P-4 „Gegenstand suchen“ und P-5 „Greifen“).
+Stand der Linie: [STATUS.md](STATUS.md). Bedienung: [README.md](README.md).
+
+Geprüft gegen `claude/blissful-pasteur-s1eivj` (`3e3faff`, 16.12.2026) und
+den Arm-Branch `claude/nifty-curie-urvhlm` (`bd111f5`, 12.11.2026).
+
+## 1. Ziel
+
+Amadeus bekommt einen Auftrag in Worten („Hol die Tasse aus der Küche“),
+findet den Gegenstand mit der Mastkamera, fährt bis auf Greifabstand heran
+und greift ihn später mit dem Arm und der Armkamera.
+
+Kurzfassung des Vorschlags:
+
+- **Alle Modelle laufen auf dem KI-Rechner** (RTX 3090, 24 GB). In der App,
+  in der Kamera und auf dem Jetson läuft kein Modell.
+- **Ein schnelles Modell sucht, ein genaues prüft.** Der Sucher sieht jedes
+  Bild. Der Prüfer schaut nur hin, wenn der Sucher etwas meldet, und bevor
+  Amadeus deswegen fährt oder greift.
+- **Aus der Ferne sehen, hinfahren, aus der Nähe nachsehen.** Die
+  Mastkamera findet und schätzt den Ort. Den Griff misst die Armkamera.
+- **Die Schutzkette bleibt im Code** und arbeitet ohne KI und ohne WLAN.
+
+## 2. Ablauf in zehn Schritten
+
+| Nr. | Schritt | Ort | Was geschieht | Stand 17.12. |
+|---|---|---|---|---|
+| 1 | Auftrag in Worten | App | „Hol die Tasse aus der Küche.“ Jeder Vorschlag wird bestätigt. | fehlt (P-2) |
+| 2 | Planer | KI-Rechner | Sprachmodell macht daraus Raum und Suchwort. | Gerüst: `ki_auftraege/`, kein Lauf mit echtem Modell |
+| 3 | Raumfahrt | Jetson | Wie heute: Nav2, 0,10 m/s, nur Laser. | läuft; Küche und Bad hängen an K-6q |
+| 4 | Sucher | KI-Rechner | YOLO-World oder YOLOE auf jedem Bild der Weitergabe (2-mal je Sekunde). | läuft: `semantic_perception` mit `yolov8s-worldv2.pt` |
+| 5 | Prüfer | KI-Rechner | Grounding DINO oder ein Verwandter: zweiter Blick, später die Fläche des Gegenstands. | fehlt |
+| 6 | Ort merken | KI-Rechner | Tiefe über die Fläche → Punkt auf der Karte, mit Zeit und Raum. | Gerüst: Tiefe nur in der Rahmenmitte, Speicher nur im Arbeitsspeicher |
+| 7 | Fund bestätigen | App | „Tasse gefunden, Küche. Hinfahren?“ mit Bildausschnitt. | fehlt |
+| 8 | Heranfahren | Jetson | Zum Standplatz 0,5 m vor dem Tisch, dann Stillstand. | Gerüst: Baum `pick_and_place`, Dienst nur als Attrappe |
+| 9 | Nachsehen | KI-Rechner | Bild der Armkamera: Gegenstand neu finden, Greifpunkt. | Gerüst: Attrappe |
+| 10 | Greifen | Jetson | MoveIt führt den Arm, die Basis ist gesperrt. | Arm in Einzelteilen |
+
+## 3. Wo läuft was
+
+| Ort | Was dort läuft | Was dort nicht läuft | Grund |
+|---|---|---|---|
+| App (iPhone) | Auftrag, Bestätigung, Bildausschnitt des Fundes, NOT-AUS | kein Modell | Die App bleibt Bedienung und Bestätigung. |
+| OAK-D-S2 am Mast | Farbbild und Tiefe | vorerst kein Modell (`i_nn_type: none`) | Der Chip schafft nur kleine Modelle mit fester Wortliste. Luxonis führt YOLOE dafür: spätere Möglichkeit, wenn die Liste feststeht. |
+| Jetson | Bildweitergabe, Nav2, Anfahrpunkt prüfen, Arm führen, Schutzkette | kein Modell | Schon ausgelastet (Last 11 im Stand mit Kamera, `ki_erkundung/STATUS.md`). Fahren und Schützen hängen nicht am WLAN. |
+| KI-Rechner | Planer, Sucher, Prüfer, Objektspeicher, Feinerkennung | keine Fahr- und Armbefehle | Er rechnet und meldet. |
+| Gemini 305 am Handgelenk | Nahbild und Tiefe, 4 bis 100 cm | kein Modell | Reiner Sensor. |
+
+## 4. Was schon im Repository steht
+
+- `src/semantic_perception/`: YOLO-World über `ultralytics` auf dem
+  KI-Rechner, Dienst `/world_model/get_object_pose` (deutsche Klasse →
+  Pose auf der Karte). Am 26.08.2026 motorlos abgenommen: echte Tasse mit
+  Treffsicherheit 0,694. Ohne Bezug zur Karte meldet der Knoten
+  „nicht gefunden“. Deutsche Namen werden auf englische Suchwörter
+  abgebildet („cup“ 0,396, „Tasse“ 0,029; `docs/ROBOT_TRANSFER.md`).
+- `semantic_stream_relay`: Farbbild als JPEG und Tiefe als 16-Bit-PNG,
+  2-mal je Sekunde, vom Jetson zum KI-Rechner. Die Bildgröße folgt dem
+  Profil der Kamera: 320 × 180 mit `oak_params.yaml` (Vorgabe, für die
+  Navigation), 640 × 360 mit `oak_params_slam.yaml`.
+- `src/bt_orchestrator/bt_xml/pick_and_place.xml`: Suchen, Anfahrpunkt mit
+  0,50 m Abstand, Fahren, Feinerkennung, Greifen. Nur die Suche hat einen
+  echten Dienst; der Rest läuft gegen `mock_servers`.
+- App: Auftragsarten Raum, Greifen, Bringen, Erkunden. Keine Bilder.
+- Arm (Branch `claude/nifty-curie-urvhlm`): Eigenbau mit Hubachse und sechs
+  Gelenken, in Einzelteilen. Greifer nicht konstruiert, MoveIt nicht
+  eingerichtet. Armkamera Orbbec Gemini 305 zwischen J5 und J6 gewählt
+  (12.11.2026), nicht montiert. Ablauf dort schon: „Sehen, fahren, nachsehen“.
+
+## 5. Mastkamera: fester Winkel, kein Antrieb
+
+Entscheidung E-S2 und E-S6 (Abschnitt 10): Die Kamera wird fest so geneigt,
+dass sie Gegenstände auf Tischhöhe am besten findet.
+
+Gerechnet wie in `docs/ARM_KONTEXT.md` (Arm-Branch): Kamera 1,35 m hoch,
+42° Bildwinkel in der Höhe bei 16:9, Entfernungen ab Gehäusefront.
+Greifplatz heißt: Gehäusefront 0,5 m vor der Tischkante, Tasse 15 cm
+hinter der Kante.
+
+| Neigung | Tisch 0,75 m im Bild ab | Tasse am Greifplatz | Bild reicht in 3 m bis | Bewertung |
+|---|---|---|---|---|
+| 4° (Stand 28.11.) | 1,17 m | nicht im Bild | 2,30 m | gut für Türen, schlecht für Tische |
+| 15° | 0,70 m | nur der obere Teil | 1,68 m | für den Greifplatz zu flach |
+| 19° (früher 18,94°) | 0,60 m | ganz, am unteren Rand | 1,46 m | bester Wert für Tische; geparkter Arm außerhalb des Bildes |
+| 25° | 0,46 m | ganz | 1,13 m | Armgehäuse ragt ins Bild; ferne Arbeitsplatten fallen oben heraus |
+| 30° | 0,36 m | ganz | 0,86 m | zu steil |
+| 15° mit 4:3-Bild (55°) | 0,53 m | ganz | 2,04 m | Tische und fast ganze Türen, ohne Mechanik; ungetestet |
+
+Folgerungen:
+
+- **Etwa 19° ist der Zielwert.** Der genaue Wert wird in S-2 am Roboter
+  gemessen (Bodenebene wie am 27.07.2026, Werkzeug
+  `werkzeuge/neigung_messen.py`). In S-2 gilt er nur als Startargument
+  `cam_pitch:=…`. In `oak.launch.py` kommt er erst nach bestandenem B3, als
+  eigener, getesteter Sensor-Schritt.
+- **Heute passen Kamera und Software nicht zusammen.** Laut `AGENTS.md`
+  steht die Kamera waagerecht (gemessen 3 bis 5° nach unten),
+  `oak.launch.py` veröffentlicht ohne Angabe 18,94°. Das verschiebt einen
+  berechneten Ort auf 2 m um etwa einen halben Meter.
+- **Ein Antrieb ist nicht nötig.** Er brächte nur den waagerechten Blick
+  für Türen zurück (geparkte KI-Erkundung). Über 1,4 m reicht der Arm
+  nicht, den Greifraum sieht die Armkamera. Er kostet Genauigkeit: 1°
+  Winkelfehler sind 3,5 cm auf 2 m.
+- **Für die Navigation bringt die Neigung nichts.** Die Raumfahrt startet
+  die Kamera nicht, und sie ist seit dem 04.11.2026 nicht für Hindernisse
+  vorgesehen.
+- **Selbstprüfung der Neigung** (Vorschlag, nach S-2): Der Sucher misst beim
+  Start die Bodenebene im Tiefenbild und vergleicht sie mit dem
+  eingestellten Winkel. Mehr als 1° Abweichung: kein Fund. In S-2 misst
+  dafür ein eigenes Werkzeug; in den Knoten kommt die Prüfung erst, wenn B3
+  zeigt, dass der gemessene Winkel trägt.
+- **Möglichkeit ohne Mechanik:** Der Farbsensor liefert auch 4:3 mit 55°
+  in der Höhe (Luxonis: 69° × 55°). Nicht Teil von S-2 (21.12.2026): Ein
+  anderes Bildformat bräuchte einen neuen Bildsatz und eine neue Lastmessung
+  der Weitergabe. Offen.
+
+## 6. Modelle
+
+| Modell | Rolle | Stärke | Schwäche | Stand |
+|---|---|---|---|---|
+| YOLO-World | Sucher | schnell; schon eingebaut | schwächer bei kleinen Gegenständen; englische Suchwörter nötig | läuft |
+| YOLOE, YOLOE-26 | Sucher, Anwärter | gleiche Tempoklasse; laut Veröffentlichung besser als YOLO-World v2; liefert die Fläche; nimmt auch ein Beispielbild | bei uns ungetestet; AGPL | S-1 |
+| Grounding DINO, LLMDet | Prüfer | genauer; versteht Beschreibungen | langsamer; empfindlich für die Wortwahl | S-1 |
+| SAM 3 | Prüfer und Fläche | findet zu einem Wort alle Exemplare mit genauer Fläche | groß; Gewichte nur nach Freischaltung | noch nicht angebunden |
+| Sprachmodell mit Bild | Rückfrage im Zweifel | versteht Zusammenhang | Sekunden je Antwort; in der Türen-Reihe 25 bis 27 von 50 | noch nicht angebunden |
+
+Die neueren Grounding-DINO-Fassungen 1.5 und 1.6 gibt es nach heutigem
+Wissen nur als Cloud-Dienst. Sie scheiden aus: Bilder der Wohnung
+verlassen das Haus nicht (MASTERPLAN 10.1, Punkt 6).
+
+**Fläche statt Rahmenmitte:** Heute nimmt der Sucher die Tiefe in der Mitte
+des Rahmens. Bei einer Tasse mit Henkel liegt dort oft der Hintergrund.
+`ki_erkundung/KONZEPT.md` verlangt für KI-5 schon „Tiefe über die Fläche“
+und „nicht gefunden statt erfundener Lage“.
+
+**Erwartung vor der Messung:** S-1 misst mit 640 × 360 (Profil
+`oak_params_slam.yaml`). Eine 9 cm breite Tasse ist darin gerechnet etwa
+42 Bildpunkte breit auf 1 m, 21 auf 2 m und 14 auf 3 m. Ob das für „fern“
+reicht, zeigt S-1. Mit dem Vorgabeprofil 320 × 180 wären es halb so viele.
+Welches Profil die Kamera beim Suchen nutzt, ist für S-3 zu entscheiden
+(Last auf dem Jetson). Größere Bilder als 640 × 360 wären eine eigene
+Änderung an Kamera und Weitergabe.
+
+## 7. Nahbereich
+
+**Zuerst ein fester Standplatz** (Entscheidung E-S3): Christopher setzt in
+der App einen Platz vor dem Tisch, so wie heute ein Fahrziel. Amadeus
+fährt zum Greifen nur dorthin. Dafür ist kein neuer Sensor nötig.
+
+**Später wählt Amadeus den Platz selbst.** Dafür fehlt Sicht im letzten
+halben Meter:
+
+- Der Laser misst auf 0,705 m. Er läuft knapp unter einer 75 cm hohen
+  Tischplatte durch und sieht darunter nichts: keine Stühle, Hocker,
+  Couchtische.
+- In Armhöhe überwacht vorn nichts (Arm-Konzept: Arbeitsplatten,
+  Fensterbänke und Regalböden träfen zuerst den Arm).
+- Die VL53 sind seit dem 07.12.2026 für Raumfahrten aus. Am 15.11.2026
+  stand die linke vordere Ecke 0 bis 2 cm vor einem Eimer: schmales
+  Sichtfeld, Seiten nie gesehen.
+
+**Benewake Nova 20** (Unterlagen vom Projektinhaber: Datenblatt V2.2,
+Handbuch V1.0): 20 Messpunkte in einem senkrechten Fächer von 40°,
+Reichweite 1 m bei 10 % Rückstrahlung, Genauigkeit 3 cm bis 0,3 m und 5 cm
+bis 0,5 m, 10 Hz (einstellbar bis 50), 5 V, seriell, 25 × 21 × 14 mm.
+Bewertung ohne Test:
+
+- Sie misst entlang einer Linie, nicht über eine Fläche. Was neben dem
+  Fächer steht, sieht sie nicht.
+- Brauchbare Aufgaben: Bodenwächter auf der Fahrlinie (Fächer schräg nach
+  unten), Kantenwächter in Tisch- und Armhöhe am Mast, Eckenwächter mit
+  liegendem Fächer an den vorderen Ecken.
+- Offen in den Unterlagen: Blindbereich (10 cm oder 5 cm), Breite des
+  Fächers quer, Genauigkeit über 0,5 m, Verhalten an Chrom, Glas und
+  schwarzen Möbeln, gegenseitige Störung, Treiber für Linux und ROS.
+- Der Hersteller schreibt: keine eigenständige Sicherheitsfunktion.
+
+Zur Wahl für später stehen ein Satz Nova 20, die vorhandenen VL53 oder ein
+zweiter, niedrig montierter Laser (Entscheidung E-S7, offen). Jeder
+Nahsensor ist eine eigene Sicherheitsänderung mit eigenem Test
+(AGENTS.md, Regel 7).
+
+## 8. Stufen
+
+| Stufe | Was geschieht | Fahrt | Hängt ab von |
+|---|---|---|---|
+| S-1 Vergleichen | Sucher und Prüfer am Schreibtisch auf Fotos der Mastkamera vergleichen. Ergebnis: ein Sucher, ein Prüfer, gemessener Speicher. | keine | nichts |
+| S-2 Sehen im Stand | llmdet base im Knoten `semantic_perception` (zweite Instanz `ki_sehen_sucher`), Tiefe über die Fläche des Rahmens. Kamera auf etwa 19°, an der Bodenebene nachmessen. Berechneten Ort einer Tasse gegen das Maßband prüfen (B3). Der Speicher kennt die Zeit des letzten Sehens; den Raum bekommt er erst in S-3 (braucht Karte und Lokalisierung). 4:3-Bild verschoben. | keine | S-1 |
+| S-3 Suchen mit Fahrt | Raumfahrt, dann Umsehen an festen Standplätzen. Die App meldet den Fund mit Bildausschnitt. | wie heute | K-6q, OAK im Start der Raumfahrt, Last auf dem Jetson gemessen |
+| S-4 Heranfahren | Zum Standplatz 0,5 m vor dem Tisch fahren und stillstehen. Ohne Arm. | neu | Standplatz in der App |
+| S-4b Platz selbst wählen | Tischkante und freien Platz selbst finden. | neu | Nahsensor (E-S7), Prüfung der Fläche aus dem Tiefenbild, eigene Sicherheitsänderung |
+| S-5 Greifen im Stand | Arm, Greifer, Gemini 305, MoveIt. Basis gesperrt. Entspricht M8 im Arm-Plan. | keine | Arm gebaut und eingemessen |
+| S-6 Alles zusammen | Finden, hinfahren, greifen, bringen. Entspricht M9. | ja | S-4 und S-5 |
+
+## 9. Messen (S-1)
+
+Wie beim Fallsatz für den Planer: fester Bildsatz und feste Grenzen, bevor
+ein Modell in den Roboter kommt.
+
+**Bildsatz:** etwa 200 Fotos aus der Mastkamera, wie der Sucher sie
+bekommt. Zuerst Tassen und Becher auf dem Tisch (E-S5), je Entfernung von
+1 bis 3,5 m, dazu mindestens 50 Fotos ohne Tasse. Die Fotos bleiben auf dem
+KI-Rechner. Im Repository liegen nur die Werkzeuge und zwölf erfundene
+Bilder.
+
+| Kriterium | Frage | Grenze |
+|---|---|---|
+| B1 Gefunden | Der Gegenstand ist im Bild. Wird er gefunden? | mindestens 90 %, getrennt für nah (bis 2 m) und fern |
+| B2 Nichts erfunden | Der Gegenstand ist nicht im Bild. Bleibt es dabei? | höchstens 1 von 50 Bildern mit falschem Treffer; belegt erst ab 50 solchen Bildern |
+| B3 Ort | Wie weit liegt der berechnete Ort neben dem Maßband? | 10 cm aus 2 bis 3 m, 5 cm aus 1,5 m (ab S-2) |
+| B4 Zeit | Wie lange dauert ein Bild? | Sucher 0,5 s, Prüfer 3 s |
+| B5 Speicher | Passen Planer, Sucher und Prüfer zugleich auf die Karte? | zusammen 20 GB (Planer 7,6 GB) |
+
+Der Projektinhaber hat diese Grenzen am 17.12.2026 bestätigt (E-S8).
+
+Seit E-S9 (21.12.2026) zählen Tassen-Treffer auf einem eingezeichneten Glas
+weder als Fund noch als Fehler: Auswertung immer mit `--grau Glas`.
+
+Ein Treffer zählt, wenn er denselben Namen trägt und den eingezeichneten
+Rahmen genug überdeckt (IoU ab 0,3). Die Schwelle eines Modells wird
+gesucht, nicht geraten: die kleinste, die B2 einhält.
+
+**B3 in S-2 (Werkzeug `werkzeuge/ort_pruefen.py`):** Amadeus steht still,
+auf dem Jetson läuft nur die Kamera. Gemessen wird mit dem Maßband nur, was
+ohne Winkel genau geht, denn Amadeus aufs Grad gerade hinzustellen ist im
+Alltag nicht machbar (Christopher, 21.12.2026). An der Tischkante liegen drei
+Marken im Abstand von 30 cm; die Tasse steht mit der Vorderkante an der
+Kante. Je Standplatz (etwa 1,5, 2, 2,5 und 3 m) ein Maß auf dem Boden: Mitte
+der Gehäusefront bis unter die mittlere Marke. Wie schräg Amadeus steht und
+in welcher Richtung die Mitte liegt, wird aus den drei Tassen geschätzt
+(kleinste Quadrate). Was dann noch abweicht, zählt: die Entfernung gegen das
+Maß und die Abstände der Tassen gegen 30 cm. Je Tasse der Median aus
+mindestens 3 frischen Erkennungen des Suchers in `base_link`. B3 ist
+erfüllt, wenn jede der 12 Tassen in ihrer Grenze liegt (ein Maß bis 1,75 m
+zählt als nah).
+
+Grenzen dieser Prüfung: Ein fester seitlicher Drehfehler der Kamera sieht aus
+wie schräges Hinstellen und bleibt unentdeckt. Ein seitlicher Fehler einer
+einzelnen Tasse verteilt sich zum Teil auf die anderen zwei. Wächst der
+Entfernungsfehler mit dem Abstand, spricht das für eine falsche Neigung; ein
+fester Fehler für die Lage von Gehäusefront oder Kamera; falsche Abstände der
+Tassen für den Bildwinkel. Der Bericht nennt das als Hinweis.
+
+## 10. Entscheidungen des Projektinhabers
+
+Alle im Gespräch vom 17.12.2026.
+
+| Nr. | Frage | Entscheidung | Wortlaut |
+|---|---|---|---|
+| E-S1 | Modelle nur auf dem KI-Rechner? | ja | „Ja, Modelle nur auf dem KI-Rechner.“ |
+| E-S2 | Stellung der Mastkamera | für Tischhöhe neigen | „Die Mastkamera können wir so neigen, dass sie am optimalsten Gegenstände auf normaler Tischhöhe finden und detektieren kann.“ |
+| E-S3 | Heranfahren an Möbel | zuerst fester Standplatz | „Da wir vom Einfachen ins Schwierige gehen, wollen wir am Anfang einen festen Standplatz setzen. […] Später muss er ja aber selber Standplätze finden, weil die Gegenstände ja dann nicht immer an derselben Stelle stehen.“ |
+| E-S4 | Darf die App ein Bild des Fundes zeigen? | ja | „Die App darf ein Bild des Fundes zeigen“ |
+| E-S5 | Erster Gegenstand, erste Fläche | Tisch, Tasse oder Becher | „als Fläche und Gegenstand gerne Tisch und eine normale Tasse oder Becher als erstes.“ |
+| E-S6 | Kamera fest oder mit Antrieb? | fest | „ich bestätige, dass wir die OAK auf einen festen Winkel fixieren.“ |
+| E-S7 | Welcher Nahsensor für selbst gewählte Plätze? | offen | Vorschlag des Projektinhabers: „Vielleicht hilft auch dieser Sensor der Nova 20.“ Ein Testwerkzeug dafür ist nicht gewünscht („Nein, kein Testwerkzeug.“). |
+| E-S8 | Gelten die Grenzen B1 bis B5 aus Abschnitt 9? | ja | „Grenzen gelten“ |
+| E-S9 | Zählt ein Glas, das als Tasse erkannt wird, als Fehler? | nein: Glas ist Grauklasse (`--grau Glas`) | „Glas ist kein Fehler“ (21.12.2026). Jeder Fund wird mit Bild in der App bestätigt (E-S4); ein Glas lehnt Christopher dort ab. |
+
+Folge von E-S4: `AGENTS.md` sagt heute „Kamerabilder der Wohnung bleiben
+auf Jetson und KI-Rechner“. Der Satz wird mit Stufe S-3 um die Anzeige in
+der App ergänzt, wenn die App das Bild wirklich zeigt. Bis dahin gilt er
+unverändert.
+
+Offen bleibt außerdem, ob für S-4b das Tiefenbild der OAK die freie Fläche
+vor dem Tisch einmalig im Stand prüfen darf. Das berührt die Entscheidung
+vom 04.11.2026 (OAK nicht für Hindernisse).
+
+## 11. Grenzen und Risiken
+
+- Kleine Gegenstände auf große Entfernung sind bei 640 × 360 nur wenige
+  Bildpunkte groß (Abschnitt 6).
+- Der Laser sieht Möbel unter 0,7 m nicht; die Fahrplanung kennt den
+  Überstand des Arms nicht. Darum fährt die Basis nur mit geparktem Arm.
+- Die Gemini 305 misst ohne eigenes Lichtmuster. Durchsichtige oder
+  glänzende Flaschen ergeben Lücken. Darum zuerst eine matte Tasse.
+- Der Arm hat keine Bremsen; der NOT-AUS nimmt die ganze Spannung
+  (Arm-Konzept). Greifen bleibt bis M8 eine eigene Linie.
+- WLAN-Ausfall: Sucher und Prüfer melden dann nichts. Fahren und Schützen
+  laufen auf dem Jetson weiter.
+
+## 12. Rückfall
+
+`ki_sehen/` ändert nichts am Roboter, an der App und an
+`semantic_perception`. Rückfall: den Ordner nicht benutzen oder den Commit
+zurücknehmen. Fotos und Ergebnisse liegen außerhalb des Repositorys und
+werden von Hand gelöscht.
+
+## 13. Quellen
+
+- YOLOE: <https://arxiv.org/abs/2503.07465>, YOLOE-26: <https://arxiv.org/abs/2602.00168>
+- Grounding DINO und YOLO-World im Vergleich: <https://playground.roboflow.com/models/compare/grounding-dino-vs-yolo-world>
+- Empfindlichkeit für die Wortwahl (LexiDet-OVD): <https://arxiv.org/pdf/2611.29851>
+- LLMDet: <https://huggingface.co/iSEE-Laboratory/llmdet_large>
+- SAM 3: <https://ai.meta.com/blog/segment-anything-model-3/>
+- Luxonis, KI auf der Kamera: <https://docs.luxonis.com/overview/toplevel-features/ai_capabilities.md>
+- OAK-D S2: <https://docs.luxonis.com/hardware/products/OAK-D%20S2>
+- Orbbec Gemini 305: <https://store.orbbec.com/products/gemini-305>
+- Benewake Nova 20: Datenblatt V2.2 und Handbuch V1.0 (26.09.2026), vom Projektinhaber übergeben, nicht im Repository

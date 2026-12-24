@@ -1,0 +1,250 @@
+{
+ "schema_version": 1,
+ "kamera": "erfundene Bilder, kein Foto",
+ "klassen": [
+  {
+   "name": "Tasse",
+   "woerter": [
+    "cup",
+    "mug"
+   ],
+   "ziel": true
+  },
+  {
+   "name": "Flasche",
+   "woerter": [
+    "bottle"
+   ],
+   "ziel": false
+  },
+  {
+   "name": "Glas",
+   "woerter": [
+    "drinking glass"
+   ],
+   "ziel": false
+  },
+  {
+   "name": "Schüssel",
+   "woerter": [
+    "bowl"
+   ],
+   "ziel": false
+  },
+  {
+   "name": "Fernbedienung",
+   "woerter": [
+    "remote control"
+   ],
+   "ziel": false
+  }
+ ],
+ "bilder": [
+  {
+   "datei": "b_0001.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": 1.0,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": [
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      67.0,
+      74.0,
+      113.0,
+      120.0
+     ]
+    }
+   ]
+  },
+  {
+   "datei": "b_0002.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": 1.0,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": [
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      74.0,
+      74.0,
+      120.0,
+      120.0
+     ]
+    },
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      194.0,
+      74.0,
+      240.0,
+      120.0
+     ]
+    }
+   ]
+  },
+  {
+   "datei": "b_0003.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": 1.5,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": [
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      81.0,
+      89.0,
+      112.0,
+      120.0
+     ]
+    }
+   ]
+  },
+  {
+   "datei": "b_0004.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": 2.0,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": [
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      88.0,
+      97.0,
+      111.0,
+      120.0
+     ]
+    }
+   ]
+  },
+  {
+   "datei": "b_0005.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": 2.0,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": [
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      65.0,
+      97.0,
+      88.0,
+      120.0
+     ]
+    },
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      185.0,
+      97.0,
+      208.0,
+      120.0
+     ]
+    }
+   ]
+  },
+  {
+   "datei": "b_0006.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": 2.5,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": [
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      72.0,
+      102.0,
+      90.0,
+      120.0
+     ]
+    }
+   ]
+  },
+  {
+   "datei": "b_0007.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": 3.0,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": [
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      79.0,
+      105.0,
+      94.0,
+      120.0
+     ]
+    }
+   ]
+  },
+  {
+   "datei": "b_0008.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": 3.5,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": [
+    {
+     "klasse": "Tasse",
+     "rahmen": [
+      86.0,
+      107.0,
+      99.0,
+      120.0
+     ]
+    }
+   ]
+  },
+  {
+   "datei": "b_0009.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": null,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": []
+  },
+  {
+   "datei": "b_0010.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": null,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": []
+  },
+  {
+   "datei": "b_0011.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": null,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": []
+  },
+  {
+   "datei": "b_0012.png",
+   "breite": 320,
+   "hoehe": 180,
+   "entfernung_m": null,
+   "geprueft": true,
+   "notiz": "erfunden",
+   "objekte": []
+  }
+ ]
+}

@@ -1,0 +1,62 @@
+name: KI-Sehen offline
+
+# Eigene Linie ki_sehen/: Werkzeuge fuer den Modellvergleich (Stufe S-1)
+# und fuer Sehen im Stand (S-2). Zuerst nur mit der Standardbibliothek: ohne
+# Grafikkarte, ohne Netz, ohne ROS. Danach mit numpy, OpenCV und yaml die
+# Neigung aus dem Tiefenbild und die S-2-Teile des Knotens semantic_perception
+# (ROS dort nachgebaut). Die Aufrufe von ultralytics und transformers sind in
+# den Tests nachgebaut.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/ki-sehen.yml"
+      - "ki_sehen/**"
+      - "src/semantic_perception/**"
+  pull_request:
+    paths:
+      - ".github/workflows/ki-sehen.yml"
+      - "ki_sehen/**"
+      - "src/semantic_perception/**"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - name: Compile
+        run: python -m compileall -q ki_sehen
+      - name: Unit tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m unittest discover -s ki_sehen/tests -v
+      - name: Unit tests wie auf dem KI-Rechner (Grafikkarte, torch nur einmal ladbar)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONPATH: ki_sehen/tests/umgebungen/ki_rechner
+        run: python -m unittest discover -s ki_sehen/tests
+      - name: numpy, OpenCV und yaml fuer Neigung und Knoten
+        run: python -m pip install numpy opencv-python-headless pyyaml
+      - name: Neigung aus dem Tiefenbild (S-2)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m unittest discover -s ki_sehen/tests -p test_neigung.py -v
+      - name: Knoten semantic_perception, S-2-Teile (ROS nachgebaut)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONPATH: src/semantic_perception
+        run: |
+          python -m compileall -q src/semantic_perception/semantic_perception
+          python -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_erkennung.py -v
+          python -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_knoten_s2.py -v
+      - name: Beispiel mit der Attrappe (Auskunft, kein Kriterium)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python ki_sehen/werkzeuge/vergleichen.py ki_sehen/beispiel --sucher attrappe --ablage "$RUNNER_TEMP/laeufe" --leise || true
