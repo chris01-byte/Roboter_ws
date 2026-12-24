@@ -25,6 +25,11 @@ on:
 permissions:
   contents: read
 
+# Ein neuer Stand macht den Lauf des alten ueberfluessig.
+concurrency:
+  group: ios-app-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   PYTHONDONTWRITEBYTECODE: "1"
   PROJEKT: ios/Robotersteuerung/Robotersteuerung.xcodeproj
@@ -60,22 +65,34 @@ jobs:
           python3 -m unittest discover -s ki_auftraege/tests -p 'test_app_beispiele.py'
       - name: Regeln und App gegen den echten Auftragsdienst (macOS)
         run: $MIT_DIENST -- swift test --package-path ios/Robotersteuerung
+      - name: Simulator starten
+        # Ein frisch gestarteter Simulator ist anfangs traege; die Tests haben
+        # Zeitgrenzen in Sekunden.
+        run: xcrun simctl bootstatus "$IPHONE" -b
       - name: Alle App-Tests im Simulator
         run: >-
           $MIT_DIENST --
           xcodebuild -project "$PROJEKT" -scheme Robotersteuerung
           -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/bau"
+          -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/tests.xcresult"
           CODE_SIGN_IDENTITY=- -quiet test
       - name: Auftrag in Worten von Hand bedient, ohne Roboter
+        if: success() || failure()
         run: >-
           $MIT_DIENST --raumfahrt --tempo 2 --fahrten 3 --
           xcodebuild -project "$PROJEKT" -scheme "Probe ohne Roboter"
           -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/bau"
-          -resultBundlePath "$RUNNER_TEMP/probe.xcresult"
-          CODE_SIGN_IDENTITY=- test
-      - name: Bilder der Probe
+          -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/probe.xcresult"
+          CODE_SIGN_IDENTITY=- -quiet test
+      - name: Ergebnis und Bilder
         if: always()
         run: |
+          for lauf in tests probe; do
+            test -d "$RUNNER_TEMP/$lauf.xcresult" || continue
+            echo "== $lauf"
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$lauf.xcresult" --compact
+            echo
+          done
           test -d "$RUNNER_TEMP/probe.xcresult" || exit 0
           xcrun xcresulttool export attachments \
             --path "$RUNNER_TEMP/probe.xcresult" --output-path "$RUNNER_TEMP/bilder"
