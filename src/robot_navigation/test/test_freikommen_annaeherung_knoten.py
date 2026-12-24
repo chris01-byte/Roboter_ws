@@ -156,6 +156,50 @@ def test_klemme_setzt_zurueck():
     assert min(rueck) == -ART.tempo_mps and rueck[0] == -gl.KNOTEN_ANLAUF_MPS
 
 
+def test_erst_wenn_der_letzte_fahrbefehl_ausgelaufen_ist():
+    """Der Monitor laesst kurz vor der Anfrage einen Befehl durch: Die Raeder ruehren sich
+    erst 0,13 bis 0,3 s spaeter, die Odometrie zeigt so lange Stillstand. Begaenne die
+    Rueckfahrt jetzt, beendete das Fahrtor sie mit „anlauf“ (in der Simulation gesehen)."""
+    w = WeltA(vor_dem_bug())
+    w.klemme()
+    w.a.monitor_ausgang(w.t, 0.0, -0.2)
+    los = w.t
+    assert w.anfrage() == ('succeeded', 'zurueckgesetzt')
+    rueck = [t for t, v, _z in w.befehle_der_anfrage() if v < 0.0]
+    assert rueck[0] - los >= modul.RUHE_NACH_BEFEHL_S - 1e-6
+    # ohne frischen Befehl beginnt sie wie bisher gleich
+    w = WeltA(vor_dem_bug())
+    w.klemme()
+    los = w.t
+    assert w.anfrage() == ('succeeded', 'zurueckgesetzt')
+    rueck = [t for t, v, _z in w.befehle_der_anfrage() if v < 0.0]
+    assert rueck[0] - los < 0.3
+
+
+@pytest.mark.parametrize('befehl, zaehlt', [((0.0, 0.0), False), ((0.0005, 0.004), False),
+                                            ((0.002, 0.0), True), ((0.0, -0.2), True),
+                                            ((-0.02, 0.0), True), ((math.nan, 0.0), True)])
+def test_was_als_fahrbefehl_zaehlt(befehl, zaehlt):
+    w = WeltA(vor_dem_bug())
+    w.a.monitor_ausgang(10.0, *befehl)
+    assert w.a._befehl_wirkt_noch(10.0 + modul.RUHE_NACH_BEFEHL_S - 0.01) is zaehlt
+    assert w.a._befehl_wirkt_noch(10.0 + modul.RUHE_NACH_BEFEHL_S) is False
+
+
+def test_faehrt_nav2_weiter_beginnt_keine_rueckfahrt():
+    """Kommen immer neue Fahrbefehle durch, endet die Anfrage wie ohne Stillstand."""
+    w = WeltA(vor_dem_bug())
+    w.klemme()
+    echt = w.schritt
+
+    def schritt(*args, **kwargs):
+        w.a.monitor_ausgang(w.t, 0.0, 0.1)
+        return echt(*args, **kwargs)
+    w.schritt = schritt
+    assert w.anfrage() == ('aborted', 'kein_stillstand')
+    assert not [v for _t, v, _z in w.befehle_der_anfrage() if v < 0.0]
+
+
 def test_der_knoten_sieht_die_klemme_vor_dem_planer():
     """Der Planer meldet sie nach 2 s und ruft gleich das Freikommen: Dann muss der Knoten
     sie schon gesehen haben, auch wenn er die Befehle etwas spaeter bekommt."""

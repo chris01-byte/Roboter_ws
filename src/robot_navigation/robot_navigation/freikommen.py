@@ -202,6 +202,12 @@ FORTSCHRITT_M = 0.01
 
 # Feste Groessen des Ablaufs
 STILLSTAND_FRIST_S = 2.0       # so lange wird auf 0,3 s Stillstand gewartet
+# Nach dem letzten Fahrbefehl an den Antrieb (/cmd_vel) laufen die Raeder erst an: Laufzeit
+# 0,13 s, Schreibtakt bis 0,07 s, Rampe 0,1 s, dazu Rand (KONZEPT 10.48). Vorher zeigt die
+# Odometrie noch Stillstand, und das Fahrtor beendete die Rueckfahrt gleich mit „anlauf“.
+RUHE_NACH_BEFEHL_S = 0.4
+BEFEHL_FAEHRT_MPS = 0.001      # darunter bewegt sich kein Rad (1 Motor-U/min: 0,65 mm/s)
+BEFEHL_FAEHRT_RADPS = 0.005
 TOR_ANTWORT_S = 0.5            # so lange wartet der Knoten auf ``aktiv``
 # Gruende des Tors, die sich von selbst erledigen, sobald Amadeus ausgerollt ist
 # und der Regler schweigt: dann wartet er STILLSTAND_FRIST_S. In der Simulation
@@ -431,6 +437,7 @@ class FreikommenAblauf:
                     else freikommen_gleichlauf.ART_SPUR)
         self.haltebereich = FREIKOMMEN_KOERPER if annaeherung else FREIKOMMEN_HALTEBEREICH
         self.monitor = befund.MonitorHalt(befund.MONITOR_FENSTER_KNOTEN_S)
+        self._faehrt_zeit = None        # letzter Fahrbefehl nach dem Kollisionsmonitor
         self._rueckzug_seit = None          # letzte Erlaubnis des Tuerweg-Planers
         self.befehl_mps = _positive(befehl_mps, 'befehl_mps')
         if self.befehl_mps > FREIKOMMEN_MAX_RUECK_MPS + 1e-12:
@@ -597,6 +604,9 @@ class FreikommenAblauf:
     def monitor_ausgang(self, now, v, w):
         """Befehl nach dem Kollisionsmonitor (/cmd_vel)."""
         self.monitor.ausgang(v, w, now)
+        # nicht lesbar zaehlt als Fahrt: dann lieber warten
+        if not (abs(v) <= BEFEHL_FAEHRT_MPS and abs(w) <= BEFEHL_FAEHRT_RADPS):
+            self._faehrt_zeit = now
 
     def weg_eingang(self, now, text):
         """Eingefrorener Weg des Fahrtors (Text; gelesen erst zur Anfrage)."""
@@ -668,6 +678,11 @@ class FreikommenAblauf:
         return (self._steht_seit is not None
                 and now - self._steht_seit >= self.stillstand_s)
 
+    def _befehl_wirkt_noch(self, now):
+        """Kann der letzte Fahrbefehl die Raeder noch bewegen (RUHE_NACH_BEFEHL_S)?"""
+        return (self._faehrt_zeit is not None
+                and now - self._faehrt_zeit < RUHE_NACH_BEFEHL_S)
+
     def _bewegt(self):
         if self._pose is None:
             return True
@@ -719,7 +734,7 @@ class FreikommenAblauf:
             return self._ende(now, 'eingang_alt')
         if not self._fahrt_laeuft():
             return self._ende(now, 'mission_beendet')
-        if not self._steht(now):
+        if not self._steht(now) or self._befehl_wirkt_noch(now):
             if now - self._seit > STILLSTAND_FRIST_S:
                 return self._ende(now, 'kein_stillstand')
             return None
