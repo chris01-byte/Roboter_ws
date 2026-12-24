@@ -28,7 +28,7 @@ struct TextOrderServiceTests {
     @Test
     func theServiceIsReady() async throws {
         #expect(await client.status(of: endpoint) == .success(TextOrderServiceStatus(
-            isReady: true, isBusy: false, modelName: "regel"
+            isReady: true, modelName: "regel"
         )))
         // So sieht die Einstellung in der App aus.
         #expect(TextOrderServiceAddress.normalized(endpoint.address) == .success(endpoint.address))

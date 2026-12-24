@@ -25,6 +25,9 @@ struct RobotMapView: View {
     @StateObject private var mapController = RobotMapController()
     /// Auftrag in Worten: Die KI schlägt vor, gefahren wird über `mapController`.
     @StateObject private var textOrder = TextOrderController()
+    /// Angefangener Text. Nur die Karte „Auftrag in Worten“ beobachtet ihn;
+    /// sonst zeichnete sich bei jedem Buchstaben der ganze Reiter neu.
+    @State private var textOrderDraft = TextOrderDraft()
     @State private var showsTextOrderSettings = false
     @State private var isVisible = false
     /// Für welche Verbindung die Rückfrage „NOT-AUS freigeben?“ offen ist.
@@ -104,8 +107,9 @@ struct RobotMapView: View {
                             TextOrderCard(
                                 order: textOrder,
                                 mapController: mapController,
+                                draft: textOrderDraft,
                                 openSettings: { showsTextOrderSettings = true },
-                                needsAttention: { textOrderScrollRequest += 1 }
+                                needsAttention: bringTextOrderIntoView
                             )
                             .id(Self.textOrderScrollID)
                         }
@@ -174,7 +178,7 @@ struct RobotMapView: View {
         .onDisappear {
             isVisible = false
             // Zuerst endet ein Auftrag in Worten, dann die Kartenverbindung.
-            textOrder.stop()
+            textOrder.stop(.tab)
             mapController.stop()
         }
         .onChange(of: robotController.bridgeURL) { newValue in
@@ -188,7 +192,7 @@ struct RobotMapView: View {
                 mapController.start(bridgeURL: robotController.bridgeURL)
                 textOrder.start(robot: mapController)
             case .background:
-                textOrder.stop()
+                textOrder.stop(.background)
                 mapController.stop()
             case .inactive:
                 break
@@ -1605,11 +1609,33 @@ struct RobotMapView: View {
 
     /// Karte „Auftrag in Worten“: in der Raumfahrt und nur mit eingerichtetem
     /// KI-Rechner. Reißt die Verbindung ab, bleibt sie stehen, solange sie
-    /// noch sagt, warum der Auftrag zu Ende ist.
+    /// noch sagt, warum der Auftrag zu Ende ist, oder jemand gerade tippt.
     private var showsTextOrderCard: Bool {
         guard textOrder.endpoint != nil else { return false }
-        return mapController.roomDriveModeDetected ||
-            (textOrder.flow.phase != .idle && !mapController.mappingServiceDetected)
+        if mapController.roomDriveModeDetected {
+            return true
+        }
+        return !mapController.mappingServiceDetected &&
+            (textOrder.flow.phase != .idle || !textOrderDraft.order.isEmpty)
+    }
+
+    /// Holt die Karte „Auftrag in Worten“ ins Bild. Bei einem Vorschlag ist auf
+    /// der Karte dieser Raum hervorgehoben, nicht mehr der zuletzt angetippte.
+    private func bringTextOrderIntoView(_ attention: TextOrderCard.Attention) {
+        switch attention {
+        case .proposal:
+            if roomEditorPhase == .inactive {
+                selectedRoomID = nil
+            }
+            textOrderScrollRequest += 1
+        case .question:
+            textOrderScrollRequest += 1
+        case .typing:
+            // Erst wenn die Tastatur steht, ist bekannt, wie viel Platz bleibt.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                textOrderScrollRequest += 1
+            }
+        }
     }
 
     private var mapSubtitle: String {

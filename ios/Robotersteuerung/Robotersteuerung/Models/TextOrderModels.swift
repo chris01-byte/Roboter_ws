@@ -189,8 +189,14 @@ struct TextOrderSituation: Equatable, Sendable {
     var estopActive: Bool
     var mission: Mission
     var driveRequest: DriveRequest
+    /// „Fahrt abbrechen“ ist möglich (`RoomDrivePolicy.canCancel`): Eine
+    /// Mission läuft, und kein Abbruch ist unterwegs.
+    var canCancelDrive: Bool
     /// Zuletzt gemeldetes Ende einer Raumfahrt.
     var lastOutcome: RoomDriveOutcome?
+    /// Live-Karte und Raumbeschriftung passen zusammen. Sonst ist `rooms`
+    /// leer, weil gerade nichts bekannt ist, nicht weil es keine Räume gäbe.
+    var roomsAreKnown: Bool
     /// Räume der Live-Karte mit Fahrziel.
     var rooms: [TextOrderRoom]
     var location: TextOrderLocation
@@ -252,6 +258,9 @@ enum TextOrderServiceProblem: Error, Equatable, Sendable {
     case requestRefused(String)
     /// Die Antwort passt nicht zum Vertrag (Grund).
     case unusableAnswer(String)
+    /// Der Dienst hat von seinem Modell keinen brauchbaren Vorschlag bekommen
+    /// (`quelle` ist „rueckfall“): Das ist kein Urteil der KI über den Auftrag.
+    case noProposal(String)
 }
 
 /// Warum ein Auftrag zu Ende ist. Nach jedem Ende wird nichts fortgesetzt.
@@ -262,13 +271,15 @@ enum TextOrderEnd: Equatable, Sendable {
     case impossible(String)
     /// „Nein“ zum Vorschlag.
     case declined
-    /// „Auftrag beenden“; `stopsDrive`: Dabei wurde auch die laufende Fahrt
-    /// abgebrochen.
+    /// „Auftrag beenden“; `stopsDrive`: während einer Fahrt, die dabei auch
+    /// anhalten soll.
     case byUser(stopsDrive: Bool)
     case emergencyStop
     case connectionLost(whileDriving: Bool)
-    /// Reiter gewechselt oder App im Hintergrund.
+    /// Der Reiter „Karte“ wurde verlassen.
     case leftTab(whileDriving: Bool)
+    /// Die App war nicht mehr vorn (andere App, iPhone gesperrt).
+    case inBackground(whileDriving: Bool)
     /// Während die KI gefragt war, begann eine andere Fahrt.
     case otherDrive
     /// Niemand hat auf den Vorschlag oder die Rückfrage geantwortet.
@@ -276,14 +287,17 @@ enum TextOrderEnd: Equatable, Sendable {
     case service(TextOrderServiceProblem)
     case stepLimit
     case failedTwice(roomName: String)
-    /// Die Fahrt wurde abgebrochen (Meldung des Roboters).
-    case driveStopped(String)
+    /// Die Fahrt wurde abgebrochen (Meldung des Roboters). `arrived`: Der
+    /// Abbruch kam zu spät, Amadeus war schon am Ziel.
+    case driveStopped(arrived: Bool, message: String)
     /// Der mission_manager hat den Raumauftrag abgelehnt (Grund).
     case driveRefused(String)
     case driveUnconfirmed
     /// Amadeus meldet keine Fahrt mehr, aber auch kein Ergebnis.
     case driveEndUnknown
     case noRooms
+    /// Die Räume waren für die nächste Frage gerade nicht bekannt.
+    case roomsUnknown
 }
 
 // MARK: Ablauf
@@ -334,18 +348,21 @@ struct TextOrderFlow: Equatable, Sendable {
     /// Verlauf für die KI.
     struct Step: Equatable, Sendable, Identifiable {
         enum Content: Equatable, Sendable {
-            /// `result` ist `nil`, solange kein Ergebnis gemeldet ist. Endet
-            /// der Auftrag vorher (z. B. NOT-AUS), bleibt es dabei: Die App
-            /// behauptet kein Ergebnis, das sie nicht kennt.
-            case drive(
-                roomID: String,
-                roomName: String,
-                reason: String,
-                result: TextOrderDriveResult?,
-                message: String
-            )
+            case drive(DriveStep)
             /// `answer` ist `nil`, solange die Antwort fehlt.
             case question(text: String, answer: String?)
+        }
+
+        struct DriveStep: Equatable, Sendable {
+            let roomID: String
+            let roomName: String
+            /// „Fahren“ wurde getippt und der Raumauftrag gesendet.
+            var wasSent = false
+            /// `nil`, solange kein Ergebnis gemeldet ist. Endet der Auftrag
+            /// vorher (z. B. NOT-AUS), bleibt es dabei: Die App behauptet kein
+            /// Ergebnis, das sie nicht kennt.
+            var result: TextOrderDriveResult?
+            var message = ""
         }
 
         let number: Int
@@ -372,6 +389,8 @@ struct TextOrderFlow: Equatable, Sendable {
     private(set) var steps: [Step] = []
     /// Seit wann der offene Vorschlag oder die offene Rückfrage dasteht.
     private(set) var waitingSince: Date?
+    /// Wann der letzte Auftrag endete.
+    private(set) var endedAt: Date?
 
     init() {}
 
@@ -453,6 +472,7 @@ struct TextOrderFlow: Equatable, Sendable {
             return nil
         }
         proposal.problem = nil
+        updateDriveStep { $0.wasSent = true }
         phase = .driveRequested(Drive(proposal: proposal, previousOutcome: situation.lastOutcome))
         return .drive(roomID: proposal.roomID)
     }
@@ -463,14 +483,15 @@ struct TextOrderFlow: Equatable, Sendable {
         guard case let .driveRequested(drive) = phase else { return }
         var proposal = drive.proposal
         proposal.problem = reason
+        updateDriveStep { $0.wasSent = false }
         phase = .proposal(proposal)
     }
 
     /// „Nein“: Der Auftrag endet, die KI wird nicht noch einmal gefragt.
-    mutating func decline() {
+    mutating func decline(now: Date) {
         guard case .proposal = phase else { return }
-        recordDrive(result: .declined, message: "")
-        end(.declined)
+        updateDriveStep { $0.result = .declined }
+        end(.declined, now: now)
     }
 
     /// „Antworten“ auf eine Rückfrage. Eine leere Antwort bleibt ohne Wirkung.
@@ -500,21 +521,35 @@ struct TextOrderFlow: Equatable, Sendable {
         return isActive
     }
 
-    mutating func endByUser() -> Effect? {
+    mutating func endByUser(now: Date) -> Effect? {
         guard canEndByUser else { return nil }
-        if case let .driving(drive) = phase {
-            end(.byUser(stopsDrive: true))
-            return drive.cancelRequested ? nil : .cancelDrive
+        if case .driving = phase {
+            end(.byUser(stopsDrive: true), now: now)
+            // Auch wenn „Fahrt abbrechen“ schon getippt wurde: Der Abbruch
+            // kann verloren gegangen sein. Ist er noch unterwegs, sendet
+            // `cancelTextOrderDrive` nichts doppelt.
+            return .cancelDrive
         }
-        end(.byUser(stopsDrive: false))
+        end(.byUser(stopsDrive: false), now: now)
         return nil
+    }
+
+    /// Warum der Reiter „Karte“ nicht mehr zu sehen ist.
+    enum Leaving: Equatable, Sendable {
+        case tab
+        case background
     }
 
     /// Reiter verlassen oder App im Hintergrund. Eine laufende Fahrt geht wie
     /// heute zu Ende; einen weiteren Schritt gibt es nicht.
-    mutating func leave() {
+    mutating func leave(_ leaving: Leaving, now: Date) {
         guard isActive else { return }
-        end(.leftTab(whileDriving: driveMayBeRunning))
+        switch leaving {
+        case .tab:
+            end(.leftTab(whileDriving: driveMayBeRunning), now: now)
+        case .background:
+            end(.inBackground(whileDriving: driveMayBeRunning), now: now)
+        }
     }
 
     // MARK: Antwort der KI
@@ -533,39 +568,40 @@ struct TextOrderFlow: Equatable, Sendable {
         }
         switch answer {
         case let .failure(problem):
-            end(.service(problem))
+            end(.service(problem), now: now)
         case let .success(decision):
             guard decision.orderID == orderID, decision.step == stepNumber else {
-                end(.service(.unusableAnswer("Sie gehört zu einem anderen Auftrag.")))
+                end(.service(.unusableAnswer("Sie gehört zu einem anderen Auftrag.")), now: now)
                 return
             }
-            accept(decision.action, situation: situation, now: now)
+            accept(decision.action, offered: request.rooms, now: now)
         }
     }
 
     private mutating func accept(
         _ action: TextOrderDecision.Action,
-        situation: TextOrderSituation,
+        offered rooms: [TextOrderRoom],
         now: Date
     ) {
         switch action {
         case let .drive(roomID, reason):
-            // Zweite Prüfung nach der im Dienst, gegen den Stand der App.
-            guard let room = situation.rooms.first(where: { $0.id == roomID }) else {
-                end(.service(.unusableAnswer("Der vorgeschlagene Raum steht nicht in der Raumliste.")))
+            // Zweite Prüfung nach der im Dienst: Die KI darf nur wählen, was
+            // die App ihr genannt hat. Der Name kommt aus der App. Ob es den
+            // Raum jetzt noch gibt, sagt wie bei „Hinfahren“ die Sperre.
+            guard let room = rooms.first(where: { $0.id == roomID }) else {
+                end(
+                    .service(.unusableAnswer("Der vorgeschlagene Raum steht nicht in der Raumliste.")),
+                    now: now
+                )
                 return
             }
             guard failures(inRoom: roomID) < TextOrderLimits.maximumFailuresPerRoom else {
-                end(.failedTwice(roomName: room.name))
+                end(.failedTwice(roomName: room.name), now: now)
                 return
             }
             waitingSince = now
             steps.append(Step(number: stepNumber, content: .drive(
-                roomID: roomID,
-                roomName: room.name,
-                reason: reason,
-                result: nil,
-                message: ""
+                Step.DriveStep(roomID: roomID, roomName: room.name)
             )))
             phase = .proposal(Proposal(
                 roomID: roomID,
@@ -576,16 +612,16 @@ struct TextOrderFlow: Equatable, Sendable {
             ))
         case let .question(question):
             guard questionCount < TextOrderLimits.maximumQuestions else {
-                end(.service(.unusableAnswer("Die KI hat zu oft zurückgefragt.")))
+                end(.service(.unusableAnswer("Die KI hat zu oft zurückgefragt.")), now: now)
                 return
             }
             waitingSince = now
             steps.append(Step(number: stepNumber, content: .question(text: question, answer: nil)))
             phase = .question(question)
         case let .finished(text):
-            end(.finished(text))
+            end(.finished(text), now: now)
         case let .impossible(text):
-            end(.impossible(text))
+            end(.impossible(text), now: now)
         }
     }
 
@@ -604,11 +640,11 @@ struct TextOrderFlow: Equatable, Sendable {
     mutating func observe(_ situation: TextOrderSituation, now: Date) -> Effect? {
         guard isActive else { return nil }
         if situation.estopActive {
-            end(.emergencyStop)
+            end(.emergencyStop, now: now)
             return nil
         }
         guard situation.connectionUp else {
-            end(.connectionLost(whileDriving: driveMayBeRunning))
+            end(.connectionLost(whileDriving: driveMayBeRunning), now: now)
             return nil
         }
         switch phase {
@@ -618,9 +654,9 @@ struct TextOrderFlow: Equatable, Sendable {
             // Eine andere Fahrt (von Hand über „Hinfahren“ oder von einem
             // anderen Gerät) ändert die Lage, nach der die KI gefragt war.
             if situation.mission.isRunning || situation.driveRequest == .pending {
-                end(.otherDrive)
+                end(.otherDrive, now: now)
             } else if let expiresAt, now >= expiresAt {
-                end(.noReply)
+                end(.noReply, now: now)
             }
             return nil
         case let .driveRequested(drive):
@@ -646,12 +682,15 @@ struct TextOrderFlow: Equatable, Sendable {
         case .pending, .canceling:
             return nil
         case let .refused(reason):
-            recordDrive(result: .failed, message: reason)
-            end(.driveRefused(reason))
+            updateDriveStep {
+                $0.result = .failed
+                $0.message = reason
+            }
+            end(.driveRefused(reason), now: now)
         case .unconfirmed:
-            end(.driveUnconfirmed)
+            end(.driveUnconfirmed, now: now)
         case .none:
-            end(.driveEndUnknown)
+            end(.driveEndUnknown, now: now)
         }
         return nil
     }
@@ -677,7 +716,7 @@ struct TextOrderFlow: Equatable, Sendable {
         case .driving(roomID: drive.roomID):
             return nil
         case .idle, .driving, .other:
-            end(.driveEndUnknown)
+            end(.driveEndUnknown, now: now)
             return nil
         }
     }
@@ -701,22 +740,25 @@ struct TextOrderFlow: Equatable, Sendable {
             outcome.message,
             maximumLength: TextOrderLimits.maximumMessageLength
         )
+        let result: TextOrderDriveResult
         switch outcome.result {
-        case .canceled:
-            recordDrive(result: .stopped, message: message)
-            end(.driveStopped(message))
-            return nil
         case .arrived:
-            recordDrive(result: .arrived, message: message)
+            result = .arrived
         case .failed:
-            recordDrive(result: .failed, message: message)
-            guard failures(inRoom: drive.roomID) < TextOrderLimits.maximumFailuresPerRoom else {
-                end(.failedTwice(roomName: drive.roomName))
-                return nil
-            }
+            result = .failed
+        case .canceled:
+            result = .stopped
         }
-        guard !drive.cancelRequested else {
-            end(.driveStopped(message))
+        updateDriveStep {
+            $0.result = result
+            $0.message = message
+        }
+        guard result != .stopped, !drive.cancelRequested else {
+            end(.driveStopped(arrived: result == .arrived, message: message), now: now)
+            return nil
+        }
+        guard failures(inRoom: drive.roomID) < TextOrderLimits.maximumFailuresPerRoom else {
+            end(.failedTwice(roomName: drive.roomName), now: now)
             return nil
         }
         return askNext(situation: situation, now: now)
@@ -726,11 +768,15 @@ struct TextOrderFlow: Equatable, Sendable {
 
     private mutating func askNext(situation: TextOrderSituation, now: Date) -> Effect? {
         guard stepNumber < TextOrderLimits.maximumSteps else {
-            end(.stepLimit)
+            end(.stepLimit, now: now)
+            return nil
+        }
+        guard situation.roomsAreKnown else {
+            end(.roomsUnknown, now: now)
             return nil
         }
         guard !situation.rooms.isEmpty else {
-            end(.noRooms)
+            end(.noRooms, now: now)
             return nil
         }
         stepNumber += 1
@@ -749,9 +795,9 @@ struct TextOrderFlow: Equatable, Sendable {
     private var history: [TextOrderHistoryEntry] {
         steps.compactMap { step in
             switch step.content {
-            case let .drive(roomID, _, _, result, message):
-                return result.map {
-                    .drive(step: step.number, roomID: roomID, result: $0, message: message)
+            case let .drive(drive):
+                return drive.result.map {
+                    .drive(step: step.number, roomID: drive.roomID, result: $0, message: drive.message)
                 }
             case let .question(text, answer):
                 return answer.map {
@@ -770,7 +816,9 @@ struct TextOrderFlow: Equatable, Sendable {
 
     private func failures(inRoom roomID: String) -> Int {
         steps.filter { step in
-            if case .drive(roomID, _, _, .failed, _) = step.content { return true }
+            if case let .drive(drive) = step.content {
+                return drive.roomID == roomID && drive.result == .failed
+            }
             return false
         }.count
     }
@@ -785,22 +833,19 @@ struct TextOrderFlow: Equatable, Sendable {
         }
     }
 
-    private mutating func recordDrive(result: TextOrderDriveResult, message: String) {
+    /// Ändert die Fahrt des laufenden Schritts.
+    private mutating func updateDriveStep(_ change: (inout Step.DriveStep) -> Void) {
         guard let index = steps.lastIndex(where: { $0.number == stepNumber }),
-              case let .drive(roomID, roomName, reason, nil, _) = steps[index].content else {
+              case var .drive(drive) = steps[index].content else {
             return
         }
-        steps[index].content = .drive(
-            roomID: roomID,
-            roomName: roomName,
-            reason: reason,
-            result: result,
-            message: message
-        )
+        change(&drive)
+        steps[index].content = .drive(drive)
     }
 
-    private mutating func end(_ reason: TextOrderEnd) {
+    private mutating func end(_ reason: TextOrderEnd, now: Date) {
         phase = .ended(reason)
+        endedAt = now
     }
 }
 
@@ -838,6 +883,9 @@ enum TextOrderPolicy {
         if let reason = situation.blockingReason {
             return reason
         }
+        guard situation.roomsAreKnown else {
+            return MapActionBarPolicy.hintRoomsUnknown
+        }
         guard !situation.rooms.isEmpty else {
             return noRoomsReason
         }
@@ -853,5 +901,22 @@ enum TextOrderPolicy {
         return TextOrderText.length(of: clean) <= TextOrderLimits.maximumOrderLength
             ? .ready
             : .tooLong
+    }
+
+    /// „Senden“ auf der Tastatur fügt in ein mehrzeiliges Feld nur einen
+    /// Zeilenumbruch ein, dort, wo die Schreibmarke steht. Liefert den Text
+    /// ohne ihn, oder `nil`, wenn das kein Tippen auf „Senden“ war (nichts
+    /// Neues, mehrere Zeilen oder ein längerer Text eingefügt). Ein paar
+    /// Zeichen Unterschied sind erlaubt: Mit dem Umbruch übernimmt die
+    /// Tastatur oft noch einen Verbesserungsvorschlag.
+    static func textWithoutReturn(old: String, new: String) -> String? {
+        let old = Array(old)
+        var new = Array(new)
+        guard new.filter(\.isNewline).count == old.filter(\.isNewline).count + 1 else { return nil }
+        let common = zip(old, new).prefix { $0 == $1 }.count
+        guard let position = new[common...].firstIndex(where: \.isNewline) else { return nil }
+        new.remove(at: position)
+        guard abs(new.count - old.count) <= 8 else { return nil }
+        return String(new)
     }
 }

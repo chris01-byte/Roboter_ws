@@ -6,51 +6,67 @@ import UIKit
 /// Raum vor, und erst „Fahren“ sendet denselben Raumauftrag wie „Hinfahren“.
 /// Die Fahrt selbst zeigt wie immer die Kartenleiste.
 struct TextOrderCard: View {
+    /// Warum die Karte ins Bild soll.
+    enum Attention {
+        /// Ein Vorschlag wartet.
+        case proposal
+        case question
+        /// Es wird getippt: Der Knopf unter dem Textfeld läge sonst hinter dem
+        /// NOT-AUS und der Tastatur.
+        case typing
+    }
+
     @ObservedObject var order: TextOrderController
     @ObservedObject var mapController: RobotMapController
+    @ObservedObject var draft: TextOrderDraft
     /// Öffnet die Einstellung des KI-Rechners.
     let openSettings: () -> Void
-    /// Ein Vorschlag oder eine Rückfrage wartet: die Karte ins Bild holen.
-    let needsAttention: () -> Void
-
-    @State private var draft = ""
-    @State private var answer = ""
+    let needsAttention: (Attention) -> Void
 
     var body: some View {
         TextOrderCardView(
             content: content,
             serviceState: order.serviceState,
             proposalIsReadable: order.proposalIsReadable,
-            draft: $draft,
-            answer: $answer,
+            draft: $draft.order,
+            answer: $draft.answer,
             actions: TextOrderCardView.Actions(
                 openSettings: openSettings,
-                submit: { order.submit(draft) },
+                startTyping: { needsAttention(.typing) },
+                submit: { order.submit(draft.order) },
                 confirm: {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     order.confirm()
                 },
                 decline: { order.decline() },
-                answer: { order.answer(answer) },
+                answer: { order.answer(draft.answer) },
                 end: {
                     UINotificationFeedbackGenerator().notificationOccurred(.warning)
                     order.endOrder()
                 }
             )
         )
-        .task(id: order.endpoint) {
+        .task(id: order.serviceWatchID) {
             await order.watchService()
         }
         .onChange(of: order.flow.phase) { phase in
             switch phase {
-            case .proposal, .question:
-                answer = ""
+            case let .proposal(proposal):
+                guard proposal.problem == nil else {
+                    // „Fahren“ hat nichts gesendet; der Grund steht da.
+                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    return
+                }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                needsAttention()
+                needsAttention(.proposal)
+            case .question:
+                draft.answer = ""
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                needsAttention(.question)
             case .ended(.finished):
                 // Erledigt: Platz für den nächsten Auftrag. Bei jedem anderen
                 // Ende bleibt der Text zum Ändern und Wiederholen stehen.
-                draft = ""
+                draft.order = ""
             case .idle, .asking, .driveRequested, .driving, .ended:
                 break
             }
@@ -70,11 +86,20 @@ struct TextOrderCard: View {
     }
 }
 
+/// Angefangener Text. Er liegt beim Reiter und nicht in der Karte: Die
+/// verschwindet, wenn die Verbindung kurz abreißt, und nähme ihn sonst mit.
+@MainActor
+final class TextOrderDraft: ObservableObject {
+    @Published var order = ""
+    @Published var answer = ""
+}
+
 /// Zeichnet `TextOrderCardContent`. Kennt keinen Controller, damit sich jede
 /// Phase einzeln ansehen lässt.
 struct TextOrderCardView: View {
     struct Actions {
         var openSettings: () -> Void = {}
+        var startTyping: () -> Void = {}
         var submit: () -> Void = {}
         var confirm: () -> Void = {}
         var decline: () -> Void = {}
@@ -95,6 +120,11 @@ struct TextOrderCardView: View {
         RobotCard {
             VStack(alignment: .leading, spacing: 11) {
                 header
+                if let endedAt = content.endedAt {
+                    Text("Letzter Auftrag, beendet um \(endedAt.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(RobotPalette.muted)
+                }
                 if let text = content.orderText {
                     Text("„\(text)“")
                         .font(.subheadline.weight(.semibold))
@@ -274,10 +304,15 @@ struct TextOrderCardView: View {
             .lineLimit(1...5)
             .submitLabel(.send)
             .focused($fieldIsFocused)
-            .onChange(of: text.wrappedValue) { value in
-                guard value.hasSuffix("\n") else { return }
-                text.wrappedValue = String(value.dropLast())
+            .onChange(of: text.wrappedValue) { [old = text.wrappedValue] new in
+                guard let typed = TextOrderPolicy.textWithoutReturn(old: old, new: new) else { return }
+                text.wrappedValue = typed
                 send(action)
+            }
+            .onChange(of: fieldIsFocused) { isFocused in
+                if isFocused {
+                    actions.startTyping()
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 11)
@@ -345,6 +380,7 @@ struct TextOrderCardView: View {
                 enabled: proposalIsReadable && proposal.blockedReason == nil,
                 action: actions.confirm
             )
+            .accessibilityLabel("Zu \(proposal.roomName) fahren")
             .accessibilityIdentifier("auftrag-fahren")
         }
         Text(TextOrderCardContent.proposalNote)
@@ -484,9 +520,9 @@ struct TextOrderSettingsSheet: View {
                     }
                 } footer: {
                     Text(
-                        "An den KI-Rechner gehen nur dein Auftrag, die Namen der Räume mit Fahrziel, "
-                            + "der Raum, in dem Amadeus steht, und das Ergebnis der Fahrten. "
-                            + "Keine Karte, keine Bilder."
+                        "An den KI-Rechner geht nur Text: dein Auftrag und deine Antworten, Name und "
+                            + "Kennung der Räume mit Fahrziel, der Raum, in dem Amadeus steht, und die "
+                            + "Meldungen zu den Fahrten. Keine Karte, keine Bilder."
                     )
                 }
                 if order.endpoint != nil {
@@ -500,8 +536,8 @@ struct TextOrderSettingsSheet: View {
             .navigationTitle("Auftrag in Worten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Fertig") { dismiss() }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Schließen") { dismiss() }
                 }
             }
             .confirmationDialog(

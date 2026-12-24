@@ -97,15 +97,29 @@ final class TextOrderUITests: XCTestCase {
         XCTAssertFalse(text("Amadeus fährt zu „Gästezimmer“.").exists)
     }
 
-    /// Reiter gewechselt: Der Auftrag endet und sagt beim Zurückkommen, warum.
-    func testLeavingTheTabEndsTheOrder() throws {
+    /// Reiter gewechselt oder App im Hintergrund: Der Auftrag endet und sagt
+    /// beim Zurückkommen, warum.
+    func testLeavingTheTabOrTheAppEndsTheOrder() throws {
         ask("Fahr in die Küche")
         waitForText("KI schlägt vor: „Küche“")
         app.tabBars.buttons["Steuerung"].tap()
         app.tabBars.buttons["Karte"].tap()
-        waitForText("Der Reiter „Karte“ war nicht mehr offen.")
+        waitForText("Du hast den Reiter „Karte“ verlassen.")
         XCTAssertFalse(app.buttons["auftrag-fahren"].exists)
         capture("9 Reiter verlassen")
+
+        // Erst wenn Amadeus wieder verbunden ist, geht ein neuer Auftrag.
+        let button = app.buttons["KI fragen"]
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: button)
+        wait(for: [enabled], timeout: 20)
+        ask(nil)
+        waitForText("KI schlägt vor: „Küche“")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1)
+        app.activate()
+        waitForText("Die App war nicht mehr vorn.")
+        XCTAssertFalse(app.buttons["auftrag-fahren"].exists)
+        capture("10 App im Hintergrund")
     }
 
     // MARK: Handgriffe
@@ -123,16 +137,24 @@ final class TextOrderUITests: XCTestCase {
         app.buttons["Speichern und prüfen"].tap()
         waitForText("KI bereit (regel)")
         capture("1 KI-Rechner einrichten")
-        app.buttons["Fertig"].tap()
+        app.buttons["Schließen"].tap()
         waitForText("Auftrag in Worten")
     }
 
     /// `nil`: den Text nehmen, der noch dasteht.
     private func ask(_ text: String?) {
+        let button = app.buttons["KI fragen"]
         if let text {
             type(text, into: "auftrag-text")
+            // Die App holt den Knopf unter dem Textfeld selbst über Tastatur
+            // und NOT-AUS.
+            let deadline = Date().addingTimeInterval(4)
+            while !isClear(button), Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+            capture("beim Tippen")
+            XCTAssertTrue(isClear(button), "„KI fragen“ liegt beim Tippen verdeckt")
         }
-        let button = app.buttons["KI fragen"]
         scroll(to: button)
         button.tap()
     }
@@ -162,21 +184,30 @@ final class TextOrderUITests: XCTestCase {
         field.typeText(text)
     }
 
-    /// Schiebt die Liste, bis das Element zwischen Titel und NOT-AUS liegt.
-    /// Gezogen wird am rechten Rand: Über der Karte verschöbe das die Karte.
+    /// Ganz zu sehen: unter der Statusleiste und über dem NOT-AUS. Was
+    /// dahinter liegt, hält der Test sonst für antippbar und träfe den NOT-AUS.
+    private func isClear(_ element: XCUIElement) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame
+        let bar = button("NOT-AUS")
+        let bottom = bar.exists ? bar.frame.minY - 8 : app.frame.maxY - 90
+        return frame.height > 0 && frame.minY >= 55 && frame.maxY <= bottom
+    }
+
+    /// Schiebt die Liste, bis das Element zwischen Statusleiste und NOT-AUS
+    /// liegt. Gezogen wird am rechten Rand: Über der Karte verschöbe das die
+    /// Karte.
     private func scroll(to element: XCUIElement) {
         func drag(from start: CGFloat, to end: CGFloat) {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: start))
             let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: end))
             from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
         }
-        for _ in 0..<14 {
-            if element.exists, element.isHittable { return }
-            drag(from: 0.6, to: 0.3)
-        }
-        for _ in 0..<20 {
-            if element.exists, element.isHittable { return }
-            drag(from: 0.3, to: 0.6)
+        for _ in 0..<16 {
+            if isClear(element) { return }
+            // Kleine Schritte, damit das Element nicht übersprungen wird.
+            let isBelow = !element.exists || element.frame.minY > app.frame.midY
+            if isBelow { drag(from: 0.5, to: 0.3) } else { drag(from: 0.3, to: 0.42) }
         }
         capture("nicht erreichbar")
         XCTFail("Nicht erreichbar: \(element)")

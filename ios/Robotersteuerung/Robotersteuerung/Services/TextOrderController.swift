@@ -11,7 +11,8 @@ protocol TextOrderRobot: AnyObject {
     func textOrderBlockingReason(roomID: String) -> String?
     /// Ruft `driveToRoom(id:)` auf. `nil`: gesendet; sonst, warum nicht.
     func sendTextOrderDrive(roomID: String) -> String?
-    /// Ruft `cancelRoomDrive()` auf, wenn das gerade möglich ist.
+    /// Ruft `cancelRoomDrive()` auf, wenn eine Fahrt läuft und nicht schon ein
+    /// Abbruch unterwegs ist.
     func cancelTextOrderDrive()
     /// Meldet jede Änderung der Lage, nachdem sie vollständig ist.
     func onTextOrderChange(_ handler: @escaping @MainActor () -> Void) -> AnyCancellable
@@ -39,6 +40,9 @@ final class TextOrderController: ObservableObject {
     @Published private(set) var endpoint: TextOrderEndpoint?
     /// Der Vorschlag steht lange genug da; erst jetzt ist „Fahren“ bedienbar.
     @Published private(set) var proposalIsReadable = false
+    /// Ändert sich, wenn die Auskunft über den Dienst neu geholt werden soll
+    /// (Reiter oder App wieder vorn, neue Einstellung).
+    @Published private(set) var serviceWatchID = 0
 
     private let seam: TextOrderControllerSeam
     private weak var robot: (any TextOrderRobot)?
@@ -52,20 +56,27 @@ final class TextOrderController: ObservableObject {
 
     // MARK: Reiter
 
-    /// Der Reiter „Karte“ erscheint.
+    /// Der Reiter „Karte“ erscheint, oder die App ist wieder vorn. Das kommt
+    /// auch ohne vorheriges `stop()` vor (Kontrollzentrum auf und zu); dann
+    /// ändert sich nichts.
     func start(robot: any TextOrderRobot) {
-        self.robot = robot
-        robotChanges = robot.onTextOrderChange { [weak self] in
-            self?.robotChanged()
+        let isNew = self.robot !== robot || robotChanges == nil
+        if isNew {
+            self.robot = robot
+            robotChanges = robot.onTextOrderChange { [weak self] in
+                self?.robotChanged()
+            }
         }
-        endpoint = seam.settings.load()
-        serviceState = endpoint == nil ? .notConfigured : .unknown
+        let stored = seam.settings.load()
+        guard isNew || stored != endpoint else { return }
+        use(stored)
     }
 
     /// Reiter verlassen oder App im Hintergrund: Ein laufender Auftrag endet.
-    func stop() {
+    func stop(_ leaving: TextOrderFlow.Leaving) {
+        let now = seam.now()
         apply { flow in
-            flow.leave()
+            flow.leave(leaving, now: now)
             return nil
         }
         robotChanges = nil
@@ -96,8 +107,9 @@ final class TextOrderController: ObservableObject {
 
     /// „Nein“
     func decline() {
+        let now = seam.now()
         apply { flow in
-            flow.decline()
+            flow.decline(now: now)
             return nil
         }
     }
@@ -112,7 +124,8 @@ final class TextOrderController: ObservableObject {
 
     /// „Auftrag beenden“
     func endOrder() {
-        apply { $0.endByUser() }
+        let now = seam.now()
+        apply { $0.endByUser(now: now) }
     }
 
     // MARK: Ablauf
@@ -229,6 +242,12 @@ final class TextOrderController: ObservableObject {
 
     // MARK: Auftragsdienst
 
+    private func use(_ new: TextOrderEndpoint?) {
+        endpoint = new
+        serviceState = new == nil ? .notConfigured : .unknown
+        serviceWatchID += 1
+    }
+
     /// Läuft, solange die Karte „Auftrag in Worten“ zu sehen ist: fragt alle
     /// 30 s, ob die KI bereit ist. Während eines Auftrags nicht; dann zeigt
     /// jede Frage selbst, ob der Dienst antwortet.
@@ -288,8 +307,7 @@ final class TextOrderController: ObservableObject {
         if let problem = seam.settings.save(new) {
             return problem
         }
-        endpoint = new
-        serviceState = .unknown
+        use(new)
         return nil
     }
 
@@ -297,8 +315,7 @@ final class TextOrderController: ObservableObject {
     func removeService() -> String? {
         guard !flow.isActive else { return Self.busyReason }
         seam.settings.remove()
-        endpoint = nil
-        serviceState = .notConfigured
+        use(nil)
         flow = TextOrderFlow()
         return nil
     }

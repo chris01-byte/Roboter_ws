@@ -9,6 +9,8 @@ enum TextOrderProtocol {
     static let statusPath = "/v1/zustand"
     static let pairingCodeHeader = "X-Kopplungscode"
     static let serviceName = "ki_auftraege"
+    /// `quelle` einer Antwort, die nicht vom Modell kommt, weil es versagt hat.
+    static let fallbackSource = "rueckfall"
 
     // MARK: Anfrage
 
@@ -37,6 +39,12 @@ enum TextOrderProtocol {
             throw TextOrderServiceProblem.unusableAnswer("App und Dienst haben verschiedene Stände.")
         }
         let text = TextOrderText.clean(answer.text, maximumLength: TextOrderLimits.maximumTextLength)
+        guard answer.source != fallbackSource else {
+            // Der Dienst antwortet dann „geht_nicht“, aber nicht, weil die KI
+            // den Auftrag geprüft hätte: Ihr Modell fehlt, ist zu langsam oder
+            // antwortet Unsinn.
+            throw TextOrderServiceProblem.noProposal(text)
+        }
         let action: TextOrderDecision.Action
         switch answer.kind {
         case "fahre":
@@ -68,7 +76,6 @@ enum TextOrderProtocol {
         }
         return TextOrderServiceStatus(
             isReady: status.isReady,
-            isBusy: status.isBusy ?? false,
             modelName: TextOrderText.clean(status.model?.name ?? "", maximumLength: 80)
         )
     }
@@ -96,8 +103,6 @@ enum TextOrderProtocol {
 struct TextOrderServiceStatus: Equatable, Sendable {
     /// Das Modell ist da und kann antworten.
     let isReady: Bool
-    /// Der Dienst bearbeitet gerade eine Frage.
-    let isBusy: Bool
     let modelName: String
 }
 
@@ -191,6 +196,7 @@ private struct DecisionBody: Decodable {
     let kind: String
     let text: String
     let roomID: String?
+    let source: String?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
@@ -199,6 +205,7 @@ private struct DecisionBody: Decodable {
         case kind = "art"
         case text
         case roomID = "raum_id"
+        case source = "quelle"
     }
 }
 
@@ -210,14 +217,12 @@ private struct StatusBody: Decodable {
     let schemaVersion: Int
     let service: String
     let isReady: Bool
-    let isBusy: Bool?
     let model: Model?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case service = "dienst"
         case isReady = "bereit"
-        case isBusy = "beschaeftigt"
         case model = "modell"
     }
 }

@@ -16,9 +16,10 @@ struct TextOrderClient: Sendable {
     /// Sekunden feststehen. Ein Name mit „.local“ muss in der Zeit erst
     /// gefunden werden.
     static let statusTimeout: TimeInterval = 8
-    /// Für eine Entscheidung. Der Dienst fragt das Modell höchstens zweimal
-    /// mit je 30 s (`--zeitgrenze`); danach kommt keine Antwort mehr.
-    static let decisionTimeout: TimeInterval = 70
+    /// Für eine Entscheidung. Der Dienst wartet höchstens 20 s auf eine
+    /// frühere Frage und fragt das Modell dann höchstens zweimal mit je 30 s
+    /// (`--zeitgrenze`); danach kommt keine Antwort mehr.
+    static let decisionTimeout: TimeInterval = 90
     /// Antworten des Dienstes sind wenige hundert Bytes groß.
     static let maximumResponseBytes = 64 * 1_024
 
@@ -30,7 +31,7 @@ struct TextOrderClient: Sendable {
     /// `GET /v1/zustand`
     func status(of endpoint: TextOrderEndpoint) async
         -> Result<TextOrderServiceStatus, TextOrderServiceProblem> {
-        await perform {
+        await perform(timeoutMeans: .unreachable) {
             let request = try makeRequest(
                 "GET", TextOrderProtocol.statusPath, endpoint, timeout: Self.statusTimeout
             )
@@ -50,11 +51,10 @@ struct TextOrderClient: Sendable {
             guard status.isReady else {
                 return .failure(.modelNotReady(status.modelName))
             }
-            guard !status.isBusy else {
-                return .failure(.busy)
-            }
         }
-        let result: Result<TextOrderDecision, TextOrderServiceProblem> = await perform {
+        // Der Dienst hat sich eben noch gemeldet: Läuft jetzt die Zeit ab, ist
+        // er zu langsam, nicht unerreichbar.
+        return await perform(timeoutMeans: .timedOut) {
             var call = try makeRequest(
                 "POST", TextOrderProtocol.decisionPath, endpoint, timeout: Self.decisionTimeout
             )
@@ -62,12 +62,6 @@ struct TextOrderClient: Sendable {
             call.httpBody = try TextOrderProtocol.requestBody(for: request)
             return try TextOrderProtocol.decision(from: try await body(of: call))
         }
-        // Der Dienst hat sich eben noch gemeldet: Dann ist er zu langsam,
-        // nicht unerreichbar.
-        if case .failure(.unreachable) = result {
-            return .failure(.timedOut)
-        }
-        return result
     }
 
     private func makeRequest(
@@ -99,6 +93,7 @@ struct TextOrderClient: Sendable {
     }
 
     private func perform<Value: Sendable>(
+        timeoutMeans timeoutProblem: TextOrderServiceProblem,
         _ work: () async throws -> Value
     ) async -> Result<Value, TextOrderServiceProblem> {
         do {
@@ -108,6 +103,8 @@ struct TextOrderClient: Sendable {
         } catch let error as URLError
             where error.code == .appTransportSecurityRequiresSecureConnection {
             return .failure(.blockedBySystem)
+        } catch let error as URLError where error.code == .timedOut {
+            return .failure(timeoutProblem)
         } catch {
             return .failure(.unreachable)
         }

@@ -11,7 +11,9 @@ extension RobotMapController: TextOrderRobot {
             estopActive: estopIsFresh && estopActive == true,
             mission: .init(status: missionStatus, isFresh: missionStatusIsFresh),
             driveRequest: textOrderDriveRequest,
+            canCancelDrive: canCancelRoomDrive,
             lastOutcome: roomDriveOutcome,
+            roomsAreKnown: roomsAreKnown,
             rooms: TextOrderSituation.rooms(from: displayedRooms),
             location: TextOrderSituation.location(marker: robotPoseMarker, rooms: displayedRooms),
             blockingReason: roomDriveBlockingReason

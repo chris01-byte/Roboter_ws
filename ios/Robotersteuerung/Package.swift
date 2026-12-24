@@ -40,7 +40,11 @@ let package = Package(
             path: "RobotersteuerungTests",
             // Brauchen RobotMapController, den dieses Paket nicht mitbaut;
             // laufen im iOS-Test-Target (Xcode).
-            exclude: ["RobotMapControllerFlowTests.swift", "TextOrderMapFlowTests.swift"]
+            exclude: [
+                "RobotMapControllerFlowTests.swift",
+                "TextOrderMapFlowTests.swift",
+                "TextOrderSimulationTests.swift"
+            ]
         )
     ]
 )

@@ -23,6 +23,7 @@ struct TextOrderCardContent: Equatable, Sendable {
     }
 
     struct Proposal: Equatable, Sendable {
+        let roomName: String
         /// „KI schlägt vor: „Bad““
         let title: String
         /// Grund der KI; leer, wenn sie keinen nennt.
@@ -57,6 +58,9 @@ struct TextOrderCardContent: Equatable, Sendable {
     let orderText: String?
     let log: [LogLine]
     let ending: Ending?
+    /// Wann der Auftrag endete, von dem `ending`, `orderText` und `log`
+    /// erzählen. Mit der Uhrzeit ist klar, dass es nicht der jetzige Stand ist.
+    let endedAt: Date?
     let endButton: EndButton?
 
     /// Steht immer unter der Karte.
@@ -68,6 +72,11 @@ struct TextOrderCardContent: Equatable, Sendable {
     init(flow: TextOrderFlow, situation: TextOrderSituation, roomBlockingReason: String?) {
         orderText = flow.text.isEmpty ? nil : flow.text
         log = flow.steps.compactMap { Self.logLine(for: $0, orderIsActive: flow.isActive) }
+        if case .ended = flow.phase {
+            endedAt = flow.endedAt
+        } else {
+            endedAt = nil
+        }
         switch flow.phase {
         case .idle:
             stage = .input(blockedReason: TextOrderPolicy.startBlockingReason(situation))
@@ -83,6 +92,7 @@ struct TextOrderCardContent: Equatable, Sendable {
             endButton = EndButton(title: "Auftrag beenden", isEnabled: true)
         case let .proposal(proposal):
             stage = .proposal(Proposal(
+                roomName: proposal.roomName,
                 title: "KI schlägt vor: „\(proposal.roomName)“",
                 reason: proposal.reason,
                 blockedReason: roomBlockingReason,
@@ -103,41 +113,55 @@ struct TextOrderCardContent: Equatable, Sendable {
             ending = nil
             endButton = EndButton(title: "Auftrag beenden", isEnabled: false)
         case let .driving(drive):
-            stage = .driving(
-                drive.cancelRequested
-                    ? "Abbruch gesendet. Der Auftrag endet mit dieser Fahrt."
-                    : "Amadeus fährt zu „\(drive.roomName)“."
-            )
+            stage = .driving(Self.drivingText(for: drive, situation: situation))
             ending = nil
+            // Ist schon ein Abbruch unterwegs, gibt es nichts mehr anzuhalten.
             endButton = EndButton(
-                title: drive.cancelRequested ? "Auftrag beenden" : "Anhalten und Auftrag beenden",
+                title: situation.canCancelDrive ? "Anhalten und Auftrag beenden" : "Auftrag beenden",
                 isEnabled: true
             )
         }
+    }
+
+    /// Nur, was der Roboter gerade meldet. Ohne frischen Status sagt die Karte
+    /// dasselbe wie die Kartenleiste: unbekannt.
+    private static func drivingText(
+        for drive: TextOrderFlow.Drive,
+        situation: TextOrderSituation
+    ) -> String {
+        guard situation.mission != .unknown else {
+            return MapActionBarDrive.staleNote
+        }
+        guard drive.cancelRequested else {
+            return "Amadeus fährt zu „\(drive.roomName)“."
+        }
+        return situation.canCancelDrive
+            ? "Der Abbruch hat nicht geklappt. Der Auftrag endet trotzdem mit dieser Fahrt."
+            : "Abbruch gesendet. Der Auftrag endet mit dieser Fahrt."
     }
 
     /// Protokollzeile eines Schritts; `nil`, solange der Schritt noch als
     /// Vorschlag, Frage oder Fahrt groß in der Karte steht.
     private static func logLine(for step: TextOrderFlow.Step, orderIsActive: Bool) -> LogLine? {
         switch step.content {
-        case let .drive(_, roomName, _, result, message):
-            switch result {
+        case let .drive(drive):
+            func line(_ text: String, _ tone: Tone) -> LogLine {
+                LogLine(id: step.number, text: "„\(drive.roomName)“: \(text)", tone: tone)
+            }
+            switch drive.result {
             case .arrived:
-                return LogLine(id: step.number, text: "„\(roomName)“: angekommen", tone: .success)
+                return line("angekommen", .success)
             case .failed:
-                return LogLine(
-                    id: step.number,
-                    text: "„\(roomName)“: gescheitert" + (message.isEmpty ? "" : " – \(message)"),
-                    tone: .danger
-                )
+                return line("gescheitert" + (drive.message.isEmpty ? "" : " – \(drive.message)"), .danger)
             case .stopped:
-                return LogLine(id: step.number, text: "„\(roomName)“: abgebrochen", tone: .warning)
+                return line("abgebrochen", .warning)
             case .declined:
-                return LogLine(id: step.number, text: "„\(roomName)“: Nein", tone: .neutral)
+                return line("Nein", .neutral)
             case .none:
-                return orderIsActive
-                    ? nil
-                    : LogLine(id: step.number, text: "„\(roomName)“: ohne Ergebnis", tone: .neutral)
+                guard !orderIsActive else { return nil }
+                return drive.wasSent
+                    ? line("Ergebnis unbekannt", .warning)
+                    : line("nur vorgeschlagen, nicht gefahren", .neutral)
             }
         case let .question(text, answer):
             guard let answer else {
@@ -166,7 +190,7 @@ extension TextOrderEnd {
         case .byUser(stopsDrive: true):
             return .init(
                 title: "Auftrag beendet",
-                detail: "Abbruch der Fahrt gesendet. Ob Amadeus steht, zeigt die Leiste unter der Karte.",
+                detail: "Amadeus soll anhalten. Ob er steht, zeigt die Leiste unter der Karte.",
                 tone: .warning
             )
         case .emergencyStop:
@@ -184,7 +208,13 @@ extension TextOrderEnd {
         case let .leftTab(whileDriving):
             return .init(
                 title: "Auftrag beendet",
-                detail: "Der Reiter „Karte“ war nicht mehr offen." + Self.drivingNote(whileDriving),
+                detail: "Du hast den Reiter „Karte“ verlassen." + Self.drivingNote(whileDriving),
+                tone: .warning
+            )
+        case let .inBackground(whileDriving):
+            return .init(
+                title: "Auftrag beendet",
+                detail: "Die App war nicht mehr vorn." + Self.drivingNote(whileDriving),
                 tone: .warning
             )
         case .otherDrive:
@@ -208,8 +238,8 @@ extension TextOrderEnd {
         case .stepLimit:
             return .init(
                 title: "Auftrag beendet",
-                detail: "Mehr als \(TextOrderLimits.maximumSteps) Schritte macht ein Auftrag nicht. "
-                    + "Gib den Rest als neuen Auftrag ein.",
+                detail: "Nach \(TextOrderLimits.maximumSteps) Schritten endet jeder Auftrag. "
+                    + "Fehlt noch etwas, gib es als neuen Auftrag ein.",
                 tone: .warning
             )
         case let .failedTwice(roomName):
@@ -218,16 +248,22 @@ extension TextOrderEnd {
                 detail: "Die Fahrt zu „\(roomName)“ ist zweimal gescheitert.",
                 tone: .danger
             )
-        case let .driveStopped(message):
+        case .driveStopped(arrived: true, message: _):
+            return .init(
+                title: "Auftrag beendet",
+                detail: "Du hast die Fahrt abgebrochen. Amadeus war da schon am Ziel.",
+                tone: .warning
+            )
+        case let .driveStopped(arrived: false, message: message):
             return .init(
                 title: "Fahrt abgebrochen – Auftrag beendet",
-                detail: message,
+                detail: Self.sentence(message),
                 tone: .warning
             )
         case let .driveRefused(reason):
             return .init(
                 title: "Amadeus nimmt die Fahrt nicht an",
-                detail: "\(reason) Der Auftrag ist beendet.",
+                detail: "\(Self.sentence(reason)) Der Auftrag ist beendet.",
                 tone: .danger
             )
         case .driveUnconfirmed:
@@ -250,11 +286,25 @@ extension TextOrderEnd {
                 detail: TextOrderPolicy.noRoomsReason,
                 tone: .warning
             )
+        case .roomsUnknown:
+            return .init(
+                title: "Auftrag beendet",
+                detail: "Die Räume der Karte waren gerade nicht bekannt.",
+                tone: .warning
+            )
         }
     }
 
+    /// Ob Amadeus noch fährt, weiß die App dann nicht. Von selbst hält er
+    /// deswegen aber nicht an.
     private static func drivingNote(_ whileDriving: Bool) -> String {
-        whileDriving ? " Eine laufende Fahrt geht zu Ende." : ""
+        whileDriving ? " Womöglich fährt Amadeus diese eine Fahrt noch zu Ende." : ""
+    }
+
+    /// Meldungen des Roboters enden oft ohne Punkt; danach geht der Text weiter.
+    private static func sentence(_ text: String) -> String {
+        guard let last = text.last, !".!?…".contains(last) else { return text }
+        return text + "."
     }
 }
 
@@ -280,6 +330,8 @@ extension TextOrderServiceProblem {
             return "Adresse nicht erlaubt"
         case .requestRefused, .unusableAnswer:
             return "KI versteht nicht"
+        case .noProposal:
+            return "KI ohne Vorschlag"
         }
     }
 
@@ -311,6 +363,8 @@ extension TextOrderServiceProblem {
                 + (reason.isEmpty ? "" : " (\(reason))")
         case let .unusableAnswer(reason):
             return "Die Antwort ist unbrauchbar: \(reason)"
+        case let .noProposal(reason):
+            return reason.isEmpty ? "Das Modell hat nichts Brauchbares geantwortet." : reason
         }
     }
 }

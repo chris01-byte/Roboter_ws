@@ -60,8 +60,8 @@ enum TextOrderServiceAddress {
         }
         let port = components.port ?? defaultPort
         guard (1...65_535).contains(port) else { return .failure(.unreadable) }
-        guard isInHouse(host: host) else { return .failure(.notInHouse) }
-        return .success("http://\(host):\(port)")
+        guard let inHouse = inHouse(host: host) else { return .failure(.notInHouse) }
+        return .success("http://\(inHouse):\(port)")
     }
 
     /// Für die Anzeige: ohne „http://“ und ohne den üblichen Port.
@@ -85,20 +85,25 @@ enum TextOrderServiceAddress {
         }
     }
 
-    private static func isInHouse(host: String) -> Bool {
+    /// Die Adresse, wenn sie im Haus liegt; sonst `nil`.
+    private static func inHouse(host: String) -> String? {
         let labels = host.split(separator: ".")
-        // Nur Ziffern und Punkte: Das ist als IPv4-Adresse gemeint.
+        // Nur Ziffern und Punkte: Das ist als IPv4-Adresse gemeint. Sie wird
+        // aus den gelesenen Zahlen neu geschrieben: „010.0.0.7“ läse das
+        // System sonst mit der führenden Null als 8.0.0.7.
         if labels.allSatisfy({ $0.allSatisfy(\.isNumber) }) {
             let octets = labels.compactMap { UInt8($0) }
-            guard labels.count == 4, octets.count == 4 else { return false }
+            guard labels.count == 4, octets.count == 4 else { return nil }
             switch (octets[0], octets[1]) {
             case (10, _), (127, _), (192, 168), (169, 254), (172, 16...31):
-                return true
+                return octets.map(String.init).joined(separator: ".")
             default:
-                return false
+                return nil
             }
         }
-        return labels.count == 1 || (labels.count > 1 && labels.last == "local")
+        // Auch „0x08080808“ läse das System als Zahl, nicht als Namen.
+        guard let last = labels.last, !last.hasPrefix("0x") else { return nil }
+        return labels.count == 1 || last == "local" ? host : nil
     }
 }
 

@@ -46,10 +46,7 @@ struct TextOrderControllerTests {
 
         // Angenommen, Fahrt, angekommen: genau eine neue Frage.
         service.decide = { _ in ["art": "fertig", "text": "Erledigt."] }
-        robot.change {
-            $0.driveRequest = .none
-            $0.mission = .driving(roomID: "bad")
-        }
+        robot.driveRuns("bad")
         guard case .driving = c.flow.phase else {
             Issue.record("Fahrt erwartet, war \(c.flow.phase)")
             return
@@ -130,7 +127,7 @@ struct TextOrderControllerTests {
     }
 
     @Test
-    func endingTheOrderDuringADriveStopsAmadeusOnce() async {
+    func endingTheOrderDuringADriveStopsAmadeus() async {
         let service = FakeOrderService()
         let robot = FakeRobot()
         let c = service.controller(robot)
@@ -141,10 +138,11 @@ struct TextOrderControllerTests {
         // Solange die Bestätigung aussteht, ist „Auftrag beenden“ gesperrt.
         c.endOrder()
         #expect(c.flow.isActive && robot.cancels == 0)
-        robot.change {
-            $0.driveRequest = .none
-            $0.mission = .driving(roomID: "bad")
-        }
+        robot.driveRuns("bad")
+        // „Fahrt abbrechen“ in der Leiste ging verloren: „Auftrag beenden“
+        // hält noch einmal an, mehrfaches Tippen aber nur einmal.
+        robot.change { $0.driveRequest = .canceling }
+        robot.change { $0.driveRequest = .unconfirmed }
         c.endOrder()
         c.endOrder()
         #expect(robot.cancels == 1)
@@ -167,7 +165,7 @@ struct TextOrderControllerTests {
         service.decide = { _ in ["art": "fahre", "raum_id": "bad", "text": ""] }
         c.submit("Fahr ins Bad")
         #expect(await eventually { c.proposalIsReadable })
-        c.stop()
+        c.stop(.tab)
         #expect(c.flow.phase == .ended(.leftTab(whileDriving: false)))
         #expect(!robot.isObserved)
         c.confirm()
@@ -182,10 +180,12 @@ struct TextOrderControllerTests {
         #expect(c.flow.phase == .ended(.leftTab(whileDriving: false)))
         c.submit("Fahr in die Küche")
         #expect(c.flow.isAsking)
+        // App im Hintergrund: dasselbe, mit eigenem Grund.
+        c.stop(.background)
+        #expect(c.flow.phase == .ended(.inBackground(whileDriving: false)))
         // Ohne laufenden Auftrag ändert das Verlassen nichts.
-        c.endOrder()
         let ended = c.flow
-        c.stop()
+        c.stop(.tab)
         #expect(c.flow == ended)
     }
 
@@ -247,11 +247,13 @@ struct TextOrderControllerTests {
             Case(problem: .notTheService, prepare: { $0.statusCode = 404 }, requests: 1),
             Case(problem: .notTheService, prepare: { $0.statusCode = 302 }, requests: 1),
             Case(problem: .modelNotReady("modell:9b"), prepare: { $0.modelIsReady = false }, requests: 1),
-            Case(problem: .busy, prepare: { $0.isBusy = true }, requests: 1),
             Case(problem: .busy, prepare: { $0.decisionCode = 503 }, requests: 2),
+            Case(problem: .noProposal("KI nicht erreichbar."), prepare: {
+                $0.decide = { _ in ["art": "geht_nicht", "text": "KI nicht erreichbar.", "quelle": "rueckfall"] }
+            }, requests: 2),
             Case(problem: .tooManyRequests, prepare: { $0.decisionCode = 429 }, requests: 2),
             Case(problem: .timedOut, prepare: { $0.decisionError = URLError(.timedOut) }, requests: 2),
-            Case(problem: .timedOut, prepare: { $0.decisionError = URLError(.networkConnectionLost) }, requests: 2),
+            Case(problem: .unreachable, prepare: { $0.decisionError = URLError(.networkConnectionLost) }, requests: 2),
             Case(problem: .unusableAnswer("Die App kennt diese Art von Schritt nicht."), prepare: {
                 $0.decide = { _ in ["art": "suche", "text": "Tasse"] }
             }, requests: 2),
@@ -303,14 +305,67 @@ struct TextOrderControllerTests {
         #expect(c.serviceState == .problem(.unreachable))
         #expect(service.log == ["GET /v1/zustand", "GET /v1/zustand", "GET /v1/zustand"])
 
+        // Arbeitet der Dienst noch an einer früheren Frage, ist er trotzdem
+        // bereit: Er lässt die neue kurz warten.
+        service.statusError = nil
+        service.modelIsReady = true
+        service.isBusy = true
+        await c.checkService()
+        #expect(c.serviceState == .ready(modelName: "modell:9b"))
+        c.submit("Fahr ins Bad")
+        #expect(await eventually { c.flow.phase == .ended(.finished("ok")) })
+        service.isBusy = false
+        service.statusError = URLError(.cannotConnectToHost)
+        await c.checkService()
+
         // Läuft nur, solange die Karte zu sehen ist.
+        let before = service.log.count
         service.statusError = nil
         service.modelIsReady = true
         let watch = Task { await c.watchService() }
         #expect(await eventually { c.serviceState == .ready(modelName: "modell:9b") })
         watch.cancel()
         await watch.value
-        #expect(service.log.count == 4)
+        #expect(service.log.count == before + 1)
+    }
+
+    /// Kontrollzentrum auf und zu: Die App meldet sich noch einmal als
+    /// „vorn“, ohne dass der Reiter verlassen wurde.
+    @Test
+    func startingAgainChangesNothing() async {
+        let service = FakeOrderService()
+        let robot = FakeRobot()
+        let c = service.controller(robot)
+        await c.checkService()
+        service.decide = { _ in ["art": "fahre", "raum_id": "bad", "text": ""] }
+        c.submit("Fahr ins Bad")
+        #expect(await eventually { c.proposalIsReadable })
+        let before = c.flow
+        c.start(robot: robot)
+        #expect(c.flow == before && c.proposalIsReadable)
+        #expect(c.serviceState == .ready(modelName: "modell:9b"))
+        #expect(robot.isObserved)
+        let watched = c.serviceWatchID
+        c.start(robot: robot)
+        #expect(c.serviceWatchID == watched)
+        c.confirm()
+        robot.driveRuns("bad")
+        #expect(robot.drives == ["bad"])
+        guard case .driving = c.flow.phase else {
+            Issue.record("Fahrt erwartet, war \(c.flow.phase)")
+            return
+        }
+        // War die App wirklich weg, wird der Dienst neu gefragt, statt die
+        // alte Auskunft stehen zu lassen.
+        c.stop(.background)
+        #expect(c.serviceState == .ready(modelName: "modell:9b"))
+        c.start(robot: robot)
+        #expect(c.serviceState == .unknown && c.serviceWatchID != watched)
+        // Wurde die Einstellung inzwischen gelöscht, gilt das sofort.
+        service.stored = nil
+        c.endOrder()
+        c.start(robot: robot)
+        #expect(c.endpoint == nil && c.serviceState == .notConfigured)
     }
 
     // MARK: Einstellungen
@@ -393,8 +448,12 @@ private final class FakeRobot: TextOrderRobot {
     }
 
     func cancelTextOrderDrive() {
+        // Wie `RobotMapController`: nur bei laufender Fahrt und nur, wenn
+        // nicht schon ein Abbruch unterwegs ist.
+        guard situation.canCancelDrive else { return }
         cancels += 1
         situation.driveRequest = .canceling
+        situation.canCancelDrive = false
     }
 
     func onTextOrderChange(_ handler: @escaping @MainActor () -> Void) -> AnyCancellable {
@@ -409,6 +468,15 @@ private final class FakeRobot: TextOrderRobot {
     func change(_ update: (inout TextOrderSituation) -> Void) {
         update(&situation)
         handler?()
+    }
+
+    /// Amadeus hat den Auftrag angenommen und fährt.
+    func driveRuns(_ roomID: String) {
+        change {
+            $0.driveRequest = .none
+            $0.mission = .driving(roomID: roomID)
+            $0.canCancelDrive = true
+        }
     }
 
     func outcome(_ roomID: String, _ result: RoomDriveOutcome.Result) -> RoomDriveOutcome {

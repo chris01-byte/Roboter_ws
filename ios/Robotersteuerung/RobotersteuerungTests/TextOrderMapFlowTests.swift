@@ -134,7 +134,9 @@ struct TextOrderMapFlowTests {
         // „Fahrt abbrechen“ in der Kartenleiste, wie heute.
         map.cancelRoomDrive()
         try await setup.mission("canceled", message: "Raumfahrt abgebrochen.")
-        #expect(await eventually { order.flow.phase == .ended(.driveStopped("Raumfahrt abgebrochen.")) })
+        #expect(await eventually {
+            order.flow.phase == .ended(.driveStopped(arrived: false, message: "Raumfahrt abgebrochen."))
+        })
         await link.settle()
         #expect(link.count(cancelFrame) == 1)
         #expect(setup.service.log.count == 2, "Nach dem Abbruch wird die KI nicht gefragt")
@@ -158,6 +160,55 @@ struct TextOrderMapFlowTests {
         try await setup.tick(1)
         let room = try #require(map.displayedRooms.first { $0.id == "room-test" })
         #expect(map.canDrive(to: room))
+        #expect(order.flow.phase == .ended(.byUser(stopsDrive: true)))
+    }
+
+    /// „Fahrt abbrechen“ in der Leiste klappt nicht, Amadeus fährt weiter:
+    /// „Auftrag beenden“ in der Karte sendet dann noch einen Abbruch, und die
+    /// Karte behauptet vorher nicht, er sei unterwegs.
+    @Test(arguments: FailedCancel.allCases)
+    func afterAFailedCancelEndingTheOrderCancelsAgain(failure: FailedCancel) async throws {
+        let setup = try await Setup()
+        let (map, order, link) = (setup.map, setup.order, setup.link)
+        defer { setup.close() }
+        let cancelFrame = try MapRosbridgeProtocol.cancelMissionFrame()
+        try await setup.startDriving()
+
+        var sent = 1
+        switch failure {
+        case .sending:
+            // Funkloch: Der Abbruch verlässt das iPhone nicht.
+            link.sendError = URLError(.timedOut)
+            map.cancelRoomDrive()
+            await link.settle()
+            link.sendError = nil
+            sent = 0
+        case .unconfirmed:
+            map.cancelRoomDrive()
+            await link.settle()
+            try await setup.tick(2.6)
+        case .refusedByNav2:
+            map.cancelRoomDrive()
+            await link.settle()
+            await link.deliver(
+                try flowMissionFrame("running", active: Setup.command, cancelPending: true), on: setup.socket
+            )
+            #expect(setup.card.endButton?.title == "Auftrag beenden")
+        }
+        // Amadeus meldet weiter „läuft“, ohne Abbruch.
+        try await setup.mission("running")
+        await link.settle()
+        #expect(link.count(cancelFrame) == sent)
+        #expect(map.canCancelRoomDrive)
+        #expect(setup.card.stage == .driving(
+            "Der Abbruch hat nicht geklappt. Der Auftrag endet trotzdem mit dieser Fahrt."
+        ))
+        #expect(setup.card.endButton?.title == "Anhalten und Auftrag beenden")
+
+        order.endOrder()
+        order.endOrder()
+        await link.settle()
+        #expect(link.count(cancelFrame) == sent + 1)
         #expect(order.flow.phase == .ended(.byUser(stopsDrive: true)))
     }
 
@@ -236,22 +287,54 @@ struct TextOrderMapFlowTests {
         #expect(await eventually { order.flow.currentRoomID == "room-test" })
         try await setup.tick(2)
         order.confirm()
-        await link.deliver(try flowMissionFrame("idle", rejection: "Karte unbekannt"), on: setup.socket)
-        #expect(await eventually { order.flow.phase == .ended(.driveRefused("Abgelehnt: Karte unbekannt")) })
+        // Wortlaut des mission_manager, ohne Punkt am Ende.
+        let refusal = "NOT-AUS aktiv oder unbekannt - keine Raumfahrt"
+        await link.deliver(try flowMissionFrame("idle", rejection: refusal), on: setup.socket)
+        #expect(await eventually { order.flow.phase == .ended(.driveRefused("Abgelehnt: \(refusal)")) })
+        #expect(setup.card.ending?.detail == "Abgelehnt: \(refusal). Der Auftrag ist beendet.")
 
         order.submit("Fahr in den Testraum")
         #expect(await eventually { order.flow.currentRoomID == "room-test" })
-        try await setup.tick(2, rejection: "Karte unbekannt")
+        try await setup.tick(2, rejection: refusal)
         order.confirm()
         guard case .driveRequested = order.flow.phase else {
             Issue.record("Bestätigung sollte ausstehen, war \(order.flow.phase)")
             return
         }
         // 2,5 s ohne Antwort von Amadeus.
-        try await setup.tick(2.6, rejection: "Karte unbekannt")
+        try await setup.tick(2.6, rejection: refusal)
         #expect(await eventually { order.flow.phase == .ended(.driveUnconfirmed) })
         await link.settle()
         #expect(setup.service.log.count == 4)
+    }
+
+    /// Der Kartenmanager meldet sich kurz ungültig, während die KI überlegt:
+    /// Die Räume sind dann unbekannt. Das ist weder ein Fehler der KI noch
+    /// eine Wohnung ohne Räume.
+    @Test
+    func unknownRoomsLockTheProposalAndBlameNobody() async throws {
+        let setup = try await Setup()
+        let (map, order, link) = (setup.map, setup.order, setup.link)
+        defer { setup.close() }
+        let framesBefore = link.sentFrames.count
+        order.submit("Fahr in den Testraum")
+        await link.deliver(try flowJSON([
+            "op": "publish", "topic": "/robot_map_manager/status_json", "msg": ["data": "{}"]
+        ]), on: setup.socket)
+        #expect(!map.roomsAreKnown)
+        #expect(await eventually { order.flow.currentRoomID == "room-test" })
+        #expect(TextOrderPolicy.startBlockingReason(map.textOrderSituation) == MapActionBarPolicy.hintRoomsUnknown)
+        try await setup.tick(2)
+        order.confirm()
+        #expect(setup.proposalProblem == "Nicht gesendet: Raum nicht in der aktuellen Karte.")
+        await link.settle()
+        #expect(link.sentFrames.count == framesBefore)
+        // Sind sie wieder da, geht es nach einem neuen Tippen weiter.
+        await link.deliver(try FlowMap().managerFrame, on: setup.socket)
+        #expect(map.roomsAreKnown)
+        try await setup.tick(1)
+        order.confirm()
+        #expect(map.roomDriveRequestState == .pending(.drive(roomName: "Testraum")))
     }
 
     @Test
@@ -262,7 +345,7 @@ struct TextOrderMapFlowTests {
         let teardown = try MapRosbridgeProtocol.connectionTeardownFrames()
         let framesBefore = link.sentFrames.count
         // Reihenfolge wie im Reiter: erst der Auftrag, dann die Verbindung.
-        order.stop()
+        order.stop(.tab)
         map.stop()
         #expect(order.flow.phase == .ended(.leftTab(whileDriving: true)))
         #expect(await eventually { link.sentFrames.count == framesBefore + teardown.count })
@@ -272,6 +355,10 @@ struct TextOrderMapFlowTests {
 }
 
 // MARK: - Aufbau
+
+enum FailedCancel: CaseIterable, Sendable {
+    case sending, unconfirmed, refusedByNav2
+}
 
 /// Verbundener Karten-Controller in Raumfahrt, dazu der Auftrag mit
 /// gespieltem Dienst. Beide laufen mit derselben stellbaren Uhr.
@@ -294,6 +381,17 @@ private final class Setup {
         service.decide = { _ in ["art": "fahre", "raum_id": "room-test", "text": "genannt"] }
         order = service.controller(map)
         #expect(TextOrderPolicy.startBlockingReason(map.textOrderSituation) == nil)
+    }
+
+    /// Was die Karte „Auftrag in Worten“ gerade zeigt.
+    var card: TextOrderCardContent {
+        var reason: String?
+        if case let .proposal(proposal) = order.flow.phase {
+            reason = map.textOrderBlockingReason(roomID: proposal.roomID)
+        }
+        return TextOrderCardContent(
+            flow: order.flow, situation: map.textOrderSituation, roomBlockingReason: reason
+        )
     }
 
     var proposalProblem: String? {
@@ -338,7 +436,7 @@ private final class Setup {
     }
 
     func close() {
-        order.stop()
+        order.stop(.tab)
         map.stop()
     }
 }

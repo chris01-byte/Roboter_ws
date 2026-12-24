@@ -769,6 +769,8 @@ struct RobotMapControllerFlowTests {
 final class FakeMapLink {
     var now = Date(timeIntervalSinceReferenceDate: 800_000_000)
     private(set) var sentFrames: [String] = []
+    /// Solange gesetzt, scheitert das Senden (Funkloch).
+    var sendError: Error?
     private(set) var sockets: [URLSessionWebSocketTask] = []
     private var inbox: [(key: ObjectIdentifier, text: String)] = []
     private var waiters: [(
@@ -788,6 +790,7 @@ final class FakeMapLink {
             self?.sockets.append(task)
         }
         seam.send = { [weak self] _, text in
+            if let error = self?.sendError { throw error }
             self?.sentFrames.append(text)
         }
         seam.receive = { [weak self] task in
@@ -919,7 +922,7 @@ final class FakeMapLink {
 /// x 2,70…2,75 m, y 1,00…1,05 m und drei Räumen: „Testraum“ (Fahrziel frei),
 /// „Engstelle“ (Fahrziel 45 cm vor der Wand: mit 50 cm zu eng) und „Flur“
 /// ohne Fahrziel.
-private struct FlowMap {
+struct FlowMap {
     let mapFrame: String
     let managerFrame: String
     let semanticFrame: String
@@ -1035,7 +1038,7 @@ private func flowSemanticFrame(
     ])
 }
 
-private func flowJSON(_ object: Any) throws -> String {
+func flowJSON(_ object: Any) throws -> String {
     let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     return String(decoding: data, as: UTF8.self)
 }

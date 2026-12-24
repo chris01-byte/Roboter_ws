@@ -72,6 +72,25 @@ struct TextOrderTests {
         #expect(!run.flow.isActive)
     }
 
+    /// Versagt das Modell, antwortet der Dienst zwar „geht_nicht“. Das ist
+    /// aber kein Urteil der KI und darf auch nicht so aussehen.
+    @Test
+    func aFailedModelIsNotTheVerdictOfTheAI() throws {
+        let example = try #require(try sharedExamples()["rueckfall"] as? [String: Any])
+        let answer = try #require(example["antwort"] as? [String: Any])
+        #expect(answer["art"] as? String == "geht_nicht")
+        let body = try JSONSerialization.data(withJSONObject: answer)
+        #expect(throws: TextOrderServiceProblem.noProposal("Kein gültiger Vorschlag der KI.")) {
+            try TextOrderProtocol.decision(from: body)
+        }
+        var run = OrderRun.at(.asking)
+        run.receive(.failure(.noProposal("Kein gültiger Vorschlag der KI.")))
+        let card = TextOrderCardContent(flow: run.flow, situation: run.situation, roomBlockingReason: nil)
+        #expect(card.ending?.title == "KI ohne Vorschlag")
+        #expect(card.ending?.detail == "Kein gültiger Vorschlag der KI. "
+            + "Der Auftrag ist beendet; „Hinfahren“ geht wie immer.")
+    }
+
     @Test
     func textIsCleanedLikeInTheService() throws {
         let cases = try #require(try sharedExamples()["saeubern"] as? [[String: Any]])
@@ -125,7 +144,9 @@ struct TextOrderTests {
             service.range(of: #"'--zeitgrenze', type=float, default=[0-9.]+"#, options: .regularExpression)
         )
         let seconds = try #require(service[timeout].split(separator: "=").last.flatMap { Double($0) })
-        #expect(TextOrderClient.decisionTimeout > 2 * seconds)
+        let waiting = try #require(service.range(of: #"(?m)^WARTEN_S = [0-9.]+"#, options: .regularExpression))
+        let wait = try #require(service[waiting].split(separator: " ").last.flatMap { Double($0) })
+        #expect(TextOrderClient.decisionTimeout > wait + 2 * seconds)
     }
     #endif
 
@@ -225,7 +246,7 @@ struct TextOrderTests {
              "modell":{"art":"lokal","name":"modell:9b"},"beschaeftigt":true}
             """.utf8)
         #expect(try TextOrderProtocol.serviceStatus(from: ready) == TextOrderServiceStatus(
-            isReady: true, isBusy: true, modelName: "modell:9b"
+            isReady: true, modelName: "modell:9b"
         ))
         for other in [
             "<html>Router</html>", "{}", "{\"dienst\":\"anderer\",\"schema_version\":1,\"bereit\":true}",
@@ -260,8 +281,13 @@ struct TextOrderTests {
         #expect(run.start("Fahr ins Bad") == nil)
         #expect(run.flow.phase == .idle)
 
+        // Räume gerade unbekannt: nie „noch kein Raum“ behaupten.
         run.situation.blockingReason = nil
         run.situation.rooms = []
+        run.situation.roomsAreKnown = false
+        #expect(TextOrderPolicy.startBlockingReason(run.situation) == MapActionBarPolicy.hintRoomsUnknown)
+        #expect(run.start("Fahr ins Bad") == nil)
+        run.situation.roomsAreKnown = true
         #expect(TextOrderPolicy.startBlockingReason(run.situation) == TextOrderPolicy.noRoomsReason)
         #expect(run.start("Fahr ins Bad") == nil)
         run.situation.rooms = (0...TextOrderLimits.maximumRooms).map {
@@ -373,13 +399,14 @@ struct TextOrderTests {
     func noEndsTheOrderWithoutAskingAgain() {
         var run = OrderRun()
         _ = run.start("Fahr ins Bad")
-        run.flow.decline()
+        run.flow.decline(now: run.now)
         #expect(run.flow.isAsking, "Ohne Vorschlag gibt es nichts abzulehnen")
         run.propose("bad")
-        run.flow.decline()
+        run.flow.decline(now: run.now)
         #expect(run.flow.phase == .ended(.declined))
+        #expect(run.flow.endedAt == run.now)
         #expect(run.flow.steps.first?.content == .drive(
-            roomID: "bad", roomName: "Bad", reason: "Grund", result: .declined, message: ""
+            .init(roomID: "bad", roomName: "Bad", wasSent: false, result: .declined)
         ))
         #expect(run.confirm() == nil)
         #expect(run.observe() == nil)
@@ -472,7 +499,7 @@ struct TextOrderTests {
         run.propose("bad")
         _ = run.confirm()
         #expect(run.driveEnds(.canceled, "Raumfahrt abgebrochen.") == nil)
-        #expect(run.flow.phase == .ended(.driveStopped("Raumfahrt abgebrochen.")))
+        #expect(run.flow.phase == .ended(.driveStopped(arrived: false, message: "Raumfahrt abgebrochen.")))
     }
 
     /// „Fahrt abbrechen“ kurz vor dem Ziel: Amadeus meldet noch „angekommen“
@@ -488,7 +515,31 @@ struct TextOrderTests {
         #expect(run.observe() == nil)
         run.situation.driveRequest = .none
         #expect(run.driveEnds(result, "Ende") == nil)
-        #expect(run.flow.phase == .ended(.driveStopped("Ende")))
+        #expect(run.flow.phase == .ended(.driveStopped(arrived: result == .arrived, message: "Ende")))
+    }
+
+    /// Der Abbruch ging verloren oder wurde nicht angenommen, Amadeus fährt
+    /// noch: „Auftrag beenden“ muss dann noch einmal anhalten.
+    @Test
+    func endingTheOrderStopsAgainAfterAFailedCancel() {
+        var run = OrderRun.at(.driving)
+        run.situation.driveRequest = .canceling
+        run.situation.canCancelDrive = false
+        #expect(run.observe() == nil)
+        #expect(run.card().stage == .driving("Abbruch gesendet. Der Auftrag endet mit dieser Fahrt."))
+        #expect(run.card().endButton?.title == "Auftrag beenden")
+        for failed in [TextOrderSituation.DriveRequest.unconfirmed, .refused("Abbruch nicht angenommen"), .none] {
+            var copy = run
+            copy.situation.driveRequest = failed
+            copy.situation.canCancelDrive = true
+            #expect(copy.observe() == nil)
+            #expect(copy.card().stage == .driving(
+                "Der Abbruch hat nicht geklappt. Der Auftrag endet trotzdem mit dieser Fahrt."
+            ))
+            #expect(copy.card().endButton == .init(title: "Anhalten und Auftrag beenden", isEnabled: true))
+            #expect(copy.flow.endByUser(now: copy.now) == .cancelDrive)
+            #expect(copy.flow.phase == .ended(.byUser(stopsDrive: true)))
+        }
     }
 
     @Test
@@ -559,22 +610,27 @@ struct TextOrderTests {
         run.expectNothingContinues()
 
         run = OrderRun.at(stage)
-        run.flow.leave()
+        run.flow.leave(.tab, now: run.now)
         #expect(run.flow.phase == .ended(.leftTab(whileDriving: driving)))
+        run.expectNothingContinues()
+
+        run = OrderRun.at(stage)
+        run.flow.leave(.background, now: run.now)
+        #expect(run.flow.phase == .ended(.inBackground(whileDriving: driving)))
         run.expectNothingContinues()
 
         // „Auftrag beenden“ hält eine laufende Fahrt mit an. Solange die
         // Bestätigung aussteht, ist es gesperrt.
         run = OrderRun.at(stage)
         #expect(run.flow.canEndByUser == (stage != .driveRequested))
-        let effect = run.flow.endByUser()
+        let effect = run.flow.endByUser(now: run.now)
         switch stage {
         case .driveRequested:
             #expect(effect == nil && run.flow.isActive)
         case .driving:
             #expect(effect == .cancelDrive)
             #expect(run.flow.phase == .ended(.byUser(stopsDrive: true)))
-            #expect(run.flow.endByUser() == nil, "Der Abbruch geht genau einmal hinaus")
+            #expect(run.flow.endByUser(now: run.now) == nil, "Der Abbruch geht genau einmal hinaus")
             run.expectNothingContinues()
         case .asking, .proposal, .question:
             #expect(effect == nil)
@@ -705,7 +761,7 @@ struct TextOrderTests {
         var run = OrderRun.at(.asking)
         let first = run.request!
         // Beendet, bevor die Antwort kam.
-        _ = run.flow.endByUser()
+        _ = run.flow.endByUser(now: run.now)
         let ended = run.flow
         run.receive(.success(run.decision(.drive(roomID: "bad", reason: ""))), for: first)
         #expect(run.flow == ended)
@@ -740,17 +796,25 @@ struct TextOrderTests {
 
     @Test
     func theAppChecksTheProposalAgain() {
-        // Raum nicht in der Liste (oder inzwischen ohne Fahrziel).
+        // Ein Raum, den die App der KI nie genannt hat.
         var run = OrderRun.at(.asking)
         run.propose("keller")
         #expect(run.flow.phase == .ended(.service(.unusableAnswer(
             "Der vorgeschlagene Raum steht nicht in der Raumliste."
         ))))
-        // Angezeigt wird der Name aus der App, nicht der aus der Antwort.
+        // Die Räume sind inzwischen unbekannt oder geändert: Dafür kann die KI
+        // nichts. Der Vorschlag steht da, gesperrt von der Prüfung wie bei
+        // „Hinfahren“, mit dem Namen aus der App.
         run = OrderRun.at(.asking)
-        run.situation.rooms = [TextOrderRoom(id: "bad", name: "Badezimmer")]
+        run.situation.rooms = []
+        run.situation.roomsAreKnown = false
         run.propose("bad")
-        #expect(run.proposal?.roomName == "Badezimmer")
+        #expect(run.proposal?.roomName == "Bad")
+        run.now += 2
+        #expect(run.flow.confirm(
+            situation: run.situation, roomBlockingReason: "Raum nicht in der aktuellen Karte.", now: run.now
+        ) == nil)
+        #expect(run.proposal?.problem == "Nicht gesendet: Raum nicht in der aktuellen Karte.")
         // Die dritte Rückfrage gibt es nicht.
         run = OrderRun.at(.asking)
         for _ in 0..<TextOrderLimits.maximumQuestions {
@@ -819,7 +883,7 @@ struct TextOrderTests {
                     effect = run.observe()
                 default:
                     if Int.random(in: 0..<6, using: &random) == 0 {
-                        effect = run.flow.endByUser()
+                        effect = run.flow.endByUser(now: run.now)
                     }
                 }
                 run.note(effect)
@@ -941,7 +1005,11 @@ struct TextOrderTests {
             "HTTP://KI-Rechner.local": "http://ki-rechner.local:8765",
             "ki-rechner": "http://ki-rechner:8765",
             "localhost:8766": "http://localhost:8766",
-            "127.0.0.1": "http://127.0.0.1:8765"
+            "127.0.0.1": "http://127.0.0.1:8765",
+            // Mit führender Null läse das System „010“ als 8: eine öffentliche
+            // Adresse. Gemeint und gespeichert ist die Zahl, die dasteht.
+            "010.0.0.7": "http://10.0.0.7:8765",
+            "192.168.002.040": "http://192.168.2.40:8765"
         ]
         for (input, expected) in accepted {
             #expect(TextOrderServiceAddress.normalized(input) == .success(expected), "\(input)")
@@ -949,7 +1017,8 @@ struct TextOrderTests {
         #expect(TextOrderServiceAddress.normalized("  ") == .failure(.empty))
         for input in [
             "8.8.8.8", "192.186.178.40", "172.32.0.1", "11.0.0.1", "ki-rechner.fritz.box",
-            "beispiel.de", "192.168.178", "192.168.178.400", "192.168.178.40.1", "local.beispiel.de"
+            "beispiel.de", "192.168.178", "192.168.178.400", "192.168.178.40.1", "local.beispiel.de",
+            "127.1", "134744072", "0x08080808", "0x7f.0.0.1"
         ] {
             #expect(TextOrderServiceAddress.normalized(input) == .failure(.notInHouse), "\(input)")
         }
@@ -983,12 +1052,34 @@ struct TextOrderTests {
         }
     }
 
+    // MARK: Textfeld
+
+    /// „Senden“ auf der Tastatur fügt nur einen Umbruch ein, auch mitten im
+    /// Text; Eingefügtes sendet nichts von selbst.
+    @Test
+    func theReturnKeySendsAndPastingDoesNot() {
+        let policy = TextOrderPolicy.textWithoutReturn
+        #expect(policy("Fahr ins Bad", "Fahr ins Bad\n") == "Fahr ins Bad")
+        #expect(policy("Fahr ins Bad", "Fahr\n ins Bad") == "Fahr ins Bad")
+        #expect(policy("Fahr ins Bad", "\nFahr ins Bad") == "Fahr ins Bad")
+        #expect(policy("", "\n") == "")
+        // Mit dem Umbruch übernimmt die Tastatur noch eine Verbesserung.
+        #expect(policy("Fahr in die Kuche", "Fahr in die Küche\n") == "Fahr in die Küche")
+        // Getippt oder gelöscht, ohne Umbruch.
+        #expect(policy("Fahr", "Fahre") == nil)
+        #expect(policy("a\nb", "a\nbc") == nil)
+        #expect(policy("a\nb", "ab") == nil)
+        // Eingefügt: mehrere Zeilen, oder ein längerer Text mit Umbruch.
+        #expect(policy("", "Fahr ins Bad\nund in die Küche\n") == nil)
+        #expect(policy("", "Fahr erst ins Bad und dann in die Küche\n") == nil)
+    }
+
     // MARK: Karte
 
     @Test
     func theCardSaysWhatHappensInEveryStage() {
         func card(_ run: OrderRun, blocked: String? = nil) -> TextOrderCardContent {
-            TextOrderCardContent(flow: run.flow, situation: run.situation, roomBlockingReason: blocked)
+            run.card(blocked: blocked)
         }
         var run = OrderRun()
         #expect(card(run).stage == .input(blockedReason: nil))
@@ -1003,7 +1094,7 @@ struct TextOrderTests {
 
         run = OrderRun.at(.proposal)
         #expect(card(run, blocked: "Eine Fahrt läuft.").stage == .proposal(.init(
-            title: "KI schlägt vor: „Bad“", reason: "Grund",
+            roomName: "Bad", title: "KI schlägt vor: „Bad“", reason: "Grund",
             blockedReason: "Eine Fahrt läuft.", problem: nil
         )))
         #expect(card(run).endButton == nil, "„Nein“ beendet den Auftrag schon")
@@ -1020,10 +1111,9 @@ struct TextOrderTests {
         run = OrderRun.at(.driving)
         #expect(card(run).stage == .driving("Amadeus fährt zu „Bad“."))
         #expect(card(run).endButton == .init(title: "Anhalten und Auftrag beenden", isEnabled: true))
-        run.situation.driveRequest = .canceling
-        _ = run.observe()
-        #expect(card(run).stage == .driving("Abbruch gesendet. Der Auftrag endet mit dieser Fahrt."))
-        #expect(card(run).endButton?.title == "Auftrag beenden")
+        // Ohne frischen Status behauptet die Karte nicht, dass er fährt.
+        run.situation.mission = .unknown
+        #expect(card(run).stage == .driving(MapActionBarDrive.staleNote))
 
         // Protokoll: Ergebnis, Nein, Rückfrage; ohne Ergebnis nur nach dem Ende.
         run = OrderRun.at(.driving)
@@ -1034,18 +1124,35 @@ struct TextOrderTests {
         _ = run.answer("Ja, noch einmal")
         #expect(card(run).log.last?.text == "Trotzdem? – „Ja, noch einmal“")
         run.propose("bad")
-        run.flow.decline()
+        run.flow.decline(now: run.now)
         #expect(card(run).log.last?.text == "„Bad“: Nein")
+        #expect(card(run).endedAt == run.now)
         #expect(card(run).ending == .init(
             title: "Auftrag beendet", detail: "Du hast „Nein“ getippt.", tone: .neutral
         ))
         #expect(card(run).stage == .input(blockedReason: nil))
 
-        run = OrderRun.at(.driving)
-        run.situation.estopActive = true
-        _ = run.observe()
-        #expect(card(run).log.last?.text == "„Bad“: ohne Ergebnis")
-        #expect(card(run).ending?.tone == .danger)
+        // Ohne Ergebnis: Wurde gefahren, ist es unbekannt; sonst gab es nur
+        // einen Vorschlag.
+        for (stage, line) in [
+            (OrderRun.Stage.proposal, "„Bad“: nur vorgeschlagen, nicht gefahren"),
+            (.driveRequested, "„Bad“: Ergebnis unbekannt"),
+            (.driving, "„Bad“: Ergebnis unbekannt")
+        ] {
+            run = OrderRun.at(stage)
+            #expect(card(run).endedAt == nil)
+            run.situation.estopActive = true
+            _ = run.observe()
+            #expect(card(run).log.last?.text == line)
+            #expect(card(run).ending?.tone == .danger)
+        }
+        run = OrderRun()
+        _ = run.start("Fahr ins Bad")
+        run.propose("bad")
+        _ = run.confirm()
+        run.flow.driveWasNotSent(reason: "Nicht gesendet.")
+        run.flow.leave(.tab, now: run.now)
+        #expect(card(run).log.last?.text == "„Bad“: nur vorgeschlagen, nicht gefahren")
     }
 
     @Test
@@ -1053,7 +1160,8 @@ struct TextOrderTests {
         let problems: [TextOrderServiceProblem] = [
             .notConfigured, .unreachable, .timedOut, .wrongCode, .busy, .tooManyRequests,
             .modelNotReady("modell:9b"), .modelNotReady(""), .notTheService, .blockedBySystem,
-            .requestRefused("feld: grund"), .requestRefused(""), .unusableAnswer("Grund.")
+            .requestRefused("feld: grund"), .requestRefused(""), .unusableAnswer("Grund."),
+            .noProposal("KI nicht erreichbar."), .noProposal("")
         ]
         for problem in problems {
             #expect(!problem.label.isEmpty && problem.label.count <= 24, "\(problem.label)")
@@ -1064,15 +1172,22 @@ struct TextOrderTests {
             .finished("Fertig."), .impossible("Geht nicht."), .declined, .byUser(stopsDrive: true),
             .byUser(stopsDrive: false), .emergencyStop, .connectionLost(whileDriving: true),
             .connectionLost(whileDriving: false), .leftTab(whileDriving: true), .leftTab(whileDriving: false),
+            .inBackground(whileDriving: true), .inBackground(whileDriving: false),
             .otherDrive, .noReply, .stepLimit, .failedTwice(roomName: "Bad"),
-            .driveStopped("Raumfahrt abgebrochen."),
-            .driveRefused("Abgelehnt: Grund."), .driveUnconfirmed, .driveEndUnknown, .noRooms
+            .driveStopped(arrived: false, message: "Raumfahrt abgebrochen."),
+            .driveStopped(arrived: true, message: "Raumziel erreicht."),
+            .driveRefused("Abgelehnt: Grund"), .driveUnconfirmed, .driveEndUnknown, .noRooms, .roomsUnknown
         ] + problems.map(TextOrderEnd.service)
         for end in ends {
             #expect(!end.ending.title.isEmpty)
         }
+        // Meldungen des Roboters kommen ohne Punkt.
+        #expect(TextOrderEnd.driveRefused("Abgelehnt: Es laeuft bereits eine Mission").ending.detail
+            == "Abgelehnt: Es laeuft bereits eine Mission. Der Auftrag ist beendet.")
+        #expect(TextOrderEnd.driveStopped(arrived: false, message: "").ending.detail == "")
+        // Ob er noch fährt, weiß die App nach dem Verbindungsende nicht.
         #expect(TextOrderEnd.connectionLost(whileDriving: true).ending.detail
-            == "Der Auftrag ist beendet. Eine laufende Fahrt geht zu Ende.")
+            == "Der Auftrag ist beendet. Womöglich fährt Amadeus diese eine Fahrt noch zu Ende.")
         #expect(TextOrderEnd.connectionLost(whileDriving: false).ending.detail == "Der Auftrag ist beendet.")
         #expect(TextOrderServiceState.ready(modelName: "x").label == "KI bereit")
         #expect(TextOrderServiceState.problem(.unreachable).label == "KI nicht erreichbar")
@@ -1105,7 +1220,9 @@ struct OrderRun {
             estopActive: false,
             mission: .idle,
             driveRequest: .none,
+            canCancelDrive: false,
             lastOutcome: nil,
+            roomsAreKnown: true,
             rooms: rooms,
             location: TextOrderLocation(roomID: "flur", isConfirmed: true),
             blockingReason: nil
@@ -1137,6 +1254,10 @@ struct OrderRun {
     var proposal: TextOrderFlow.Proposal? {
         if case let .proposal(proposal) = flow.phase { return proposal }
         return nil
+    }
+
+    func card(blocked: String? = nil) -> TextOrderCardContent {
+        TextOrderCardContent(flow: flow, situation: situation, roomBlockingReason: blocked)
     }
 
     mutating func start(_ text: String) -> TextOrderFlow.Effect? {
@@ -1177,6 +1298,7 @@ struct OrderRun {
     mutating func driveRuns(_ roomID: String) {
         situation.driveRequest = .none
         situation.mission = .driving(roomID: roomID)
+        situation.canCancelDrive = true
         _ = observe()
     }
 
@@ -1192,6 +1314,7 @@ struct OrderRun {
         driveRuns(roomID)
         now += 10
         situation.mission = .idle
+        situation.canCancelDrive = false
         situation.lastOutcome = outcome(roomID, result, message)
         return observe()
     }
@@ -1228,9 +1351,10 @@ struct OrderRun {
         copy.propose("bad")
         #expect(copy.confirm() == nil)
         #expect(copy.answer("Bad") == nil)
-        #expect(copy.flow.endByUser() == nil)
-        copy.flow.decline()
-        copy.flow.leave()
+        #expect(copy.flow.endByUser(now: copy.now) == nil)
+        copy.flow.decline(now: copy.now)
+        copy.flow.leave(.tab, now: copy.now)
+        copy.flow.leave(.background, now: copy.now)
         copy.flow.driveWasNotSent(reason: "x")
         #expect(copy.flow == ended)
     }

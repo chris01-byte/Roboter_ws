@@ -37,6 +37,7 @@
 		A1000000000000000000001C /* TextOrderServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001F /* TextOrderServiceTests.swift */; };
 		A1000000000000000000001D /* TextOrderMapFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000020 /* TextOrderMapFlowTests.swift */; };
 		A1000000000000000000001E /* TextOrderUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000021 /* TextOrderUITests.swift */; };
+		A1000000000000000000001F /* TextOrderSimulationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000023 /* TextOrderSimulationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -91,6 +92,7 @@
 		B10000000000000000000020 /* TextOrderMapFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderMapFlowTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000021 /* TextOrderUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderUITests.swift; sourceTree = "<group>"; };
 		B10000000000000000000022 /* RobotersteuerungUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RobotersteuerungUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000023 /* TextOrderSimulationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderSimulationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -192,6 +194,7 @@
 				B1000000000000000000001E /* TextOrderControllerTests.swift */,
 				B1000000000000000000001F /* TextOrderServiceTests.swift */,
 				B10000000000000000000020 /* TextOrderMapFlowTests.swift */,
+				B10000000000000000000023 /* TextOrderSimulationTests.swift */,
 			);
 			path = RobotersteuerungTests;
 			sourceTree = "<group>";
@@ -379,6 +382,7 @@
 				A1000000000000000000001B /* TextOrderControllerTests.swift in Sources */,
 				A1000000000000000000001C /* TextOrderServiceTests.swift in Sources */,
 				A1000000000000000000001D /* TextOrderMapFlowTests.swift in Sources */,
+				A1000000000000000000001F /* TextOrderSimulationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
