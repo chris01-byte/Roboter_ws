@@ -10,11 +10,17 @@ import re
 import socket
 import socketserver
 import struct
+import sys
 import threading
 import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import mock_raumfahrt  # noqa: E402
 
 
 ROSBRIDGE_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -27,6 +33,8 @@ MAP_MANAGER_STATUS_TOPIC = '/robot_map_manager/status_json'
 MAP_MANAGER_COMMAND_TOPIC = '/robot_map_manager/command_json'
 SEMANTIC_STATUS_TOPIC = '/semantic_map/status_json'
 SEMANTIC_COMMAND_TOPIC = '/semantic_map/command_json'
+ROBOT_POSE_TOPIC = '/robot_map_manager/robot_pose'
+LOCALIZATION_READY_TOPIC = '/localization/ready'
 REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$')
 SAFE_ID_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
 FINGERPRINT_RE = re.compile(r'^[0-9a-f]{64}$')
@@ -233,9 +241,17 @@ class RobotState:
         self.pause_status_until = 0.0
         self.pause_estop_until = 0.0
         self.estop = False
+        # Nur mit --raumfahrt: Amadeus als Punkt, Fahrten zu Räumen.
+        self.room_drive = None
         self.reset()
 
     def reset(self):
+        with self.lock:
+            self._reset_state()
+            if self.room_drive is not None:
+                self.enable_room_drive(self.room_drive.tempo)
+
+    def _reset_state(self):
         with self.lock:
             self.generation += 1
             self.map_revision = 0
@@ -279,6 +295,25 @@ class RobotState:
             }
             self.estop = False
 
+    def enable_room_drive(self, tempo=1.0):
+        """Raumfahrt-Betrieb: eigene Karte, gespeicherte Räume, Standort."""
+        with self.lock:
+            self._reset_state()
+            self.room_drive = mock_raumfahrt.Raumfahrt(self.status, tempo=tempo)
+            self.save_map_for_rooms({
+                'command': 'save', 'name': 'wohnung', 'request_id': 'raumfahrt-karte',
+            })
+            for room_id in mock_raumfahrt.RAEUME:
+                response = self.apply_semantic_command({
+                    'command': 'upsert_room',
+                    'request_id': f'raumfahrt-{room_id}',
+                    'map_fingerprint': self.semantic_map['map_ref']['fingerprint'],
+                    'base_revision': self.semantic_map['revision'],
+                    'room': mock_raumfahrt.raum_daten(room_id),
+                })
+                if not response['ok']:
+                    raise RuntimeError(f"{room_id}: {response['message']}")
+
     def advance_map(self):
         with self.lock:
             self.map_revision += 1
@@ -304,6 +339,8 @@ class RobotState:
         with self.lock:
             revision = self.map_revision
             load_time = self.map_load_time
+            if self.room_drive is not None:
+                return self.room_drive.karte(load_time)
         return {
             'header': {
                 'stamp': _ros_time(now),
@@ -650,6 +687,8 @@ class RobotState:
 
     def snapshot(self):
         with self.lock:
+            if self.room_drive is not None:
+                self.room_drive.takt()
             payload = dict(self.status)
             payload['time'] = time.time()
             return payload
@@ -668,6 +707,10 @@ class RobotState:
 
     def start_mission(self, command):
         with self.lock:
+            if self.room_drive is not None and command.get('type') == 'go_to_room':
+                accepted = self.room_drive.starten(command)
+                self.record('command' if accepted else 'rejected', command)
+                return
             if self.status['state'] == 'running':
                 self.status['last_rejection'] = 'Es laeuft bereits eine Mission'
                 self.record('rejected', command)
@@ -763,6 +806,9 @@ class RobotState:
     def cancel_mission(self):
         with self.lock:
             self.record('cancel', {'type': 'cancel'})
+            if self.room_drive is not None and self.room_drive.fahrt is not None:
+                self.room_drive.abbrechen()
+                return
             if self.status['state'] != 'running':
                 self.status['last_rejection'] = 'Keine laufende Mission'
                 return
@@ -805,6 +851,8 @@ class RobotState:
             time.sleep(0.25)
             with self.lock:
                 self.estop = active
+                if self.room_drive is not None:
+                    self.room_drive.notaus_setzen(active)
 
         threading.Thread(target=acknowledge, daemon=True).start()
 
@@ -844,6 +892,8 @@ class WebSocketHandler(socketserver.BaseRequestHandler):
         self.map_subscription_ids = set()
         self.map_manager_status_subscribed = False
         self.semantic_status_subscribed = False
+        self.robot_pose_subscribed = False
+        self.localization_ready_subscribed = False
 
     @property
     def map_subscribed(self):
@@ -956,6 +1006,8 @@ class WebSocketHandler(socketserver.BaseRequestHandler):
             self.status_subscribed |= topic == '/mission_manager/status_json'
             self.explore_status_subscribed |= topic == '/explore/status_json'
             self.estop_subscribed |= topic == '/safety/estop'
+            self.robot_pose_subscribed |= topic == ROBOT_POSE_TOPIC
+            self.localization_ready_subscribed |= topic == LOCALIZATION_READY_TOPIC
             if topic == MAP_MANAGER_STATUS_TOPIC:
                 self.map_manager_status_subscribed = True
                 self.send_text(ros_publish(
@@ -996,6 +1048,10 @@ class WebSocketHandler(socketserver.BaseRequestHandler):
                 self.explore_status_subscribed = False
             if topic == '/safety/estop':
                 self.estop_subscribed = False
+            if topic == ROBOT_POSE_TOPIC:
+                self.robot_pose_subscribed = False
+            if topic == LOCALIZATION_READY_TOPIC:
+                self.localization_ready_subscribed = False
             if topic == MAP_MANAGER_STATUS_TOPIC:
                 self.map_manager_status_subscribed = False
             if topic == SEMANTIC_STATUS_TOPIC:
@@ -1142,6 +1198,14 @@ class ControlHandler(BaseHTTPRequestHandler):
             broadcast_raw_status(data)
             self._json({'ok': True})
             return
+        if parsed.path == '/weg-versperren':
+            room_id = query.get('raum', [''])[0]
+            with STATE.lock:
+                known = STATE.room_drive is not None and room_id in mock_raumfahrt.RAEUME
+                if known:
+                    STATE.room_drive.versperrt[room_id] = int(query.get('mal', ['1'])[0])
+            self._json({'ok': known, 'raum': room_id})
+            return
         if parsed.path == '/close':
             STATE.close_clients()
             self._json({'ok': True})
@@ -1162,6 +1226,7 @@ class ControlHandler(BaseHTTPRequestHandler):
                 '/malformed',
                 '/partial',
                 '/unknown',
+                '/weg-versperren?raum=kueche&mal=1 (nur --raumfahrt)',
                 '/close',
             ]
         })
@@ -1242,6 +1307,7 @@ def telemetry_loop():
             estop = STATE.estop
             status_paused = now < STATE.pause_status_until
             estop_paused = now < STATE.pause_estop_until
+            pose = None if STATE.room_drive is None else STATE.room_drive.pose()
         estop_text = ros_publish('/safety/estop', estop)
         for client in clients:
             if client.status_subscribed and not status_paused:
@@ -1250,6 +1316,12 @@ def telemetry_loop():
                 client.send_text(explore_status_text)
             if client.estop_subscribed and not estop_paused:
                 client.send_text(estop_text)
+            if pose is not None and client.localization_ready_subscribed:
+                client.send_text(ros_publish(LOCALIZATION_READY_TOPIC, True))
+            if pose is not None and client.robot_pose_subscribed:
+                client.send_text(json.dumps({
+                    'op': 'publish', 'topic': ROBOT_POSE_TOPIC, 'msg': pose,
+                }, separators=(',', ':')))
         time.sleep(0.35)
 
 
@@ -1275,7 +1347,21 @@ def main():
         default=9091,
         help='HTTP control and event port',
     )
+    parser.add_argument(
+        '--raumfahrt',
+        action='store_true',
+        help='Raumfahrt-Betrieb: erfundene Wohnung mit Räumen, Amadeus als Punkt, '
+             '„Hinfahren“ und „Auftrag in Worten“ ohne Roboter',
+    )
+    parser.add_argument(
+        '--tempo',
+        type=float,
+        default=1.0,
+        help='Fahrtempo der Raumfahrt (1 = 0,6 m/s)',
+    )
     args = parser.parse_args()
+    if args.raumfahrt:
+        STATE.enable_room_drive(tempo=args.tempo)
 
     websocket_server = WebSocketServer((args.host, args.port), WebSocketHandler)
     control_server = ThreadingHTTPServer((args.host, args.control_port), ControlHandler)

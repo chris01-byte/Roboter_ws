@@ -1,0 +1,85 @@
+name: App im iPhone-Simulator
+
+# Prueft die App dort, wo sie laeuft: Regeln und Ablauf im iPhone-Simulator und
+# "Auftrag in Worten" von Hand bedient. Der Auftragsdienst ist der echte
+# (feste Regel statt KI), Amadeus ist der rosbridge-Simulator mit einer
+# erfundenen Wohnung. Kein Roboter, keine KI, keine echten Daten; die Bilder
+# zeigen nur Erfundenes.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/ios-app.yml"
+      - "ios/Robotersteuerung/**"
+      - "ki_auftraege/auftrag/**"
+      - "ki_auftraege/auftragsdienst.py"
+      - "ki_auftraege/tests/app_beispiele.json"
+  pull_request:
+    paths:
+      - ".github/workflows/ios-app.yml"
+      - "ios/Robotersteuerung/**"
+      - "ki_auftraege/auftrag/**"
+      - "ki_auftraege/auftragsdienst.py"
+      - "ki_auftraege/tests/app_beispiele.json"
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PROJEKT: ios/Robotersteuerung/Robotersteuerung.xcodeproj
+  MIT_DIENST: python3 ios/Robotersteuerung/Tools/mit_auftragsdienst.py
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15: Xcode 16; macos-26: Xcode 26 wie auf dem Mac des Projekts.
+        rechner: [macos-15, macos-26]
+    runs-on: ${{ matrix.rechner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: iPhone-Simulator waehlen
+        run: |
+          xcodebuild -version
+          version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          xcrun simctl list devices available -j | VERSION="$version" python3 -c '
+          import json, os, sys
+          laufzeit = "iOS-" + os.environ["VERSION"].replace(".", "-")
+          alle = json.load(sys.stdin)["devices"]
+          passend = [k for k in alle if k.endswith(laufzeit)] or [k for k in alle if "iOS" in k and alle[k]]
+          geraete = [g for g in alle[sorted(passend)[-1]] if g["name"].startswith("iPhone")]
+          geraete.sort(key=lambda g: (not g["name"].startswith("iPhone 1"), len(g["name"]), g["name"]))
+          print(sorted(passend)[-1], geraete[0]["name"], file=sys.stderr)
+          print("IPHONE=" + geraete[0]["udid"])' >> "$GITHUB_ENV"
+      - name: Regeln und App gegen den echten Auftragsdienst (macOS)
+        run: $MIT_DIENST -- swift test --package-path ios/Robotersteuerung
+      - name: Alle App-Tests im Simulator
+        run: >-
+          $MIT_DIENST --
+          xcodebuild -project "$PROJEKT" -scheme Robotersteuerung
+          -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/bau"
+          CODE_SIGN_IDENTITY=- -quiet test
+      - name: Auftrag in Worten von Hand bedient, ohne Roboter
+        run: >-
+          $MIT_DIENST --raumfahrt --tempo 2 --fahrten 3 --
+          xcodebuild -project "$PROJEKT" -scheme "Probe ohne Roboter"
+          -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/bau"
+          -resultBundlePath "$RUNNER_TEMP/probe.xcresult"
+          CODE_SIGN_IDENTITY=- test
+      - name: Bilder der Probe
+        if: always()
+        run: |
+          test -d "$RUNNER_TEMP/probe.xcresult" || exit 0
+          xcrun xcresulttool export attachments \
+            --path "$RUNNER_TEMP/probe.xcresult" --output-path "$RUNNER_TEMP/bilder"
+          ls -l "$RUNNER_TEMP/bilder"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bilder-${{ matrix.rechner }}
+          path: ${{ runner.temp }}/bilder
+          if-no-files-found: ignore
+          retention-days: 14

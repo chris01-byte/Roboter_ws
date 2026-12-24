@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import mock_rosbridge as mock
+import mock_raumfahrt  # noqa: E402
+import mock_rosbridge as mock  # noqa: E402
 
 
 class SemanticMockTests(unittest.TestCase):
@@ -265,6 +266,135 @@ class SemanticMockTests(unittest.TestCase):
         })
         self.assertFalse(total_too_complex['ok'])
         self.assertIn('4096', total_too_complex['message'])
+
+
+class RoomDriveMockTests(unittest.TestCase):
+    """``--raumfahrt``: für die App wie der mission_manager in der Raumfahrt."""
+
+    def setUp(self):
+        self.now = 100.0
+        self.state = mock.RobotState()
+        self.state.record = lambda *_: None
+        self.state.enable_room_drive()
+        self.drive = self.state.room_drive
+        self.drive.uhr = lambda: self.now
+
+    def go(self, room_id, name=None):
+        name = mock_raumfahrt.RAEUME[room_id][0] if name is None else name
+        self.state.start_mission({'type': 'go_to_room', 'room': name, 'room_id': room_id})
+        return self.state.snapshot()
+
+    def position(self):
+        position = self.drive.pose()['pose']['position']
+        return position['x'], position['y']
+
+    def goal(self, room_id):
+        goal = mock_raumfahrt.raum_daten(room_id)['navigation_goal']
+        return goal['x'], goal['y']
+
+    def test_off_by_default(self):
+        state = mock.RobotState()
+        self.assertIsNone(state.room_drive)
+        self.assertEqual(state.map_snapshot()['info']['width'], mock.MAP_WIDTH)
+        state.record = lambda *_: None
+        state.start_mission({'type': 'go_to_room', 'room': 'Wohnzimmer'})
+        self.assertEqual(state.snapshot()['message'], 'Mission gestartet: go_to_room')
+
+    def test_rooms_are_stored_and_every_goal_has_half_a_metre_of_space(self):
+        semantic = self.state.semantic_status()
+        self.assertTrue(semantic['ok'] and semantic['semantic_map']['editable'])
+        rooms = {room['id']: room for room in semantic['semantic_map']['rooms']}
+        self.assertEqual(set(rooms), set(mock_raumfahrt.RAEUME))
+        self.assertNotIn('navigation_goal', rooms['flur'])
+        self.assertEqual(
+            self.state.snapshot()['rooms'],
+            [r[0] for r in mock_raumfahrt.RAEUME.values() if r[3]])
+        info = self.state.map_snapshot()['info']
+        cells = self.state.map_snapshot()['data']
+        self.assertEqual(len(cells), info['width'] * info['height'])
+        for room_id, room in rooms.items():
+            if 'navigation_goal' not in room:
+                continue
+            x = (room['navigation_goal']['x'] - info['origin']['position']['x']) / info['resolution']
+            y = (room['navigation_goal']['y'] - info['origin']['position']['y']) / info['resolution']
+            nearest = min(
+                math.hypot(max(cx - x, 0, x - cx - 1), max(cy - y, 0, y - cy - 1))
+                for index, value in enumerate(cells) if value != 0
+                for cx, cy in ((index % info['width'], index // info['width']),))
+            self.assertGreaterEqual(nearest * info['resolution'], 0.5, room_id)
+
+    def test_drive_runs_to_the_goal_with_the_messages_of_the_robot(self):
+        status = self.go('bad')
+        self.assertEqual(status['state'], 'running')
+        self.assertEqual(status['active_command'],
+                         {'type': 'go_to_room', 'room': 'Bad', 'room_id': 'bad'})
+        self.now += 1.0
+        status = self.state.snapshot()
+        self.assertEqual(status['phase'], 'fahre_zum_raum')
+        self.assertRegex(status['message'], r'^Noch [0-9.]+ m bis zum Raumziel\.$')
+        self.assertGreater(status['progress'], 0)
+        # Eine zweite Fahrt wird abgelehnt, die erste läuft weiter.
+        status = self.go('kueche')
+        self.assertEqual(status['last_rejection'], 'Es laeuft bereits eine Mission')
+        self.assertEqual(status['active_command']['room_id'], 'bad')
+        self.now += 60
+        status = self.state.snapshot()
+        self.assertEqual((status['state'], status['message']), ('success', 'Raumziel erreicht.'))
+        self.assertAlmostEqual(math.dist(self.position(), self.goal('bad')), 0)
+        # Weiter von dort in den nächsten Raum.
+        self.assertEqual(self.go('kueche')['state'], 'running')
+        self.now += 60
+        self.assertEqual(self.state.snapshot()['state'], 'success')
+        self.assertAlmostEqual(math.dist(self.position(), self.goal('kueche')), 0)
+
+    def test_cancel_stops_on_the_way(self):
+        self.go('gaestezimmer')
+        self.now += 2.0
+        self.state.cancel_mission()
+        self.assertTrue(self.state.snapshot()['cancel_pending'])
+        stopped = self.position()
+        self.now += 5.0
+        status = self.state.snapshot()
+        self.assertEqual((status['state'], status['message']), ('canceled', 'Raumfahrt abgebrochen.'))
+        self.assertFalse(status['cancel_pending'])
+        self.assertAlmostEqual(math.dist(self.position(), stopped), 0)
+        self.state.cancel_mission()
+        self.assertEqual(self.state.snapshot()['last_rejection'], 'Keine laufende Mission')
+
+    def test_emergency_stop_ends_the_drive_and_refuses_new_ones(self):
+        self.go('wohnzimmer')
+        self.now += 1.0
+        self.drive.notaus_setzen(True)
+        self.assertEqual(self.state.snapshot()['message'], 'NOT-AUS: Raumfahrt beendet.')
+        self.assertEqual(self.state.snapshot()['state'], 'canceled')
+        self.assertEqual(self.go('bad')['last_rejection'], mock_raumfahrt.NOTAUS_ABGELEHNT)
+        self.drive.notaus_setzen(False)
+        self.assertEqual(self.state.snapshot()['state'], 'canceled')
+        self.assertEqual(self.go('bad')['state'], 'running')
+
+    def test_blocked_way_and_wrong_rooms(self):
+        self.drive.versperrt['kueche'] = 1
+        self.go('kueche')
+        self.now += 60
+        status = self.state.snapshot()
+        self.assertEqual((status['state'], status['message']), ('failed', mock_raumfahrt.VERSPERRT))
+        self.assertEqual(self.go('kueche')['state'], 'running')
+        self.now += 60
+        self.assertEqual(self.state.snapshot()['state'], 'success')
+        for room_id, name in (('flur', None), ('kueche', 'Bad'), ('bad', 'Küche')):
+            self.assertNotEqual(self.go(room_id, name)['last_rejection'], '', room_id)
+            self.assertEqual(self.state.snapshot()['state'], 'success')
+
+    def test_reset_returns_to_the_start(self):
+        self.go('bad')
+        self.now += 60
+        self.state.reset()
+        self.assertIsNot(self.state.room_drive, self.drive)
+        status = self.state.snapshot()
+        self.assertEqual((status['state'], status['active_command']), ('idle', {}))
+        self.assertEqual(self.state.room_drive.standort, mock_raumfahrt.START)
+        self.assertEqual(self.state.semantic_status()['semantic_map']['revision'],
+                         len(mock_raumfahrt.RAEUME))
 
 
 if __name__ == '__main__':
