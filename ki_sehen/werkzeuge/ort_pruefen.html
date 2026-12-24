@@ -45,6 +45,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 #ergebnis{display:none;border:2px solid var(--em);font-weight:700}
 #ergebnis.nein{border-color:var(--red)}
 .knoepfe{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bericht{margin-top:12px}
+/* Handy: Live-Bild, Aufgabe und Messknopf zusammen, der lange Bericht ganz unten */
+@media(max-width:860px){main{display:flex;flex-direction:column;align-items:stretch;gap:12px}section,aside{display:contents}#sicht{flex:none}.bericht{order:1;margin-top:0}}
 </style>
 </head>
 <body>
@@ -56,7 +59,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   <div id="zaehler" aria-live="assertive"></div>
  </div>
  <div class="status" id="status"></div>
- <div class="karte" style="margin-top:12px">
+ <div class="karte bericht">
   <h2>Bericht</h2>
   <pre id="bericht"></pre>
  </div>

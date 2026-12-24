@@ -48,6 +48,7 @@ from sehen.ort import (ABSTAND_MARKEN_M, FRONT_X_M, MARKEN, STANDARD_PLAETZE, Ab
                        Messung, Probe, abstand_pruefen, auswerten, bericht, grenze_m, hinweise, laden,
                        marke_name, messung_aus_proben, plaetze_lesen, proben_sammeln, speichern,
                        zahl_lesen)
+from sehen.ros import im_hintergrund  # noqa: E402
 from sehen.seite import (Abgelehnt, Grundbearbeiter, adresse_fuer_menschen, neuer_schluessel,  # noqa: E402
                          schluessel_passt)
 
@@ -321,8 +322,7 @@ def ros_starten(eingang: Eingang, dienst_name: str = STANDARD_DIENST, klasse: st
                      durability=QoSDurabilityPolicy.VOLATILE)
     knoten.create_subscription(CompressedImage, bild_thema, lambda nachricht: eingang.neu(nachricht.data), qos)
     klient = knoten.create_client(GetObjectPose, dienst_name)
-    faden = threading.Thread(target=rclpy.spin, args=(knoten,), daemon=True)
-    faden.start()
+    beenden = im_hintergrund(knoten)
 
     class RosDienst(Dienst):
 
@@ -350,10 +350,6 @@ def ros_starten(eingang: Eingang, dienst_name: str = STANDARD_DIENST, klasse: st
             punkt, stempel = antwort.pose.pose.position, antwort.pose.header.stamp
             return Probe(punkt.x, punkt.y, punkt.z, float(antwort.confidence),
                          stempel.sec + stempel.nanosec * 1e-9)
-
-    def beenden() -> None:
-        knoten.destroy_node()
-        rclpy.shutdown()
 
     return RosDienst(), beenden
 

@@ -38,6 +38,7 @@ sys.path.insert(0, str(ORDNER))
 from sehen.bildsatz import im_repository  # noqa: E402
 from sehen.neigung import (CAM_PITCH_EINGETRAGEN, KAMERAHOEHE_M, bericht, ein_bild,  # noqa: E402
                            zusammenfassen)
+from sehen.ros import im_hintergrund  # noqa: E402
 
 TIEFE_THEMA = '/oak/semantic/depth/compressed'
 INFO_THEMA = '/oak/semantic/camera_info'
@@ -132,13 +133,11 @@ def ros_sammeln(sammler: Sammler, frist_s: float, tiefe_thema: str = TIEFE_THEMA
     knoten.create_subscription(
         CompressedImage, tiefe_thema,
         lambda m: sammler.tiefe(m.data, m.header.stamp.sec + m.header.stamp.nanosec * 1e-9), qos)
-    faden = threading.Thread(target=rclpy.spin, args=(knoten,), daemon=True)
-    faden.start()
+    beenden = im_hintergrund(knoten)
     try:
         sammler.warten(frist_s)
     finally:
-        knoten.destroy_node()
-        rclpy.shutdown()
+        beenden()
 
 
 # ---------------------------------------------------------------- Start

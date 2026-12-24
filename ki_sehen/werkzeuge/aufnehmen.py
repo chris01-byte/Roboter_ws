@@ -50,6 +50,7 @@ sys.path.insert(0, str(ORDNER))
 from sehen.bildsatz import (MAX_ENTFERNUNG_M, MIN_ENTFERNUNG_M, Bildsatz, BildsatzFehler,  # noqa: E402
                             bild_entfernen, bild_hinzufuegen, bildgroesse_aus_bytes, lesen_oder_neu,
                             schreibbar_pruefen)
+from sehen.ros import im_hintergrund  # noqa: E402
 from sehen.seite import (Abgelehnt, Grundbearbeiter, adresse_fuer_menschen, neuer_schluessel,  # noqa: E402
                          schluessel_passt)
 
@@ -414,14 +415,7 @@ def ros_abonnieren(thema: str, eingang: Eingang) -> Callable[[], None]:
                      reliability=QoSReliabilityPolicy.BEST_EFFORT,
                      durability=QoSDurabilityPolicy.VOLATILE)
     knoten.create_subscription(CompressedImage, thema, lambda nachricht: eingang.neu(nachricht.data), qos)
-    faden = threading.Thread(target=rclpy.spin, args=(knoten,), daemon=True)
-    faden.start()
-
-    def beenden() -> None:
-        knoten.destroy_node()
-        rclpy.shutdown()
-
-    return beenden
+    return im_hintergrund(knoten)
 
 
 # ---------------------------------------------------------------- Start
