@@ -193,6 +193,12 @@ extension TextOrderEnd {
                 detail: "Eine andere Fahrt hat begonnen.",
                 tone: .warning
             )
+        case .noReply:
+            return .init(
+                title: "Auftrag beendet",
+                detail: "Fünf Minuten lang kam keine Antwort von dir.",
+                tone: .warning
+            )
         case let .service(problem):
             return .init(
                 title: problem.label,

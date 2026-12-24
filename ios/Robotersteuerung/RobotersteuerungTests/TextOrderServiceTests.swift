@@ -12,7 +12,12 @@ import Testing
 private let environment = ProcessInfo.processInfo.environment
 private let serviceAddress = environment["KI_AUFTRAGSDIENST_ADRESSE"]
 
-@Suite(.enabled(if: serviceAddress != nil, "Auftragsdienst läuft nicht (Tools/mit_auftragsdienst.py)"))
+// Nacheinander: Der Dienst beantwortet nur eine Frage zur Zeit und meldet
+// sonst „beschäftigt“.
+@Suite(
+    .serialized,
+    .enabled(if: serviceAddress != nil, "Auftragsdienst läuft nicht (Tools/mit_auftragsdienst.py)")
+)
 struct TextOrderServiceTests {
     private let client = TextOrderClient()
     private let endpoint = TextOrderEndpoint(

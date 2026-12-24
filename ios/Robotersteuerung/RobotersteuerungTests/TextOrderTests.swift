@@ -630,6 +630,41 @@ struct TextOrderTests {
     }
 
     @Test
+    func aForgottenProposalOrQuestionExpires() {
+        for stage in [OrderRun.Stage.proposal, .question] {
+            var run = OrderRun.at(stage)
+            let shown = run.now
+            #expect(run.flow.expiresAt == shown.addingTimeInterval(300))
+            run.now = shown.addingTimeInterval(299)
+            #expect(run.observe() == nil && run.flow.isActive)
+            run.now = shown.addingTimeInterval(300)
+            // Auch ein Tippen in diesem Augenblick kommt zu spät.
+            var tapped = run
+            #expect(tapped.flow.confirm(
+                situation: tapped.situation, roomBlockingReason: nil, now: tapped.now
+            ) == nil)
+            #expect(tapped.answer("Bad") == nil)
+            #expect(tapped.flow.phase == .ended(.noReply))
+            #expect(run.observe() == nil)
+            #expect(run.flow.phase == .ended(.noReply))
+            run.expectNothingContinues()
+        }
+        // Ein abgewiesenes „Fahren“ verlängert die Frist nicht.
+        var run = OrderRun.at(.proposal)
+        let expiry = run.flow.expiresAt
+        run.now += 100
+        _ = run.flow.confirm(situation: run.situation, roomBlockingReason: "gesperrt", now: run.now)
+        #expect(run.flow.expiresAt == expiry)
+        // Während gefragt oder gefahren wird, läuft keine Frist.
+        for stage in [OrderRun.Stage.asking, .driveRequested, .driving] {
+            var waiting = OrderRun.at(stage)
+            #expect(waiting.flow.expiresAt == nil)
+            waiting.now += 3_600
+            #expect(waiting.observe() == nil && waiting.flow.isActive)
+        }
+    }
+
+    @Test
     func theStepBudgetEndsTheOrder() {
         var run = OrderRun()
         _ = run.start("Fahr immer hin und her")
@@ -1029,7 +1064,8 @@ struct TextOrderTests {
             .finished("Fertig."), .impossible("Geht nicht."), .declined, .byUser(stopsDrive: true),
             .byUser(stopsDrive: false), .emergencyStop, .connectionLost(whileDriving: true),
             .connectionLost(whileDriving: false), .leftTab(whileDriving: true), .leftTab(whileDriving: false),
-            .otherDrive, .stepLimit, .failedTwice(roomName: "Bad"), .driveStopped("Raumfahrt abgebrochen."),
+            .otherDrive, .noReply, .stepLimit, .failedTwice(roomName: "Bad"),
+            .driveStopped("Raumfahrt abgebrochen."),
             .driveRefused("Abgelehnt: Grund."), .driveUnconfirmed, .driveEndUnknown, .noRooms
         ] + problems.map(TextOrderEnd.service)
         for end in ends {

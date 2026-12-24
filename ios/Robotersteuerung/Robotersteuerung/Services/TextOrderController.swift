@@ -44,7 +44,7 @@ final class TextOrderController: ObservableObject {
     private weak var robot: (any TextOrderRobot)?
     private var robotChanges: AnyCancellable?
     private var askTask: Task<Void, Never>?
-    private var readableTask: Task<Void, Never>?
+    private var wakeUpTask: Task<Void, Never>?
 
     init(seam: TextOrderControllerSeam = TextOrderControllerSeam()) {
         self.seam = seam
@@ -137,6 +137,7 @@ final class TextOrderController: ObservableObject {
             askTask = nil
         }
         updateReadability()
+        scheduleWakeUp()
         switch effect {
         case .none:
             break
@@ -192,25 +193,37 @@ final class TextOrderController: ObservableObject {
     }
 
     private func updateReadability() {
-        guard case let .proposal(proposal) = flow.phase else {
-            readableTask?.cancel()
-            readableTask = nil
-            if proposalIsReadable {
-                proposalIsReadable = false
-            }
-            return
+        var readable = false
+        if case let .proposal(proposal) = flow.phase {
+            readable = TextOrderPolicy.isReadable(shownAt: proposal.shownAt, now: seam.now())
         }
-        let readable = TextOrderPolicy.isReadable(shownAt: proposal.shownAt, now: seam.now())
         if readable != proposalIsReadable {
             proposalIsReadable = readable
         }
-        guard !readable, readableTask == nil else { return }
-        let delay = UInt64((TextOrderPolicy.minimumReadingTime + 0.05) * 1_000_000_000)
-        readableTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: delay)
-            guard !Task.isCancelled, let self else { return }
-            self.readableTask = nil
-            self.updateReadability()
+    }
+
+    /// Meldet sich zur nächsten Zeitgrenze des Ablaufs: „Fahren“ wird frei,
+    /// oder ein unbeantworteter Vorschlag verfällt. Dafür braucht es sonst
+    /// kein Ereignis von Amadeus.
+    private func scheduleWakeUp() {
+        wakeUpTask?.cancel()
+        wakeUpTask = nil
+        guard let expiresAt = flow.expiresAt else { return }
+        var delay = expiresAt.timeIntervalSince(seam.now())
+        if case .proposal = flow.phase, !proposalIsReadable {
+            delay = min(delay, TextOrderPolicy.minimumReadingTime)
+        }
+        let nanoseconds = UInt64((max(0, delay) + 0.05) * 1_000_000_000)
+        wakeUpTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: nanoseconds)
+            } catch {
+                return
+            }
+            guard let self, let robot = self.robot else { return }
+            let situation = robot.textOrderSituation
+            let now = self.seam.now()
+            self.apply { $0.observe(situation, now: now) }
         }
     }
 

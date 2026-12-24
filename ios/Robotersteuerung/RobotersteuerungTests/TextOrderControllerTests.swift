@@ -207,6 +207,25 @@ struct TextOrderControllerTests {
         #expect(robot.drives.isEmpty && robot.cancels == 0 && service.log.count == 2)
     }
 
+    /// Die Fristen laufen auch, wenn von Amadeus gerade nichts Neues kommt.
+    @Test
+    func aForgottenProposalExpiresWithoutAnyEvent() async {
+        let service = FakeOrderService()
+        let robot = FakeRobot()
+        let c = service.controller(robot)
+        service.decide = { _ in ["art": "fahre", "raum_id": "bad", "text": ""] }
+        service.now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        c.submit("Fahr ins Bad")
+        #expect(await eventually { c.flow.currentRoomID == "bad" })
+        // 0,2 s vor Ablauf wird „Fahren“ frei, danach verfällt der Vorschlag.
+        service.now = service.now?.addingTimeInterval(TextOrderPolicy.replyTimeout - 0.2)
+        #expect(await eventually { c.proposalIsReadable })
+        service.now = service.now?.addingTimeInterval(0.3)
+        #expect(await eventually { c.flow.phase == .ended(.noReply) })
+        #expect(!c.proposalIsReadable)
+        #expect(robot.drives.isEmpty && service.log.count == 2)
+    }
+
     // MARK: Probleme des Dienstes
 
     @Test

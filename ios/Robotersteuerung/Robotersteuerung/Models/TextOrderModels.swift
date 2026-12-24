@@ -271,6 +271,8 @@ enum TextOrderEnd: Equatable, Sendable {
     case leftTab(whileDriving: Bool)
     /// Während die KI gefragt war, begann eine andere Fahrt.
     case otherDrive
+    /// Niemand hat auf den Vorschlag oder die Rückfrage geantwortet.
+    case noReply
     case service(TextOrderServiceProblem)
     case stepLimit
     case failedTwice(roomName: String)
@@ -368,6 +370,8 @@ struct TextOrderFlow: Equatable, Sendable {
     /// Laufender Schritt, ab 1.
     private(set) var stepNumber = 0
     private(set) var steps: [Step] = []
+    /// Seit wann der offene Vorschlag oder die offene Rückfrage dasteht.
+    private(set) var waitingSince: Date?
 
     init() {}
 
@@ -394,6 +398,17 @@ struct TextOrderFlow: Equatable, Sendable {
         case let .driveRequested(drive), let .driving(drive):
             return drive.roomID
         case .idle, .asking, .question, .ended:
+            return nil
+        }
+    }
+
+    /// Wann der offene Vorschlag oder die offene Rückfrage verfällt. Ein
+    /// vergessener Vorschlag soll nicht Stunden später noch „Fahren“ anbieten.
+    var expiresAt: Date? {
+        switch phase {
+        case .proposal, .question:
+            return waitingSince?.addingTimeInterval(TextOrderPolicy.replyTimeout)
+        case .idle, .asking, .driveRequested, .driving, .ended:
             return nil
         }
     }
@@ -544,6 +559,7 @@ struct TextOrderFlow: Equatable, Sendable {
                 end(.failedTwice(roomName: room.name))
                 return
             }
+            waitingSince = now
             steps.append(Step(number: stepNumber, content: .drive(
                 roomID: roomID,
                 roomName: room.name,
@@ -563,6 +579,7 @@ struct TextOrderFlow: Equatable, Sendable {
                 end(.service(.unusableAnswer("Die KI hat zu oft zurückgefragt.")))
                 return
             }
+            waitingSince = now
             steps.append(Step(number: stepNumber, content: .question(text: question, answer: nil)))
             phase = .question(question)
         case let .finished(text):
@@ -602,6 +619,8 @@ struct TextOrderFlow: Equatable, Sendable {
             // anderen Gerät) ändert die Lage, nach der die KI gefragt war.
             if situation.mission.isRunning || situation.driveRequest == .pending {
                 end(.otherDrive)
+            } else if let expiresAt, now >= expiresAt {
+                end(.noReply)
             }
             return nil
         case let .driveRequested(drive):
@@ -799,6 +818,9 @@ enum TextOrderPolicy {
     /// gesperrt. Sonst träfe ein Tippen, das dem Knopf davor an derselben
     /// Stelle galt, ungewollt „Fahren“.
     static let minimumReadingTime: TimeInterval = 1
+    /// So lange wartet ein Vorschlag oder eine Rückfrage auf Antwort. Der
+    /// Bildschirm bleibt so lange an.
+    static let replyTimeout: TimeInterval = 300
 
     static let noRoomsReason = "Noch kein Raum mit Fahrziel auf dieser Karte."
     static let tooManyRoomsReason =
