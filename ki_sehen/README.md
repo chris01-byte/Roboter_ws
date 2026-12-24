@@ -17,6 +17,7 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `werkzeuge/ort_pruefen.py` | S-2: Seite, die den Sucher nach der Tasse fragt und den Ort mit dem Maßband vergleicht, Kriterium B3 (braucht ROS 2 und `robot_interfaces`) |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
+| `probe/` | nachgestellte Mastkamera und Sucher ohne Modell, um S-2 mit echtem ROS ohne Roboter durchzuspielen |
 | `tests/` | Tests ohne Grafikkarte, ohne Netz, ohne ROS |
 | `AUFTRAG.md` | Auftrag S-1 für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
 | `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Kamera einmessen, Sucher starten, B3 prüfen |
@@ -247,6 +248,28 @@ entstanden sind: Der Knoten antwortet sonst aus seinem Gedächtnis, also
 womöglich mit dem Ort von vorhin. Die Gehäusefront liegt 0,27 m vor
 `base_link` (URDF); abweichend mit `--front-x`. Andere Standplätze mit
 `--plaetze`, anderer Abstand der Marken mit `--abstand-marken`.
+
+## Probe ohne Roboter
+
+Vor jeder Änderung an S-2 oder am Auftrag lohnt sich ein Durchlauf ohne
+Roboter: echte Bildweitergabe, echter Knoten, echte Werkzeuge, nur Kamera und
+Modell sind nachgestellt. Nie im Netz des Roboters starten: Die Probe benutzt
+dieselben Namen wie die echte Kamera. Darum eine eigene `ROS_DOMAIN_ID` und
+CycloneDDS nur auf `lo`.
+
+```bash
+colcon build --packages-select robot_interfaces semantic_perception --cmake-args -DPython_EXECUTABLE=$(which python3)
+source install/setup.bash; export ROS_DOMAIN_ID=77
+P=$(ros2 pkg prefix semantic_perception)
+echo '{"szene": "tisch", "abstand": 1.52, "marke": 0, "neigung_grad": 20.6}' > /tmp/szene.json
+python3 ki_sehen/probe/kamera.py /tmp/szene.json &
+# angenommene Neigung (wie cam_pitch) in rad:
+ros2 run tf2_ros static_transform_publisher --x 0.15 --z 1.25 --pitch 0.3595 --frame-id base_link --child-frame-id oak &
+ros2 run tf2_ros static_transform_publisher --roll -1.5707963 --yaw -1.5707963 --frame-id oak --child-frame-id oak_rgb_camera_optical_frame &
+$P/lib/semantic_perception/semantic_stream_relay --ros-args --params-file $P/share/semantic_perception/config/semantic_stream_relay_params.yaml &
+python3 ki_sehen/probe/sucher.py --ros-args -r __node:=ki_sehen_sucher --params-file src/semantic_perception/config/semantic_perception_s2_params.yaml &
+python3 ki_sehen/werkzeuge/ort_pruefen.py --ablage /tmp/s2_probe.json
+```
 
 ## Sicherheit und Daten
 
