@@ -14,8 +14,8 @@ Antrieb ist gesperrt.**
 - **Vorschlag „Antrieb nur alle 100 ms“ erledigt** (2.51): Der Richtungswechsel am
   Rad dauert 0,45 s, die vorher festgelegte Grenze war 0,5 s.
 - **Nächster Schritt:** Christopher entscheidet, wie Amadeus über die Schwelle kommt
-  (10.46). Vorschlag seit dem Nachmessen (3,5 mm hoch, unter dem Roboter nur 23,5 mm
-  Platz): ein flacher Keil vor und hinter der Schwelle statt größerer Stützräder.
+  (10.46). Vorschlag seit dem Nachmessen (Schwelle 3,5 mm, Rollen 5 mm): zuerst ein
+  flacher Keil vor und hinter der Schwelle.
   Keine Fahrt durch die Küchentür, bis das gelöst ist.
 
 **23.12.2026 (spät): Vorschlag „Antrieb nur alle 100 ms ansteuern“ in der

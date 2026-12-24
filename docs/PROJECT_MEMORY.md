@@ -3451,4 +3451,8 @@ Halten, Suchen und Weiterfahren schon da waren. (3) **Was kein Protokoll zeigt,
 ausdrücklich fragen.** Bericht und Auswertung meldeten „8 von 8 ohne Hilfe“; erst
 eine Rückfrage zum Gummi ergab, dass Christopher Amadeus jedes Mal angehoben hatte.
 Eine Zählung „ohne Hilfe“ braucht nach jeder Durchfahrt die Frage danach, und
-auffällige Zahlen (hier: mehr Rutschen trotz Gummi) sind ein Grund, sie zu stellen.
+auffällige Zahlen (hier: mehr Rutschen trotz Gummi) sind ein Grund, sie zu stellen. (4)
+**Die CAD-Dateien auf `chore/cad-dateien` und `chore/cad-lidar` gehören zu HomeMy,
+nicht zu Amadeus.** Radabstand und Radgröße passten auch zu Amadeus, und so
+gerieten fremde Maße in eine Empfehlung. Was der Projektinhaber am Roboter misst, geht vor;
+passt eine Datei nicht dazu, zuerst fragen, zu welchem Roboter sie gehört.

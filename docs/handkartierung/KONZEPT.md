@@ -4514,7 +4514,7 @@ bauen größere Stützräder dran und müssen dann den Leiter neu einstellen.“
   Seite.
 - **Hinnehmen** heißt, dass an dieser Tür immer jemand dabei sein muss.
 - **Zwischenlösung:** eine flache Rampe vor und hinter der Schwelle. Schnell, hilft
-  aber nur hier; andere Wohnungen haben auch Schwellen. Dasselbe gilt für HomeMY.
+  aber nur hier; andere Wohnungen haben auch Schwellen.
 
 **Vorschlag:** größere Stützräder, um den Höhenunterschied höher angeschraubt. Dafür
 fehlen: Durchmesser der Stützräder heute, Höhe der Schwelle mit Gummi, Platz über
@@ -4526,39 +4526,36 @@ bei null, und der Agent fragt nach jeder Durchfahrt, ob jemand geholfen hat.
 **Bis dahin Amadeus nicht anheben, während er fährt:** Die Räder drehen dabei, und er
 fährt von selbst weiter.
 
-**Nachtrag 24.12.2026: Maße, die Empfehlung ändert sich.** Christopher (wörtlich):
-„Die Schwelle ist ca. 3,5mm hoch und das Stützrad ist 5mm im Durchmesser“. Im
-CAD-Modell (`Roboter+Arm.step`, Stand 09.11.2026, Zweig `chore/cad-lidar`) sind es
-zwei Lenkrollen mit **30 mm** Rad und 37 mm Bauhöhe, 21 cm vor der Antriebsachse
-und je 15 cm neben der Mitte. Radabstand (38,4 cm) und Raddurchmesser (12,5 cm)
-des Modells stimmen mit der Kalibrierung überein. Welche Rolle wirklich verbaut
-ist, ist offen; für den Keil spielt es keine Rolle.
+**Nachtrag 24.12.2026: Maße.** Christopher (wörtlich): „Die Schwelle ist ca. 3,5mm
+hoch und das Stützrad ist 5mm im Durchmesser“ und: „Amadeus-Roboter hat 5 mm
+Rollen.“
 
-- **Unter der Bodenplatte sind nur 23,5 mm Platz.** Eine 50-mm-Rolle baut rund
-  70 mm hoch und müsste über 4 cm tief in den Roboter hinein. Das ist ein größerer
-  Umbau. (Schon die 37-mm-Rolle stünde im Modell 13,5 mm tiefer als die
-  Antriebsräder, also 3,7 Grad Neigung. Vor einem Umbau mit der Wasserwaage prüfen,
-  wie er wirklich steht: Die Karte ist mit der heutigen Neigung aufgenommen.)
-- **Ein flacher Keil genügt.** Schubkraft im Verhältnis zur Last auf den Rollen,
-  gerechnet:
+**Berichtigt:** Eine frühere Fassung dieses Nachtrags (ed325a6) rechnete mit
+30-mm-Rollen und 23,5 mm Platz unter der Bodenplatte. Die Zahlen stammten aus
+CAD-Dateien auf den Zweigen `chore/cad-dateien` und `chore/cad-lidar`. **Die gehören
+laut Christopher zu HomeMy, nicht zu Amadeus;** für Amadeus gilt daraus nichts. Für
+seine Bodenfreiheit und die Lage der Rollen gibt es hier keine Maße.
 
-| | Kante 3,5 mm | Kante 2 mm |
-|---|---|---|
-| Rad 15 mm | 1,59 | 0,93 |
-| Rad 30 mm | 0,84 | 0,58 |
-| Rad 50 mm | 0,59 | 0,43 |
-| Keil 4 cm lang (5 Grad), jedes Rad | 0,09 | 0,05 |
+- **Warum er hängen bleibt:** Die Mitte der Rolle liegt 2,5 mm über dem Boden, die
+  Kante ist mit 3,5 mm höher. Darüber kann sie nicht rollen, egal wie stark die
+  Antriebsräder schieben. Allein schafft eine 5-mm-Rolle nur Kanten bis etwa 0,3 bis
+  0,5 mm (gerechnet).
+- **Ein flacher Keil hilft auch hier,** 4 cm lang sind es 5 Grad und wenig Kraft
+  (Schub 0,09 der Last auf den Rollen). Er muss aber sauberer sein als für große
+  Räder:
+  - vorn praktisch bei null beginnen, höchstens 0,3 mm (bei 0,5 mm schon 0,75 der
+    Last, bei 1 mm 1,3);
+  - oben genau so hoch wie Schwelle samt Gummi, Fuge unter 2 mm;
+  - harte, glatte Oberfläche: In weiches Gummi sinken so kleine Rollen ein. Das gilt
+    auch für das Gummi auf der Schwelle dort, wo die Rollen laufen.
+- **Größere Rollen:** Für 3,5 mm wären 30 bis 50 mm nötig. Ob die unter Amadeus
+  passen, ohne dass er sich neigt, entscheidet der Abstand vom Boden zur
+  Bodenplatte; der ist nicht gemessen.
 
-  Liegt vorn knapp die Hälfte des Gewichts, schaffen die Antriebsräder etwa 0,5 bis
-  0,8. Das passt zur Beobachtung: ohne Gummi gerade noch, mit Gummi nicht mehr.
-
-**Neue Empfehlung (Agent, noch nicht entschieden):** für Amadeus ein Keil vor und
-hinter der Schwelle, 4 cm tief, von 0 auf 3,5 mm, über die ganze Türbreite; die Tür
-muss noch darüber gehen. Prüfung: ausgeschaltet zehnmal in jede Richtung darüber
-schieben, ohne Hängenbleiben. Danach beginnt die Reihe K-6x neu bei null. Er bleibt
-ein Hilfsmittel für diese Wohnung: Amadeus schafft Kanten nur bis etwa 2 mm.
-**Für HomeMY größere Rollen gleich einplanen:** In `Roboter_HomeMY.step` sitzen
-dieselben 30-mm-Rollen.
+**Empfehlung (Agent, noch nicht entschieden):** zuerst der Keil vor und hinter der
+Schwelle, über die ganze Türbreite; die Tür muss noch darüber gehen. Prüfung:
+ausgeschaltet zehnmal in jede Richtung darüber schieben, ohne Hängenbleiben. Danach
+beginnt die Reihe K-6x neu bei null. Der Keil hilft nur an dieser Tür.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 
