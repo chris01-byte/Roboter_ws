@@ -9,6 +9,9 @@ Für diese Linie nichts bauen, nichts starten, nichts fahren und an der Software
 „Fortsetzung“ von K-6x ([Archiv](archiv/20261224-k6x-tuerpaket-kuechentuer/)). Wer
 einen alten Prompt zu K-6x bekommt, sagt Christopher genau das und hört auf.
 
+K-7 vom selben Tag (KONZEPT 10.48) liegt nur im Repository. Auch dafür gibt es noch keinen
+Auftrag: nicht holen, nicht bauen.
+
 Ohne festgehaltenen Auftrag mit Freigabe startet nichts mit Antrieb. Am Jetson bleibt
 der eingefrorene Stand liegen: Release `k6x-20261224_1111` mit
 `~/roboter_worktrees/k6x.env`. Dort ist nichts zu tun. Den Stand und den Weg zurück

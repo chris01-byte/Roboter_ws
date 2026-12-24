@@ -2257,6 +2257,104 @@ sechs Kernen. Geschadet hat es hier nicht sichtbar.
 
 **Weiter:** Stützräder und Schwelle, 10.46. An der Software ändert sich nichts.
 
+### 2.53 K-7: vier kleine Verbesserungen, Tests und Simulation (Cloud, 24.12.2026, ohne Roboter)
+
+Zum Paket aus 10.48. Am Roboter ist davon nichts gelaufen.
+
+**K-7.1, mittelbreite Türen.** Die alten Aufzeichnungen zeigen, wann es geschieht: genau
+hinter der vorigen Tür. Beim Planen wenige Sekunden vorher ging das Einparken an der
+nächsten Tür noch, kurz danach auch wieder; nur an dieser einen Stelle lehnte die Regel
+ab, und danach fragte niemand mehr. Er fuhr rund 50 s mit dem normalen Regler weiter und
+stand dann vor der Tür, je nach Zufall 0 bis 165 s.
+
+Weil das nicht in jeder Fahrt auftritt, wurde es erzwungen: Zwei Versuchskopien (alt, neu)
+lehnen das Einparken an Türen von 0,70 bis 0,80 m ab, solange mehr als 2,0 m Weg davor
+liegen.
+
+| Fahrt (Saat des Laserrauschens) | alt | neu |
+|---|---|---|
+| Wohnung 1, Süd A → Ost (7) | an, 157 s, einmal 3 s Halt vor der Tür | an, 157 s, kein Halt, 5-mal nachgesehen |
+| dasselbe (11) | an, 160 s, einmal 6 s Halt | an, 153 s, kein Halt |
+| dasselbe (13) | an, 138 s, kein Halt | an, 163 s, kein Halt |
+| Wohnung 2, West → Süd B (7) | an, 134 s, kein Halt, durch alle drei Türen mit dem normalen Regler | an, 192 s, kein Halt, vor allen drei Türen eingeparkt |
+
+Alle acht ohne Berührung (kleinster Abstand alt 4,2 cm, neu 4,8 cm). **Bewertung:** Das neue
+Programm sieht wie gewollt nach, parkt ein und hält nie vor der Tür. Es ist aber nicht
+schneller: Wo das alte ohne Halt durchkommt, kostet das Einparken rund 25 s je Tür. **Das
+minutenlange Stehen trat hier auch beim alten Programm nicht auf.** Die 165 s stammen aus
+einer Fahrt mit dem alten, zu trägen Antrieb der Simulation (siehe K-7.4). Der Rückfall
+selbst ist selten: in 180 gespeicherten Simulationsfahrten fünfmal, immer mit diesem
+Grund; in den Berichten vom Roboter K-6v bis K-6x an keiner Tür dieser Breite. K-7.1 ist
+damit eine Absicherung für einen seltenen Fall, kein großer Gewinn. Sie greift auch an
+schmaleren Türen, wenn schon die Karte das Einparken von seinem Planungsort aus nicht
+hergibt: Im letzten Paar fuhr das alte Programm so mit dem normalen Regler durch die
+0,69-m-Tür.
+
+In der Gegenprobe unten trat der Rückfall in Wohnung 1 einmal **von selbst** auf: Er sah
+zweimal nach, parkte ein und kam nach 160 s ohne Halt an.
+
+**Beifund:** Die Grenze zwischen „nur gerade“ und „mittelbreit“ liegt bei 0,72 m. Eine
+Tür, die genau so breit ist, misst die Regel je nach Weg knapp darunter oder darüber;
+Amadeus verhält sich dort von Fahrt zu Fahrt verschieden. Beides ist sicher, aber bei
+Vergleichen zu beachten.
+
+**K-7.2, erst zurücksetzen, wenn die Räder ruhig sind.** Neuer Test mit dem Knoten, dem
+echten Fahrtor und einem trägen Antrieb (`test_freikommen_annaeherung_zusammen.py`): Lässt
+der Kollisionsmonitor direkt vor der Anfrage noch einen Takt eines Drehbefehls durch,
+zucken die Räder 0,1 bis 0,15 s später mit 2,2 cm/s. Ohne die Änderung hat das Fahrtor
+die Rückfahrt da schon freigegeben und bricht mit „anlauf“ ab, wie in der Simulation (2 bis
+2,9 cm/s). Mit ihr gelingt dieselbe Anfrage, sie beginnt etwa 0,5 s später. In der vollen
+Simulation klemmte er nach 8 cm Rutschen in der engen Tür, setzte 22 cm zurück, setzte 2 cm
+versetzt neu an und kam an; in derselben Fahrt war das Zurücksetzen vorher mit „anlauf“
+abgebrochen worden (2.51).
+
+**K-7.3:** Die Prüfung vor dem Start misst eine Sekunde und nennt Programme ab 10 % eines
+Kerns, je Name zusammengezählt, höchstens fünf. Sie sperrt nie (Tests).
+
+**K-7.4, der größte Gewinn.** Volle Simulation, dieselbe Auswertung wie am Roboter:
+
+| | Simulation bisher (0,05 s, vier Fahrten) | Simulation K-7 (0,07 s, vier Fahrten) | Roboter K-6x (acht Fahrten) |
+|---|---|---|---|
+| Richtungswechsel am Rad, Median (Spanne je Rad) | 1,12 s (0,48 bis 1,47) | 0,60 s (0,55 bis 0,75) | 0,45 s (0,35 bis 0,97) |
+| längster Wechsel | 4,9 s | 1,7 s | 2,2 s |
+| Verzug der Drehung, Median | 0,53 s | 0,32 s | 0,25 s |
+
+Mit dem gemessenen Takt folgt der Antrieb der Simulation fast wie der echte, ohne eine
+angepasste Zahl. **Folge für ältere Ergebnisse:** Bis auf die Versuche in 2.51 fuhren alle
+Reihen vor K-7 mit einem zu trägen Antrieb. Pendeln, Halte und Klemmen in engen Türen waren dort eher zu schlecht
+dargestellt; Vergleiche alt gegen neu in derselben Reihe gelten weiter.
+
+**Gegenprobe über alles** (volle Simulation, neue Software, je Zeile eine Fahrt):
+
+| Fahrt | bisher (r10, 0,05 s) | K-7 (0,07 s) |
+|---|---|---|
+| Wohnung 1, Nord B → Süd A | nicht an (zu schmales Startzimmer) | nicht an, derselbe Grund |
+| Wohnung 1, Süd A → Ost | an, 391 s, bis 165 s Halt | an, 160 s, kein Halt |
+| Wohnung 1, West → Nord B / Süd B | an, 141 s / 135 s | an, 125 s / 121 s |
+| Wohnung 2, vier Wege | alle an, 149 bis 203 s | alle an, 150 bis 171 s |
+| Laborkarte, Runde aus sechs Fahrten | 6 von 6 an, 1160 s | 6 von 6 an, 1040 s |
+| Laborkarte, sechsmal Flur und Küche im Wechsel | 6 von 6 an, 554 s | 6 von 6 an, 605 s, einmal zurückgesetzt |
+
+Keine Berührung; kleinster Abstand in den erfundenen Wohnungen 4,8 cm, auf der Laborkarte
+2,7 cm (Küchentür, wie bisher). Alle drei Rückfahrten dieser Fahrten endeten nach dem
+geplanten Weg, keine mit „anlauf“. In der Runde wartete er einmal gut 23 s an einer
+0,73-m-Tür, weil er darin ein neues Hindernis sah (vermutlich die Zarge selbst, die Ortung
+lag etwas daneben); das gab es vor K-7 auch (10 bis 109 s) und gehört nicht zu den vier
+Punkten. Der wahre Abstand
+zum Ziel bleibt gleich (Median 12,5 statt 12,4 cm); wie bisher liegen einzelne Fahrten
+knapp über der Grenze von 15 cm (höchstens 17,2 cm, bisher 17,1 cm). Zeitvergleiche
+zwischen den Spalten messen vor allem den flinkeren Antrieb (K-7.4), nicht K-7.1.
+
+**Volltests** (Cloud, Python 3.12): 6038 bestanden. Acht scheitern hier auch auf dem Stand
+vor K-7: Sieben gehören zur alten AP-06-Strecke und brauchen besondere Rechte des Rechners,
+einer hängt an der Python-Version (mit 3.11 bestanden; der Jetson hat 3.10). Drei Prüfungen
+schrieben den alten Takt oder den alten Wortlaut fest und sind angepasst. Mit dem alten Takt
+stimmt das Befehlsprofil weiter auf 1e-9 mit der Referenz überein: Die Rechnung der
+Simulation ist unverändert, geändert ist nur der Takt.
+
+**Nicht geprüft:** nichts davon am Roboter; ob K-7.1 dort hilft, zeigt sich nur an Türen von
+0,72 bis 0,80 m, und die gibt es in der Laborwohnung an Labor und Wohnzimmer.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -4609,14 +4707,15 @@ Danach gilt das Einfrieren wieder, mit K-7 als neuem Stand.
 
 | Nr. | Anlass | Änderung | Wirkt mit |
 |---|---|---|---|
-| K-7.1 | Türen von 0,72 bis 0,80 m: Lehnte die Regel das Einparken an seinem Planungsort ab („Ankunft am Parkpunkt nicht frei“), fuhr er mit dem normalen Regler bis dicht davor und stand dort bis zu 165 s (2.50, 2.51) | Er sieht unterwegs nach jeweils 0,30 m Fahrt neu nach, solange die Tür mindestens 1,0 m weg ist. Der Türweg-Planer meldet den Weg dann als ungültig, der Baum plant neu, ohne anzuhalten. Geht es jetzt, parkt er ein | `--annaeherung` |
+| K-7.1 | Türen von 0,72 bis 0,80 m: Lehnte die Regel das Einparken an seinem Planungsort ab („Ankunft am Parkpunkt nicht frei“), fuhr er mit dem normalen Regler bis dicht davor und stand dort in der Simulation bis zu 165 s (2.50, 2.51) | Er sieht unterwegs nach jeweils 0,30 m Fahrt neu nach, solange die Tür mindestens 1,0 m weg ist. Der Türweg-Planer meldet den Weg dann als ungültig, der Baum plant neu, ohne anzuhalten. Geht es jetzt, parkt er ein | `--annaeherung` |
 | K-7.2 (Schutzbereich) | Das Fahrtor beendete ein Zurücksetzen gleich am Anfang mit „anlauf“: Der Kollisionsmonitor hatte 0,1 s vorher noch einen Fahrbefehl durchgelassen, und die Räder zuckten erst danach (2.51) | `freikommen` beginnt erst, wenn der letzte Fahrbefehl an den Antrieb 0,4 s alt ist (Laufzeit 0,13 s, Schreibtakt bis 0,07 s, Rampe 0,1 s, Rand). Höchstens 2 s, dann endet die Anfrage wie bisher | `--annaeherung --freikommen` |
 | K-7.3 | In K-6x liefen `rustdesk` (40 % eines Kerns) und `claude-desktop` (22 %) mit, Last 13 bis 18 auf sechs Kernen (2.52) | Die Prüfung vor dem Start nennt Programme ab 10 % eines Kerns. Sie sperrt deswegen nie und beendet nichts | immer |
 | K-7.4 | Die Simulation schrieb den Antrieb alle 50 ms. Am Roboter lief die Schleife von `base_hardware` in K-6n bis K-6x mit 41 bis 45 statt 50 Durchgängen je Sekunde, und erst der dritte Durchgang nach der Sperre von 50 ms schreibt | Schreibtakt der Raumfahrten 0,07 s, gemessen 66 bis 73 ms (`antriebsmodell.wirklicher_schreibtakt`). Die Regel des Motormodells bleibt | nur Simulation |
 
 **Was sich nicht ändert:** Fahrtor, Kollisionsmonitor, Tempo, alle Abstände und
 Grenzen des Zurücksetzens, der Regler der geraden Durchfahrt und das Verhalten ohne die
-Schalter. Türen unter 0,72 m fährt er weiter nur gerade oder wartet.
+Schalter. Türen unter 0,72 m fährt er weiter nur gerade oder wartet; nur wenn schon die
+Karte kein Einparken hergibt, gilt wie bisher der Weg des Planers.
 
 **Allgemein geblieben:** 0,30 m und 1,0 m kommen aus dem Ablauf des Einparkens (näher
 als 1,0 m müsste er für den Parkpunkt zurück), 0,4 s aus dem Antrieb. Keine Zahl
@@ -4625,6 +4724,11 @@ stammt aus dieser Wohnung.
 **Für den ersten Realtest** (nur mit neuem Auftrag und neuem Build): K-7.1 zeigt sich im
 Log als neue Zeile „Einparken: …“ während der Fahrt und im Zähler `nachgesehen` des
 Türweg-Planers, K-7.2 daran, dass eine Rückfahrt nicht mehr mit „anlauf“ endet.
+
+**Ergebnis (2.53):** Alle vier Punkte sind gebaut und in der Simulation geprüft. K-7.4 ist
+der größte Gewinn: Der simulierte Antrieb folgt fast wie der echte. K-7.2 behebt den Abbruch
+„anlauf“. K-7.1 verhindert Halte vor mittelbreiten Türen, der Fall ist aber selten, und das
+Einparken kostet rund 25 s, wo er sonst durchgekommen wäre.
 
 **Rückfall:** der bis dahin eingefrorene Stand `45d8e82`, am Jetson das Release
 `k6x-20261224_1111`. Ohne `--annaeherung` wirken K-7.1 und K-7.2 nicht.

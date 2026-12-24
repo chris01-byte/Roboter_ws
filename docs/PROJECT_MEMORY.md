@@ -3464,3 +3464,16 @@ Küchenschwelle zuverlässig, der Rest ist mechanisch (5-mm-Rollen, 3,5-mm-Schwe
 Eingefroren ist `src/` und `tools/` von `45d8e82`; am Jetson das Release
 `k6x-20261224_1111`. Weiter geht es erst mit einer neuen Entscheidung, dann zuerst
 mit der Schwelle.
+
+**Nachtrag 24.12.2026 – K-7 und seine Lehren** (Handkartierung, KONZEPT 10.48, 2.53).
+Christopher: „Du Darfst die vier Punkte an der Software noch ändern und das wird dann die
+K-7 okay?“ Vier kleine Verbesserungen nur in der Cloud; am Jetson bleibt K-6x. Lehren: (1)
+**Gemessenes schlägt Eingestelltes und Gerechnetes.** Der Schreibtakt des Antriebs steht
+auf 50 ms, gerechnet wären es 60 ms, gezählt am Roboter 66 bis 73 ms, weil die Schleife
+langsamer läuft als gedacht. Erst mit dem gezählten Wert folgt die Simulation dem echten
+Rad. (2) **Einen seltenen Fehler erst herstellen, dann vergleichen**, und vor den langen
+Fahrten mit einem Kurztest prüfen, dass der Versuch wirklich greift. Er griff dreimal
+nicht (Abstand, Zustand, Türbreite genau auf der Grenze). (3) **Ein Befund aus einem
+falschen Modell kann selbst falsch sein.** Das minutenlange Stehen vor mittelbreiten Türen
+trat mit dem richtigen Antrieb nicht mehr auf; die Änderung blieb als Absicherung, ihr
+Nutzen ist aber kleiner als angekündigt, und so wurde es berichtet.

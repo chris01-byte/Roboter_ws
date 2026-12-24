@@ -1,16 +1,23 @@
 # Handkartierung in der App – aktueller Status
 
-**24.12.2026 (spät): K-7, vier kleine Verbesserungen an der Software, gebaut; die
-Vergleichsfahrten in der Simulation laufen noch (KONZEPT 10.48). Am Roboter ist nichts
-geändert, es gibt keinen Auftrag.**
+**24.12.2026 (spät): K-7, vier kleine Verbesserungen an der Software, gebaut und in der
+Simulation geprüft (KONZEPT 10.48, 2.53). Danach gilt das Einfrieren wieder. Am Roboter ist
+nichts geändert, es gibt keinen Auftrag.**
 - **Entscheidung** (Christopher): „Du Darfst die vier Punkte an der Software noch
   ändern und das wird dann die K-7 okay?“ Einmalige Ausnahme vom Einfrieren.
-- **Gebaut:** unterwegs neu nachsehen, ob er vor einer Tür von 0,72 bis 0,80 m
-  einparken kann; erst zurücksetzen, wenn der letzte Fahrbefehl ausgelaufen ist;
-  Hinweis auf Nebenprogramme vor dem Start; Simulation mit gemessenem Schreibtakt.
-- **Geprüft bisher:** Einzeltests der geänderten Teile. Volltests und Simulation
-  stehen noch aus; bis dahin gilt K-7 nicht als fertig.
-- **Nächster Schritt:** Ergebnisse eintragen, danach wieder einfrieren.
+- **Mittelbreite Türen (K-7.1):** Er sieht unterwegs alle 30 cm nach, ob er einparken kann.
+  Kein Halt mehr vor der Tür in allen Vergleichsfahrten; der Fall ist aber selten, und das
+  Einparken kostet rund 25 s je Tür.
+- **Zurücksetzen (K-7.2):** beginnt erst mit ruhigen Rädern. Der Abbruch „anlauf“ ist in
+  einem Test mit dem echten Fahrtor nachgestellt und behoben.
+- **Prüfung vor dem Start (K-7.3):** nennt Programme, die schon Rechenzeit brauchen.
+- **Simulation (K-7.4):** mit gemessenem Schreibtakt folgt der Antrieb fast wie der echte
+  (Richtungswechsel 0,60 statt 1,12 s, Roboter 0,45 s). Frühere Reihen stellten enge Türen
+  eher zu schlecht dar.
+- **Eingefroren** ist jetzt der Stand mit K-7 (`src/` und `tools/` wie in `7481ec9`, danach
+  nur Unterlagen); am Jetson liegt weiter K-6x, dort ist nichts zu tun.
+- **Nächster Schritt:** keiner in dieser Linie. Der erste Realtest von K-7 braucht einen
+  eigenen Auftrag mit neuem Build. Die OAK bekommt eine eigene Linie (`AGENTS.md`).
 
 **24.12.2026 (abends): Software eingefroren, Hardware unverändert (KONZEPT 10.47). Es
 gibt keinen Auftrag.**

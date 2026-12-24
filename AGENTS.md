@@ -106,8 +106,8 @@ darüber kommen (2.52).
 10.47): kein Auftrag, keine Weiterentwicklung, alles bleibt erhalten.** Nichts bauen,
 starten, fahren oder am Code ändern, solange `docs/handkartierung/AUFTRAG.md` keinen
 Auftrag nennt; archivierte Aufträge nicht fortsetzen. Einmalige Ausnahme vom selben Tag:
-K-7, vier kleine Verbesserungen, nur in der Cloud gebaut (KONZEPT 10.48; Stand der
-Prüfung im STATUS). Am Roboter liegt weiter der Stand von K-6x; K-7 kommt erst mit
+K-7, vier kleine Verbesserungen, nur in der Cloud gebaut und in der Simulation geprüft
+(KONZEPT 10.48, 2.53). Am Roboter liegt weiter der Stand von K-6x; K-7 kommt erst mit
 einem neuen Auftrag dorthin.
 **Neu seit 24.12.2026: Linie „OAK – Gegenstände finden und anfahren“** in eigener
 Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Zweig

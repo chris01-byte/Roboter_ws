@@ -122,6 +122,11 @@ eine Annahme aus K-6c; Schritt für Schritt im Takt der Anlage, je Rad:
   Tempo|) / `brems_ms`. Aus gleichmäßiger Fahrt (Rad auf seinem Sollwert,
   AT-1b Phase F) ist das dieselbe Rate wie nach AT-1b.
 
+**Seit K-7 (24.12.2026):** Mit dem gemessenen Schreibtakt von 0,07 s dauert ein
+Richtungswechsel am Rad im Median 0,60 s (vorher 1,12 s; Roboter in K-6x 0,45 s),
+der Verzug der Drehung 0,32 s (vorher 0,53 s; Roboter 0,25 s). Reihen vor K-7
+fuhren also mit einem zu trägen Antrieb (KONZEPT 2.53).
+
 `schritt` liefert das mittlere Tempo über den Schritt, die Welt integriert
 damit genau den Weg der Räder. Bei einer starren Berührung steht das Tempo
 im Modell auf null, der Sollwert im Antrieb bleibt. Gemessen sind nur 2000
