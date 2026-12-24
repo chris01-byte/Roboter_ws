@@ -764,9 +764,9 @@ struct RobotMapControllerFlowTests {
 
 /// Hält gesendete Frames, Eingänge je Socket und eine stellbare Uhr. Ein
 /// Frame gilt als verarbeitet, wenn die Empfangsschleife des Controllers
-/// wieder auf den nächsten wartet.
+/// wieder auf den nächsten wartet. Auch `TextOrderMapFlowTests` nutzt sie.
 @MainActor
-private final class FakeMapLink {
+final class FakeMapLink {
     var now = Date(timeIntervalSinceReferenceDate: 800_000_000)
     private(set) var sentFrames: [String] = []
     private(set) var sockets: [URLSessionWebSocketTask] = []
@@ -1044,11 +1044,11 @@ private func flowStringFrame(_ topic: String, _ inner: [String: Any]) throws -> 
     try flowJSON(["op": "publish", "topic": topic, "msg": ["data": try flowJSON(inner)]])
 }
 
-private func flowBoolFrame(_ topic: String, _ value: Bool) throws -> String {
+func flowBoolFrame(_ topic: String, _ value: Bool) throws -> String {
     try flowJSON(["op": "publish", "topic": topic, "msg": ["data": value]])
 }
 
-private func flowPoseFrame(x: Double, y: Double, yaw: Double) throws -> String {
+func flowPoseFrame(x: Double, y: Double, yaw: Double) throws -> String {
     try flowJSON([
         "op": "publish", "topic": "/robot_map_manager/robot_pose",
         "msg": [
@@ -1069,7 +1069,7 @@ private func flowObject(_ text: String) throws -> [String: Any] {
     return dictionary
 }
 
-private func flowMissionFrame(
+func flowMissionFrame(
     _ state: String,
     active: [String: Any] = [:],
     rejection: String = "",

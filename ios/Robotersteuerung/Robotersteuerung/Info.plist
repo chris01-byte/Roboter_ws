@@ -30,7 +30,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Die App verbindet sich im lokalen WLAN mit dem Roboter, um Missionen zu steuern und Statusdaten anzuzeigen.</string>
+	<string>Die App verbindet sich im lokalen WLAN mit dem Roboter, um Missionen zu steuern und Statusdaten anzuzeigen, und mit dem KI-Rechner für Aufträge in Worten, wenn er eingerichtet ist.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>

@@ -1,0 +1,338 @@
+{
+  "beschreibung": [
+    "Gemeinsame Beispiele für den Vertrag zwischen App und Auftragsdienst (erfundene Räume).",
+    "ablauf: ein ganzer Auftrag. Die App muss genau diese Anfragen senden und diese Antworten verstehen (ios/Robotersteuerung/RobotersteuerungTests/TextOrderTests.swift); der Dienst muss diese Anfragen annehmen und bei dieser Modellantwort genau so antworten (ki_auftraege/tests/test_app_beispiele.py).",
+    "saeubern: beide Seiten kürzen und säubern Texte gleich.",
+    "Wer den Vertrag ändert, ändert vertrag.py, diese Datei und die App zusammen."
+  ],
+  "ablauf": [
+    {
+      "anfrage": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 1,
+        "auftrag": "Fahr erst ins Bad, dann in die Küche",
+        "raeume": [
+          {
+            "id": "bad-oben",
+            "name": "Bad oben"
+          },
+          {
+            "id": "bad-unten",
+            "name": "Bad unten"
+          },
+          {
+            "id": "kueche",
+            "name": "Küche"
+          }
+        ],
+        "standort": {
+          "raum_id": null,
+          "bestaetigt": false
+        },
+        "verlauf": []
+      },
+      "modell": {
+        "art": "frage",
+        "raum": "",
+        "text": "Welches Bad meinst du, oben oder unten?"
+      },
+      "antwort": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 1,
+        "art": "frage",
+        "text": "Welches Bad meinst du, oben oder unten?",
+        "quelle": "modell",
+        "modell": "skript",
+        "versuche": 1
+      }
+    },
+    {
+      "anfrage": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 2,
+        "auftrag": "Fahr erst ins Bad, dann in die Küche",
+        "raeume": [
+          {
+            "id": "bad-oben",
+            "name": "Bad oben"
+          },
+          {
+            "id": "bad-unten",
+            "name": "Bad unten"
+          },
+          {
+            "id": "kueche",
+            "name": "Küche"
+          }
+        ],
+        "standort": {
+          "raum_id": "kueche",
+          "bestaetigt": false
+        },
+        "verlauf": [
+          {
+            "schritt": 1,
+            "art": "frage",
+            "frage": "Welches Bad meinst du, oben oder unten?",
+            "antwort": "das unten"
+          }
+        ]
+      },
+      "modell": {
+        "art": "fahre",
+        "raum": "R2",
+        "text": "erster Teil des Auftrags"
+      },
+      "antwort": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 2,
+        "art": "fahre",
+        "text": "erster Teil des Auftrags",
+        "quelle": "modell",
+        "modell": "skript",
+        "versuche": 1,
+        "raum_id": "bad-unten",
+        "raum_name": "Bad unten"
+      }
+    },
+    {
+      "anfrage": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 3,
+        "auftrag": "Fahr erst ins Bad, dann in die Küche",
+        "raeume": [
+          {
+            "id": "bad-oben",
+            "name": "Bad oben"
+          },
+          {
+            "id": "bad-unten",
+            "name": "Bad unten"
+          },
+          {
+            "id": "kueche",
+            "name": "Küche"
+          }
+        ],
+        "standort": {
+          "raum_id": "bad-unten",
+          "bestaetigt": true
+        },
+        "verlauf": [
+          {
+            "schritt": 1,
+            "art": "frage",
+            "frage": "Welches Bad meinst du, oben oder unten?",
+            "antwort": "das unten"
+          },
+          {
+            "schritt": 2,
+            "art": "fahre",
+            "raum_id": "bad-unten",
+            "ergebnis": "angekommen",
+            "meldung": "Raumziel erreicht."
+          }
+        ]
+      },
+      "modell": {
+        "art": "fahre",
+        "raum": "R3",
+        "text": "zweiter Teil des Auftrags"
+      },
+      "antwort": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 3,
+        "art": "fahre",
+        "text": "zweiter Teil des Auftrags",
+        "quelle": "modell",
+        "modell": "skript",
+        "versuche": 1,
+        "raum_id": "kueche",
+        "raum_name": "Küche"
+      }
+    },
+    {
+      "anfrage": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 4,
+        "auftrag": "Fahr erst ins Bad, dann in die Küche",
+        "raeume": [
+          {
+            "id": "bad-oben",
+            "name": "Bad oben"
+          },
+          {
+            "id": "bad-unten",
+            "name": "Bad unten"
+          },
+          {
+            "id": "kueche",
+            "name": "Küche"
+          }
+        ],
+        "standort": {
+          "raum_id": "bad-unten",
+          "bestaetigt": true
+        },
+        "verlauf": [
+          {
+            "schritt": 1,
+            "art": "frage",
+            "frage": "Welches Bad meinst du, oben oder unten?",
+            "antwort": "das unten"
+          },
+          {
+            "schritt": 2,
+            "art": "fahre",
+            "raum_id": "bad-unten",
+            "ergebnis": "angekommen",
+            "meldung": "Raumziel erreicht."
+          },
+          {
+            "schritt": 3,
+            "art": "fahre",
+            "raum_id": "kueche",
+            "ergebnis": "fehlgeschlagen",
+            "meldung": "Weg versperrt – bitte freiräumen."
+          }
+        ]
+      },
+      "modell": {
+        "art": "fahre",
+        "raum": "R3",
+        "text": "ein zweiter Versuch"
+      },
+      "antwort": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 4,
+        "art": "fahre",
+        "text": "ein zweiter Versuch",
+        "quelle": "modell",
+        "modell": "skript",
+        "versuche": 1,
+        "raum_id": "kueche",
+        "raum_name": "Küche"
+      }
+    },
+    {
+      "anfrage": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 5,
+        "auftrag": "Fahr erst ins Bad, dann in die Küche",
+        "raeume": [
+          {
+            "id": "bad-oben",
+            "name": "Bad oben"
+          },
+          {
+            "id": "bad-unten",
+            "name": "Bad unten"
+          },
+          {
+            "id": "kueche",
+            "name": "Küche"
+          }
+        ],
+        "standort": {
+          "raum_id": "kueche",
+          "bestaetigt": true
+        },
+        "verlauf": [
+          {
+            "schritt": 1,
+            "art": "frage",
+            "frage": "Welches Bad meinst du, oben oder unten?",
+            "antwort": "das unten"
+          },
+          {
+            "schritt": 2,
+            "art": "fahre",
+            "raum_id": "bad-unten",
+            "ergebnis": "angekommen",
+            "meldung": "Raumziel erreicht."
+          },
+          {
+            "schritt": 3,
+            "art": "fahre",
+            "raum_id": "kueche",
+            "ergebnis": "fehlgeschlagen",
+            "meldung": "Weg versperrt – bitte freiräumen."
+          },
+          {
+            "schritt": 4,
+            "art": "fahre",
+            "raum_id": "kueche",
+            "ergebnis": "angekommen",
+            "meldung": "Raumziel erreicht."
+          }
+        ]
+      },
+      "modell": {
+        "art": "fertig",
+        "raum": "",
+        "text": "Beide Räume sind erreicht."
+      },
+      "antwort": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-1",
+        "schritt": 5,
+        "art": "fertig",
+        "text": "Beide Räume sind erreicht.",
+        "quelle": "modell",
+        "modell": "skript",
+        "versuche": 1
+      }
+    }
+  ],
+  "saeubern": [
+    {
+      "text": "  Fahr \t ins\nBad  ",
+      "hoechstens": 500,
+      "sauber": "Fahr ins Bad"
+    },
+    {
+      "text": "Ku\u0308che",
+      "hoechstens": 500,
+      "sauber": "Küche"
+    },
+    {
+      "text": "Ba\u200bd\u202e",
+      "hoechstens": 500,
+      "sauber": "Bad"
+    },
+    {
+      "text": "Bad\u00a0oben\u2028jetzt",
+      "hoechstens": 500,
+      "sauber": "Bad oben jetzt"
+    },
+    {
+      "text": "abc def",
+      "hoechstens": 4,
+      "sauber": "abc"
+    },
+    {
+      "text": "äöüß€😀!",
+      "hoechstens": 6,
+      "sauber": "äöüß€😀"
+    },
+    {
+      "text": " \n\t\u200b ",
+      "hoechstens": 500,
+      "sauber": ""
+    },
+    {
+      "text": "R1: \"fahre\" {}\\n",
+      "hoechstens": 500,
+      "sauber": "R1: \"fahre\" {}\\n"
+    }
+  ]
+}

@@ -23,6 +23,19 @@
 		A1000000000000000000000E /* RobotMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* RobotMapView.swift */; };
 		A1000000000000000000000F /* RobotMapProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* RobotMapProtocolTests.swift */; };
 		A10000000000000000000010 /* RobotMapControllerFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* RobotMapControllerFlowTests.swift */; };
+		A10000000000000000000011 /* TextOrderModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* TextOrderModels.swift */; };
+		A10000000000000000000012 /* TextOrderSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* TextOrderSettings.swift */; };
+		A10000000000000000000013 /* TextOrderCardContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* TextOrderCardContent.swift */; };
+		A10000000000000000000014 /* TextOrderProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* TextOrderProtocol.swift */; };
+		A10000000000000000000015 /* TextOrderClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018 /* TextOrderClient.swift */; };
+		A10000000000000000000016 /* TextOrderSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000019 /* TextOrderSettingsStore.swift */; };
+		A10000000000000000000017 /* TextOrderController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001A /* TextOrderController.swift */; };
+		A10000000000000000000018 /* RobotMapController+TextOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001B /* RobotMapController+TextOrder.swift */; };
+		A10000000000000000000019 /* TextOrderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001C /* TextOrderView.swift */; };
+		A1000000000000000000001A /* TextOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001D /* TextOrderTests.swift */; };
+		A1000000000000000000001B /* TextOrderControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001E /* TextOrderControllerTests.swift */; };
+		A1000000000000000000001C /* TextOrderServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001F /* TextOrderServiceTests.swift */; };
+		A1000000000000000000001D /* TextOrderMapFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000020 /* TextOrderMapFlowTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -55,6 +68,19 @@
 		B10000000000000000000011 /* RobotMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotMapView.swift; sourceTree = "<group>"; };
 		B10000000000000000000012 /* RobotMapProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotMapProtocolTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000013 /* RobotMapControllerFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotMapControllerFlowTests.swift; sourceTree = "<group>"; };
+		B10000000000000000000014 /* TextOrderModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderModels.swift; sourceTree = "<group>"; };
+		B10000000000000000000015 /* TextOrderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderSettings.swift; sourceTree = "<group>"; };
+		B10000000000000000000016 /* TextOrderCardContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderCardContent.swift; sourceTree = "<group>"; };
+		B10000000000000000000017 /* TextOrderProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderProtocol.swift; sourceTree = "<group>"; };
+		B10000000000000000000018 /* TextOrderClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderClient.swift; sourceTree = "<group>"; };
+		B10000000000000000000019 /* TextOrderSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderSettingsStore.swift; sourceTree = "<group>"; };
+		B1000000000000000000001A /* TextOrderController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderController.swift; sourceTree = "<group>"; };
+		B1000000000000000000001B /* RobotMapController+TextOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RobotMapController+TextOrder.swift"; sourceTree = "<group>"; };
+		B1000000000000000000001C /* TextOrderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderView.swift; sourceTree = "<group>"; };
+		B1000000000000000000001D /* TextOrderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderTests.swift; sourceTree = "<group>"; };
+		B1000000000000000000001E /* TextOrderControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderControllerTests.swift; sourceTree = "<group>"; };
+		B1000000000000000000001F /* TextOrderServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderServiceTests.swift; sourceTree = "<group>"; };
+		B10000000000000000000020 /* TextOrderMapFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOrderMapFlowTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -103,6 +129,9 @@
 			children = (
 				B10000000000000000000002 /* RobotModels.swift */,
 				B1000000000000000000000D /* RobotMapModels.swift */,
+				B10000000000000000000014 /* TextOrderModels.swift */,
+				B10000000000000000000015 /* TextOrderSettings.swift */,
+				B10000000000000000000016 /* TextOrderCardContent.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -114,6 +143,11 @@
 				B1000000000000000000000E /* MapRosbridgeProtocol.swift */,
 				B10000000000000000000004 /* RobotController.swift */,
 				B1000000000000000000000F /* RobotMapController.swift */,
+				B10000000000000000000017 /* TextOrderProtocol.swift */,
+				B10000000000000000000018 /* TextOrderClient.swift */,
+				B10000000000000000000019 /* TextOrderSettingsStore.swift */,
+				B1000000000000000000001A /* TextOrderController.swift */,
+				B1000000000000000000001B /* RobotMapController+TextOrder.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -125,6 +159,7 @@
 				B10000000000000000000005 /* Components.swift */,
 				B10000000000000000000006 /* DashboardView.swift */,
 				B10000000000000000000011 /* RobotMapView.swift */,
+				B1000000000000000000001C /* TextOrderView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -135,6 +170,10 @@
 				B10000000000000000000009 /* RosbridgeProtocolTests.swift */,
 				B10000000000000000000012 /* RobotMapProtocolTests.swift */,
 				B10000000000000000000013 /* RobotMapControllerFlowTests.swift */,
+				B1000000000000000000001D /* TextOrderTests.swift */,
+				B1000000000000000000001E /* TextOrderControllerTests.swift */,
+				B1000000000000000000001F /* TextOrderServiceTests.swift */,
+				B10000000000000000000020 /* TextOrderMapFlowTests.swift */,
 			);
 			path = RobotersteuerungTests;
 			sourceTree = "<group>";
@@ -260,6 +299,15 @@
 				A10000000000000000000006 /* DashboardView.swift in Sources */,
 				A1000000000000000000000D /* AmadeusRootView.swift in Sources */,
 				A1000000000000000000000E /* RobotMapView.swift in Sources */,
+				A10000000000000000000011 /* TextOrderModels.swift in Sources */,
+				A10000000000000000000012 /* TextOrderSettings.swift in Sources */,
+				A10000000000000000000013 /* TextOrderCardContent.swift in Sources */,
+				A10000000000000000000014 /* TextOrderProtocol.swift in Sources */,
+				A10000000000000000000015 /* TextOrderClient.swift in Sources */,
+				A10000000000000000000016 /* TextOrderSettingsStore.swift in Sources */,
+				A10000000000000000000017 /* TextOrderController.swift in Sources */,
+				A10000000000000000000018 /* RobotMapController+TextOrder.swift in Sources */,
+				A10000000000000000000019 /* TextOrderView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -270,6 +318,10 @@
 				A10000000000000000000009 /* RosbridgeProtocolTests.swift in Sources */,
 				A1000000000000000000000F /* RobotMapProtocolTests.swift in Sources */,
 				A10000000000000000000010 /* RobotMapControllerFlowTests.swift in Sources */,
+				A1000000000000000000001A /* TextOrderTests.swift in Sources */,
+				A1000000000000000000001B /* TextOrderControllerTests.swift in Sources */,
+				A1000000000000000000001C /* TextOrderServiceTests.swift in Sources */,
+				A1000000000000000000001D /* TextOrderMapFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

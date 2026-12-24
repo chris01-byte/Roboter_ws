@@ -23,6 +23,9 @@ struct RobotMapView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @StateObject private var mapController = RobotMapController()
+    /// Auftrag in Worten: Die KI schlägt vor, gefahren wird über `mapController`.
+    @StateObject private var textOrder = TextOrderController()
+    @State private var showsTextOrderSettings = false
     @State private var isVisible = false
     /// Für welche Verbindung die Rückfrage „NOT-AUS freigeben?“ offen ist.
     @State private var estopReleaseTarget: MapEmergencyStopPresentation?
@@ -61,6 +64,8 @@ struct RobotMapView: View {
     @State private var mapScrollRequest = 0
     /// Jede Erhöhung scrollt den Bereich „Räume“ (Name des neuen Raums) ins Bild.
     @State private var roomsScrollRequest = 0
+    /// Jede Erhöhung scrollt die Karte „Auftrag in Worten“ ins Bild.
+    @State private var textOrderScrollRequest = 0
     /// Fester Beginn des 1-s-Takts der Kartenleiste (bleibt beim Neuzeichnen).
     @State private var barClockStart = Date()
 
@@ -68,6 +73,8 @@ struct RobotMapView: View {
     private static let mapCardScrollID = "karte-mit-kartenleiste"
     /// Kennung des Bereichs „Räume“ für `ScrollViewReader`.
     private static let roomsCardScrollID = "bereich-raeume"
+    /// Kennung der Karte „Auftrag in Worten“ für `ScrollViewReader`.
+    private static let textOrderScrollID = "auftrag-in-worten"
 
     var body: some View {
         ZStack {
@@ -93,7 +100,19 @@ struct RobotMapView: View {
                         }
                         mapCard
                             .id(Self.mapCardScrollID)
+                        if showsTextOrderCard {
+                            TextOrderCard(
+                                order: textOrder,
+                                mapController: mapController,
+                                openSettings: { showsTextOrderSettings = true },
+                                needsAttention: { textOrderScrollRequest += 1 }
+                            )
+                            .id(Self.textOrderScrollID)
+                        }
                         mapInformation
+                        TextOrderServiceRow(order: textOrder) {
+                            showsTextOrderSettings = true
+                        }
                         emergencySection
                         safetyFootnote
                     }
@@ -103,6 +122,7 @@ struct RobotMapView: View {
                     .frame(maxWidth: 760)
                     .frame(maxWidth: .infinity)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     // Wurde ein Sicherheitsknoten gesehen, steht der NOT-AUS fest
                     // am unteren Rand, gleich über welche Verbindung er sendet;
@@ -130,16 +150,31 @@ struct RobotMapView: View {
                         }
                     }
                 }
+                .onChange(of: textOrderScrollRequest) { _ in
+                    // Ein Vorschlag oder eine Rückfrage wartet: Unterkante der
+                    // Karte „Auftrag in Worten“ über den NOT-AUS. „Fahren“ ist
+                    // in der ersten Sekunde gesperrt; das Scrollen kann es
+                    // niemandem unter den Finger schieben.
+                    DispatchQueue.main.async {
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            proxy.scrollTo(Self.textOrderScrollID, anchor: .bottom)
+                        }
+                    }
+                }
             }
         }
+        .modifier(TextOrderTabSupport(order: textOrder, showsSettings: $showsTextOrderSettings))
         .preferredColorScheme(.dark)
         .onAppear {
             isVisible = true
             mapController.restoreOfflineSnapshot()
             mapController.start(bridgeURL: robotController.bridgeURL)
+            textOrder.start(robot: mapController)
         }
         .onDisappear {
             isVisible = false
+            // Zuerst endet ein Auftrag in Worten, dann die Kartenverbindung.
+            textOrder.stop()
             mapController.stop()
         }
         .onChange(of: robotController.bridgeURL) { newValue in
@@ -151,7 +186,9 @@ struct RobotMapView: View {
             switch phase {
             case .active:
                 mapController.start(bridgeURL: robotController.bridgeURL)
+                textOrder.start(robot: mapController)
             case .background:
+                textOrder.stop()
                 mapController.stop()
             case .inactive:
                 break
@@ -379,7 +416,7 @@ struct RobotMapView: View {
         } else {
             Label(
                 mapController.roomDriveModeDetected
-                    ? "Raumflächen sind Beschriftungen. Gefahren wird nur nach „Hinfahren“ und Bestätigung."
+                    ? "Raumflächen sind Beschriftungen. \(drivingRule)"
                     : "Raumflächen sind Beschriftungen. Sie lösen keine Fahrt aus.",
                 systemImage: "checkmark.shield"
             )
@@ -775,7 +812,9 @@ struct RobotMapView: View {
                     image: mapController.mapImage,
                     map: mapController.map,
                     rooms: mapController.displayedRooms,
-                    selectedRoomID: selectedRoomID,
+                    // Ohne eigene Wahl ist der Raum hervorgehoben, den die KI
+                    // vorschlägt oder zu dem Amadeus dafür fährt.
+                    selectedRoomID: selectedRoomID ?? textOrder.flow.currentRoomID,
                     draftPoints: roomPoints,
                     draftNavigationGoal: navigationGoal,
                     draftNavigationYaw: navigationYaw,
@@ -1543,7 +1582,7 @@ struct RobotMapView: View {
     private var safetyFootnote: some View {
         Label(
             mapController.roomDriveModeDetected
-                ? "Gefahren wird nur nach „Hinfahren“ und Bestätigung. "
+                ? "\(drivingRule) "
                     + "Der Software-Not-Aus ersetzt nicht den Hardware-Not-Aus."
                 : "Die Kartenansicht steuert keine Navigation. "
                     + "Der Software-Not-Aus ersetzt nicht den Hardware-Not-Aus.",
@@ -1553,6 +1592,24 @@ struct RobotMapView: View {
         .foregroundStyle(RobotPalette.muted)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 2)
+    }
+
+    /// Wann Amadeus in der Raumfahrt losfährt. Einen zweiten Weg gibt es erst
+    /// mit eingerichtetem KI-Rechner.
+    private var drivingRule: String {
+        textOrder.endpoint == nil
+            ? "Gefahren wird nur nach „Hinfahren“ und Bestätigung."
+            : "Gefahren wird nur nach „Hinfahren“ und Bestätigung oder nach „Fahren“ "
+                + "bei einem Vorschlag der KI."
+    }
+
+    /// Karte „Auftrag in Worten“: in der Raumfahrt und nur mit eingerichtetem
+    /// KI-Rechner. Reißt die Verbindung ab, bleibt sie stehen, solange sie
+    /// noch sagt, warum der Auftrag zu Ende ist.
+    private var showsTextOrderCard: Bool {
+        guard textOrder.endpoint != nil else { return false }
+        return mapController.roomDriveModeDetected ||
+            (textOrder.flow.phase != .idle && !mapController.mappingServiceDetected)
     }
 
     private var mapSubtitle: String {
