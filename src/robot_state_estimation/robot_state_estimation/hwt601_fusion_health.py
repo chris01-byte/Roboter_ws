@@ -63,6 +63,30 @@ def age_valid(value, limit):
             and 0.0 <= value <= limit)
 
 
+# Selbstheilung (KONZEPT 10.42, 21.12.2026: „dass die sensoren selbstheilen und
+# nicht den roboter komplett sperren“). Nur mit self_healing=True; sonst gilt
+# alles wie vorher (hoechstens zwei HOLDs je Quelle, 5 s Gesamtfrist, danach
+# TERMINAL_FAULT bis zum Neustart). Mit Selbstheilung haelt jede fehlende,
+# alte oder ungueltige Messung weiter sofort an (dieselben Altersgrenzen), aber
+# keine Unterbrechung sperrt bis zum Neustart: Sobald alle Quellen
+# recovery_window_s lang ununterbrochen gesund sind, ist die Pruefung wieder
+# HEALTHY. Haeufen sich die HOLDs, dauert die Pruefung laenger, damit Amadeus
+# nicht im Sekundentakt anfaehrt und haelt. Bleibend gesperrt wird nur, was
+# eine Pause nicht heilt: falsche Quelle, falsche Einstellung, verlorene
+# Kalibrierung, vom Treiber selbst bleibend verriegelt (_permanent_fault).
+HEALING_WINDOW_S = 60.0
+HEALING_FREQUENT_FROM = 3
+HEALING_FREQUENT_VALIDATION_S = 5.0
+
+
+def _wrong(payload, name, expected):
+    """Feld vorhanden und falsch (fehlende Angaben zaehlen hier nicht)."""
+    if name not in payload:
+        return False
+    value = payload[name]
+    return type(value) is not type(expected) or value != expected
+
+
 class Hwt601FusionHealth:
     """Check real inputs and bound post-readiness recovery without motion.
 
@@ -72,9 +96,22 @@ class Hwt601FusionHealth:
     NOT an input.
     """
 
-    def __init__(self, active_drive, observer='unspecified', development_contract=False):
+    def __init__(self, active_drive, observer='unspecified', development_contract=False,
+                 self_healing=False):
         self.active_drive = active_drive is True
         self.development_contract = development_contract is True
+        self.self_healing = self_healing is True
+        if self.self_healing and self.development_contract:
+            raise ValueError('self_healing und development_contract schliessen sich aus')
+        self.healing_hold_times = deque()
+        self.healings = 0
+        self.last_hold_duration_s = None
+        self.longest_hold_duration_s = None
+        # Laengste Pause zwischen zwei gueltigen Radmessungen seit Beginn des
+        # letzten Halts (_wheel_gap); das Fahrtor entscheidet damit, ob eine
+        # laufende Fahrt von selbst weitergehen darf.
+        self._wheel_gap_s = 0.0
+        self._last_wheel_received = None
         self.raw_max_age_s = .30 if self.development_contract else .20
         self.hwt_recovery_interval_s = 60.0 if self.development_contract else None
         self.hwt_hold_times = deque()
@@ -140,6 +177,10 @@ class Hwt601FusionHealth:
                      and (previous is None or stamp > previous[0]))
             self.samples[name] = (stamp, received, observed, valid)
             self.sample_details[name] = _json_value(details or {})
+            if (self.self_healing and name == 'wheel' and valid
+                    and type(received) in (int, float) and math.isfinite(received)):
+                self._wheel_gap_s = self._wheel_gap(received)
+                self._last_wheel_received = received
             if name == 'raw' and self._hold_since is not None and valid:
                 self._raw_samples_since_hold += 1
             if (name == 'raw' and valid
@@ -437,9 +478,10 @@ class Hwt601FusionHealth:
         wheel = self.statuses.get('wheel', ({}, None))[0]
         return .18 if not self.active_drive or 'encoder_timing_recovery' in wheel else .30
 
-    def _failure(self, now):
-        wheel_limit = self._wheel_limit()
-        for name, limit in (('raw', self.raw_max_age_s), ('yaw', 0.35), ('wheel', wheel_limit)):
+    def _freshness_failure(self, now):
+        """Alter und Gueltigkeit der Messungen und Status (fuer beide Wege gleich)."""
+        for name, limit in (('raw', self.raw_max_age_s), ('yaw', 0.35),
+                            ('wheel', self._wheel_limit())):
             sample = self.samples.get(name)
             if (sample is None or not sample[3]
                     or not fresh(now, sample[1], limit)
@@ -449,6 +491,12 @@ class Hwt601FusionHealth:
             status = self.statuses.get(name)
             if status is None or not fresh(now, status[1], 1.0):
                 return name + '_status_missing_or_stale'
+        return None
+
+    def _failure(self, now):
+        stale = self._freshness_failure(now)
+        if stale is not None:
+            return stale
 
         raw = self.statuses['raw'][0]
         if self.development_contract:
@@ -493,6 +541,10 @@ class Hwt601FusionHealth:
                 and bias.get('adaptation_samples') == 0
                 and age_valid(yaw.get('age_s'), 0.35)):
             return 'yaw_uncalibrated_or_faulted'
+        return self._wheel_status_failure()
+
+    def _wheel_status_failure(self):
+        wheel_limit = self._wheel_limit()
         wheel = self.statuses['wheel'][0]
         if self._wheel_timing_pending():
             return 'wheel_timing_recovery_pending'
@@ -515,6 +567,220 @@ class Hwt601FusionHealth:
                      and wheel.get('fault_latched') is False
                      and age_valid(wheel.get('last_feedback_age_s'), wheel_limit))
         return None if valid else 'wheel_not_real_or_not_ready'
+
+    def _permanent_fault(self):
+        """Was eine Pause nicht heilt (nur Selbstheilung).
+
+        Nur ein vorhandenes Feld mit falschem Wert zaehlt. Fehlende oder
+        unlesbare Angaben halten an (HOLD), sperren aber nicht. Der Treiber
+        der Radsensoren verriegelt ohne eigene Selbstheilung bis zum Neustart;
+        dann gilt das auch hier, statt endlos zu warten.
+        """
+        raw = self.statuses.get('raw', ({}, None))[0]
+        if (_wrong(raw, 'port', '/dev/ttyUSB_HWT601')
+                or _wrong(raw, 'sensor_write_commands', False)):
+            return 'raw_identity_or_configuration_fault'
+        if raw.get('terminal_fault') is not None:
+            return 'raw_terminal_fault'
+        yaw = self.statuses.get('yaw', ({}, None))[0]
+        if yaw.get('latched_fault') is not None:
+            return 'yaw_latched_fault'
+        bias = yaw.get('bias')
+        if (_wrong(yaw, 'operator_stationary_confirmed', True)
+                or _wrong(yaw, 'bias_frozen_after_startup', True)
+                or (isinstance(bias, dict) and (
+                    _wrong(bias, 'calibrated', True) or _wrong(bias, 'stable', True)
+                    or _wrong(bias, 'adaptation_samples', 0)))):
+            return 'yaw_calibration_or_identity_fault'
+        wheel = self.statuses.get('wheel', ({}, None))[0]
+        if self.active_drive:
+            if (_wrong(wheel, 'dry_run', False) or _wrong(wheel, 'allow_rs485', True)
+                    or _wrong(wheel, 'odometry_source', 'encoder_position')
+                    or _wrong(wheel, 'encoder_config_fault_latched', False)
+                    or _wrong(wheel, 'feedback_output_fault_latched', False)):
+                return 'wheel_identity_or_configuration_fault'
+            core = wheel.get('encoder_timing_recovery')
+            core = core if isinstance(core, dict) else {}
+        else:
+            if (_wrong(wheel, 'source', 'ess23_absolute_fc03')
+                    or _wrong(wheel, 'synthetic', False)
+                    or _wrong(wheel, 'command_derived', False)
+                    or _wrong(wheel, 'read_only', True)
+                    or _wrong(wheel, 'actuator_output', False)):
+                return 'wheel_identity_or_configuration_fault'
+            core = wheel
+        if core.get('fault_latched') is True and core.get('selbstheilung') is not True:
+            return 'wheel_driver_fault_latched'
+        return None
+
+    def _failure_healing(self, now):
+        """Wie _failure nach dem Start, aber die Messungen selbst entscheiden.
+
+        Der Status von Kreisel und Drehrate kommt nur zweimal je Sekunde und
+        beschreibt den Augenblick seines Versands: Ein einzelner Lesefehler
+        (consecutive_errors 1) oder eine eben geschlossene Luecke hielt Amadeus
+        an, obwohl die Messungen danach frisch waren (K-6v: raw_driver_not_ready
+        in drei von vier Laeufen). Alter und Inhalt jeder Messung prueft
+        _freshness_failure mit denselben Grenzen; vom Status zaehlen hier
+        Quelle und Kalibrierung. Die Radsensoren melden ihren Stand mit jedem
+        Takt des Antriebs; er gilt unveraendert.
+        """
+        stale = self._freshness_failure(now)
+        if stale is not None:
+            return stale
+        raw = self.statuses['raw'][0]
+        if (raw.get('port') != '/dev/ttyUSB_HWT601'
+                or raw.get('sensor_write_commands') is not False):
+            return 'raw_driver_not_ready'
+        yaw = self.statuses['yaw'][0]
+        bias = yaw.get('bias')
+        if not (yaw.get('operator_stationary_confirmed') is True
+                and yaw.get('bias_frozen_after_startup') is True
+                and 'latched_fault' in yaw and yaw['latched_fault'] is None
+                and isinstance(bias, dict)
+                and bias.get('calibrated') is True and bias.get('stable') is True
+                and bias.get('adaptation_samples') == 0):
+            return 'yaw_uncalibrated_or_faulted'
+        return self._wheel_status_failure()
+
+    def _healing_holds_in_window(self, now):
+        while (self.healing_hold_times
+               and now - self.healing_hold_times[0] > HEALING_WINDOW_S):
+            self.healing_hold_times.popleft()
+        return len(self.healing_hold_times)
+
+    def _healing_validation_s(self, now):
+        return (HEALING_FREQUENT_VALIDATION_S
+                if self._healing_holds_in_window(now) >= HEALING_FREQUENT_FROM
+                else self.recovery_window_s)
+
+    def _driver_silence(self):
+        """So lange erreicht der Antrieb seine Motoren laut eigenem Status nicht (s).
+
+        Nur der laufende Versuch der Selbstheilung von base_hardware zaehlt
+        (encoder_timing_recovery.heilung). Laeuft er ohne lesbare Dauer, gilt
+        er als zu lang.
+        """
+        wheel = self.statuses.get('wheel', ({}, None))[0]
+        core = wheel.get('encoder_timing_recovery')
+        heilung = core.get('heilung') if isinstance(core, dict) else None
+        if not isinstance(heilung, dict) or heilung.get('laeuft') is not True:
+            return 0.0
+        seit = heilung.get('seit_s')
+        if (isinstance(seit, bool) or not isinstance(seit, (int, float))
+                or not math.isfinite(seit) or seit < 0.0):
+            return math.inf
+        return float(seit)
+
+    def _wheel_gap(self, now):
+        """Laengste Pause der Radmessung seit Beginn des letzten Halts (s)."""
+        if self._hold_since is None or self._last_wheel_received is None:
+            return self._wheel_gap_s
+        return max(self._wheel_gap_s, now - self._last_wheel_received)
+
+    def healing_state(self, now):
+        """Stand der Selbstheilung fuer Status und Auswertung."""
+        with self.lock:
+            return {
+                'aktiv': self.self_healing,
+                'halte_im_fenster': self._healing_holds_in_window(now),
+                'fenster_s': HEALING_WINDOW_S,
+                'pruefzeit_s': self._healing_validation_s(now),
+                'heilungen': self.healings,
+                'halt_seit_s': (None if self._hold_since is None
+                                else _json_value(now - self._hold_since)),
+                'letzter_halt_s': _json_value(self.last_hold_duration_s),
+                'laengster_halt_s': _json_value(self.longest_hold_duration_s),
+                'radluecke_s': _json_value(self._wheel_gap(now)),
+            }
+
+    def _source_failure_healing(self, now):
+        """_source_failure mit Selbstheilung (unter dem Lock gerufen)."""
+        if self.latched_fault is not None:
+            return self.latched_fault
+        if not self.was_ready:
+            # Der Start bleibt streng: alles, was _failure verlangt. Schweigen
+            # die Motoren schon jetzt (Not-Halt am Geraet beim Start noch
+            # gedrueckt), muss das Fahrtor es wissen wie spaeter im Halt: Wer
+            # ihn loest, soll nichts in Bewegung setzen.
+            self._wheel_gap_s = max(self._wheel_gap_s, self._driver_silence())
+            reason = self._failure(now)
+            if reason is None:
+                self.was_ready = True
+                self.recovery_state = 'HEALTHY'
+                self._last_event_state = 'HEALTHY'
+                self._last_healthy_reconnects = self.statuses['raw'][0].get('reconnects')
+                return None
+            if reason != self._startup_reason:
+                self._startup_reason = reason
+                self._event(now, 'STARTUP', reason)
+            return reason
+        permanent = self._permanent_fault()
+        reason = permanent or self._failure_healing(now)
+        if reason is None:
+            # Neu verbundener Kreisel: einmal anhalten und neu pruefen.
+            reconnects = self.statuses['raw'][0].get('reconnects')
+            if reconnects != self._last_healthy_reconnects:
+                self._last_healthy_reconnects = reconnects
+                reason = 'raw_reconnected'
+        if reason is not None and self._first_fault is None:
+            self._remember_first_fault(now, reason)
+        if permanent is not None:
+            return self._terminal(now, permanent)
+        if self.recovery_state == 'HEALTHY':
+            if reason is None:
+                return None
+            if reason.startswith('wheel_'):
+                self.wheel_recovery_attempts += 1
+            else:
+                self.recovery_attempts += 1
+            self.healing_hold_times.append(now)
+            self._wheel_gap_s = 0.0
+            self.recovery_state = 'HOLD'
+            self._hold_since = now
+            self._healthy_since = None
+            self._hold_reason = reason
+            self._raw_samples_since_hold = 0
+            self._raw_statuses_since_hold = 0
+            self._event(now, 'HOLD', reason)
+            return reason
+        if reason is not None:
+            self._hold_reason = reason
+            if self.recovery_state == 'RECOVERY_VALIDATION':
+                self.recovery_state = 'HOLD'
+                self._healthy_since = None
+                self._raw_samples_since_hold = 0
+                self._raw_statuses_since_hold = 0
+                self._event(now, 'HOLD', reason)
+            return reason
+        if self.recovery_state == 'HOLD':
+            self.recovery_state = 'RECOVERY_VALIDATION'
+            self._healthy_since = now
+            self._event(now, 'RECOVERY_VALIDATION', self._hold_reason)
+        if (now - self._healthy_since >= self._healing_validation_s(now)
+                and self._raw_samples_since_hold >= 20
+                and self._raw_statuses_since_hold >= 2):
+            self.recovery_state = 'HEALTHY'
+            self.healings += 1
+            self.last_hold_duration_s = now - self._hold_since
+            self.longest_hold_duration_s = max(
+                self.longest_hold_duration_s or 0.0, self.last_hold_duration_s)
+            self._hold_since = None
+            self._healthy_since = None
+            self._event(now, 'HEALTHY', 'recovered')
+            return None
+        return self._hold_reason
+
+    def _remember_first_fault(self, now, reason):
+        try:
+            self._first_fault = self._capture_first_fault(now, reason)
+        except Exception as exc:
+            # Diagnostic formatting must never affect the stop.
+            self._first_fault = {
+                'component': 'Hwt601FusionHealth',
+                'aggregate_reason': reason,
+                'capture_error': type(exc).__name__,
+            }
 
     def _capture_first_fault(self, now, reason):
         """Capture current decision inputs; assignment preserves first and later faults."""
@@ -624,6 +890,8 @@ class Hwt601FusionHealth:
             # A concurrently received sample must not appear future-dated.
             if now is None:
                 now = time.monotonic()
+            if self.self_healing:
+                return self._source_failure_healing(now)
             if self.latched_fault is not None:
                 return self.latched_fault
             if self.development_contract:
@@ -647,16 +915,7 @@ class Hwt601FusionHealth:
             hard = self._hard_status_failure(now)
             observed_reason = reason or hard
             if observed_reason is not None and self._first_fault is None:
-                try:
-                    self._first_fault = self._capture_first_fault(
-                        now, observed_reason)
-                except Exception as exc:
-                    # Diagnostic formatting must never affect the stop.
-                    self._first_fault = {
-                        'component': 'Hwt601FusionHealth',
-                        'aggregate_reason': observed_reason,
-                        'capture_error': type(exc).__name__,
-                    }
+                self._remember_first_fault(now, observed_reason)
             if hard is not None:
                 return self._terminal(now, observed_reason)
             if self.recovery_state == 'HEALTHY':

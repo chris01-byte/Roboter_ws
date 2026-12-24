@@ -56,6 +56,44 @@ verworfen und kontrolliert rebased; Fahrt und Motor werden gesperrt/gestoppt,
 der bestehende Client bleibt erhalten. Eine Abweichung der in H2 verriegelten
 Treiberwerte sperrt ebenfalls sofort und wird nicht durch Reconnects kaschiert.
 
+### Unbeantworteter Stopp und Selbstheilung (21.12.2026)
+
+Ein Stopp gilt als offen, bis beide Motoren ihn bestätigen. Solange er offen
+ist, geht er alle 0,3 s noch einmal hinaus, nach drei Fehlschlägen über einen
+neu geöffneten Port am abgenommenen FTDI-Adapter. Das gilt immer, auch bei
+verriegeltem Encoder-Kern.
+
+`encoder_selbstheilung` (Vorgabe `false`, nur beim Start setzbar, verlangt
+`encoder_timing_recovery_enabled`) hebt die Verriegelung bis zum Neustart auf:
+Jeder Fehler hält weiter sofort an; danach lässt der Knoten den Stopp
+bestätigen und nimmt die Messung mit neuer Zählerbasis wieder auf. Antwortet
+der Bus nicht oder war der Adapter weg, öffnet er den Port neu, mit derselben
+Prüfung wie beim Start (Alias, Trennung vom HWT601, Seriennummer), und schreibt
+die Rampen neu. Gefahren wird erst nach fünf gültigen Messungen. Bleibend
+gesperrt sind abweichende Treiberwerte und ein verlorener Ausgabeprozess. Die
+Pose in `/odom` springt dabei nicht; der kurze Weg während der Lücke fehlt in
+ihr. Gedacht ist der Schalter für die Raumfahrt, wo die Ortung auf der
+gespeicherten Karte diesen Weg ausgleicht (KONZEPT 10.42). Für das Kartieren
+gilt weiter: Eine unterbrochene Odometrie braucht einen neuen Anfang.
+
+Stand der Heilung: `encoder_timing_recovery.heilung` in
+`/base_hardware/state_json`.
+
+Stockt der Rechner länger als `encoder_max_recovery_gap_s` (0,18 s), ist der
+Weg dazwischen nicht belegt. Mit dem Schalter beginnt die Heilung dann sofort:
+Nach 0,2 s Stau fehlt die Messung 0,3 s. Ohne ihn liest der Knoten wie bisher
+noch 2 s zur Diagnose mit und verriegelt dann.
+
+`stillstand_topic` (Vorgabe leer, verlangt `encoder_selbstheilung`): Solange
+die Messung während der Heilung fehlt, meldet der Knoten dort „Tempo 0“, etwa
+alle 0,06 bis 0,2 s. Ohne diese Meldung rechnet der EKF mit dem letzten Tempo
+weiter: 6 s Pause bei 0,10 m/s ergaben 60 cm Weg in `/odom`, den Amadeus nie
+gefahren ist; mit ihr sind es gut 2 cm, gleich wie lang die Pause dauert
+(gemessen am echten `ekf_node`, 22.12.2026). Es ist eine Annahme, keine
+Messung: Antwortet kein Motor und drehen sie trotzdem weiter, stimmt sie
+nicht. Darum ein eigenes Topic, das nur der EKF liest; die Sensorprüfung des
+Fahrtors wartet weiter auf echte Messungen.
+
 Encoder-`/odom` wird nur zu einem neuen gültigen Positionspaar publiziert
 (Ziel etwa 20 Hz); `/base_hardware/state_json` bleibt beim 50-Hz-Node-Takt.
 

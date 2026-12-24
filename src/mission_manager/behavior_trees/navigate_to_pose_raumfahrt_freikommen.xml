@@ -1,0 +1,92 @@
+<!--
+  Nav2-Baum der Raumfahrt MIT FREIKOMMEN (Paket Freikommen, Commit F6;
+  docs/handkartierung/KONZEPT.md 10.15, Entwurf Freikommen 3.4,
+  Entscheidung des Integrators 4.7). Nur mit dem Startargument
+  freikommen:=true (raumfahrt_kern.launch.py); ohne den Schalter laeuft
+  unveraendert navigate_to_pose_raumfahrt.xml.
+
+  Der heutige Teilbaum (RecoveryNode "RaumfahrtMitWarten" mit Neuplanung
+  und Warten im Stand) steht hier Element fuer Element unveraendert als
+  erstes Kind eines aeusseren RecoveryNode (ein Vertragstest vergleicht
+  beide Baeume). Scheitert er (heute das Ende der Fahrt), ruft der aeussere
+  RecoveryNode den Knoten freikommen (Aktionsserver nav2_msgs/action/BackUp,
+  robot_navigation): Amadeus setzt selbst kurz gerade zurueck, hoechstens
+  0,40 m mit 0,036 m/s, nur auf der eben vorwaerts gefahrenen Spur und nur,
+  wenn das Fahrtor es zulaesst. Nach hinten sieht er nichts: hinter ihm
+  nichts abstellen, solange er an einer Engstelle steht.
+
+  - Kein Befund (keine Engstelle, Spur zu kurz, Haltebereich belegt, ...):
+    BackUp scheitert, die Fahrt endet wie heute, mit Grund in der Meldung.
+  - Rueckfahrt gelungen: neuer Plan aus der zurueckgesetzten Lage, dann der
+    innere Baum von vorn. ForceSuccess um den Plan: Findet der Planer hier
+    keinen Weg, laeuft das in den inneren Baum, der wie heute nur bei
+    versperrtem Weg wartet und neu plant (sonst endete die Fahrt am
+    Wartezweig vorbei).
+  - Die letzte erlaubte Rueckfahrt (die zweite an einer Stelle, die vierte
+    einer Fahrt) beendet die Fahrt: Amadeus steht dann frei.
+
+  number_of_retries aussen = 4 (Rueckfahrten je Fahrt, Fahrtor
+  FREIKOMMEN_MAX_JE_FAHRT). Feste Portwerte: Humble liest die Ports im
+  Konstruktor; kein error_code_id (gibt es unter Humble nicht).
+  time_allowance 18 s liegt ueber den Fristen des Knotens und des Fahrtors
+  (bei 0,40 m mit 0,036 m/s etwa 14,0 und 16,1 s; Tests halten das);
+  time_allowance plus server_timeout (20 s) ist die Frist des Waechters im
+  mission_manager (freikommen_meldung.ANFRAGE_HOECHSTENS_S). Bis zur
+  Gegenpruefung F0 waren es 15 und 17 s (Rueckfahrt mit 0,049 m/s).
+  Mit freikommen_gebogen (eigener Schalter, Vorgabe aus) macht Amadeus auch
+  Boegen und Drehen auf der Stelle rueckwaerts rueckgaengig (hoechstens
+  0,40 m Gehaeuseweg, je Rad 0,036 m/s); die Frist des Fahrtors reicht dann
+  bis 16,5 s (time_allowance minus 1,5 s), der Knoten endet 0,5 s davor und
+  spaetestens 18,4 s nach Beginn der Anfrage (Tests halten das).
+
+  Der BT-Knoten baut seinen Aktionsklienten beim Laden des Baums; fehlt der
+  Server freikommen, wird bt_navigator nicht aktiv (keine Fahrt). Der
+  Knoten startet deshalb vor Nav2.
+
+  Bewusst nicht im Baum: Spin, DriveOnHeading, ein Leeren waehrend der
+  Fahrt. Der behavior_server sendet weiter auf cmd_vel_recovery_blocked.
+
+  Rueckfall: freikommen:=false (Vorgabe) - dann navigate_to_pose_raumfahrt.xml.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <Sequence name="Raumfahrt">
+      <ClearEntireCostmap name="GlobaleLaserebeneLeeren"
+                          service_name="global_costmap/clear_entirely_global_costmap"/>
+      <RecoveryNode number_of_retries="4" name="RaumfahrtMitFreikommen">
+        <RecoveryNode number_of_retries="4" name="RaumfahrtMitWarten">
+          <PipelineSequence name="FahrenMitNeuplanung">
+            <RateController hz="2.0">
+              <Fallback>
+                <ReactiveSequence>
+                  <Inverter>
+                    <GlobalUpdatedGoal/>
+                  </Inverter>
+                  <IsPathValid path="{path}"/>
+                </ReactiveSequence>
+                <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"
+                                   server_timeout="2000"/>
+              </Fallback>
+            </RateController>
+            <FollowPath path="{path}" controller_id="FollowPath"
+                        server_timeout="2000"/>
+          </PipelineSequence>
+          <Sequence name="NurWennWegVersperrt">
+            <Inverter>
+              <IsPathValid path="{path}"/>
+            </Inverter>
+            <Wait wait_duration="3" name="WegVersperrtWarten"/>
+          </Sequence>
+        </RecoveryNode>
+        <Sequence name="FreikommenAnEngstelle">
+          <BackUp name="AufEigenerSpurZurueck" backup_dist="0.40" backup_speed="0.05"
+                  time_allowance="18.0" server_name="freikommen" server_timeout="2000"/>
+          <ForceSuccess>
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"
+                               server_timeout="2000"/>
+          </ForceSuccess>
+        </Sequence>
+      </RecoveryNode>
+    </Sequence>
+  </BehaviorTree>
+</root>

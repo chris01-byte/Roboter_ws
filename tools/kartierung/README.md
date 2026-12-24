@@ -573,6 +573,11 @@ eine Freigabe von heute „in der Zukunft“ und sperrt – dann die Uhr richten
 nicht das Datum. Eine ältere Freigabe wird mit neuem Datum neu festgehalten.
 Das alte Muster „(mit Antrieb)“ ohne Datum gibt nichts mehr frei.
 
+Gibt Christopher erst vor Ort frei (seit K-6x), endet die Überschrift bis dahin
+mit „(mit Antrieb, Freigabe folgt vor Ort)“ und sperrt jeden Start mit Antrieb.
+Der Auftrag enthält dann den Schritt, der nach seiner Antwort das Datum dieses
+Tages einträgt, und den, der es am Ende des Tages wieder herausnimmt.
+
 Zusätzlich sperren weiterhin „ohne Antrieb“, „motorlos“, „nur lesen“ und diese
 starken Sperren (ganze Wörter, Groß/klein egal, auch vor der Freigabe):
 kein, keine, keiner, keinen, keinem, keines; „nicht“ vor einem Verb der
@@ -621,6 +626,152 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Argumente an; Argumente der eingebundenen Dateien (etwa die Montage des
   Lasers) lehnt sie ab. Der Kern bricht ab, wenn Fahrtor oder
   `mission_manager` älter sind als K-6b.
+- **Wiederfinden** (`start_raumfahrt.sh --wiederfinden STUFE`, Paket
+  Wiederfinden, KONZEPT 10.15): geht als `wiederfinden:=STUFE` an
+  `raumfahrt.launch.py`; ohne die Option kein Argument, Vorgabe `aus` (wie
+  vor dem Paket). Startbar sind `aus`, `beobachten`, `pruefen`, `suchen` und
+  `umsehen`:
+  `beobachten` schaltet im `global_scan_localizer` die laufende Lageprüfung
+  ein (Urteile auf `/localization/pose_check_json`), niemand handelt danach;
+  Wächter, Fahrtor und `mission_manager` bleiben wie mit `aus`. `pruefen`
+  schaltet dazu im Wächter die Lageprüfung als Freigabebedingung und den
+  Schatten „Bewegung ohne Befehl“ ein (`continuous_pose_check`,
+  `unbidden_motion_watch`) und im `mission_manager` die Standortmeldung
+  (`report_localization_state`); nach einem Standortverlust hält das Fahrtor
+  bis zum Neustart. `suchen` schaltet dazu im Wächter die neue Suche im
+  Stand ein (`auto_relocalization`): Nach einem Verlust wartet er auf
+  Stillstand und startet selbst einen Vollscan-Auftrag wie beim Start, leert
+  die lokale Kostenkarte und sendet nie Fahrbefehle; nach gescheiterten
+  Aufträgen „braucht Hilfe“, Schieben oder Drehen von Hand beginnt neu. Eine
+  beendete Raumfahrt bleibt beendet (neu beauftragen). `umsehen` (Wiederfinden
+  Commits 28–30) schaltet dazu im Wächter das Umsehen-Fenster ein
+  (`allow_look_around`) und startet den Umsehen-Knoten
+  `localization_look_around` (bei 12 s mit der Schutzkette): Nach einem
+  erschöpften Suchauftrag darf der Wächter ein Fenster öffnen, in dem der
+  Knoten auf der Stelle drehen dürfte. Ohne den Zusatz `--heck-bestaetigt`
+  legt der Knoten keinen Sender für Fahrbefehle an und lehnt jedes Fenster
+  ab („Bereich hinter Amadeus nicht einsehbar“): **Amadeus dreht nicht**,
+  danach „braucht Hilfe“ mit diesem Grund. `umsehen` geht wie `suchen` auch
+  mit `--antrieb`. **`pruefen` nur ohne
+  `--antrieb`:** Entscheidung des Integrators 3.8 (KONZEPT 10.16), `pruefen`
+  geht nur zusammen mit `suchen` mit Antrieb an den Roboter; mit `--antrieb`
+  also `--wiederfinden suchen` (schließt `pruefen` ein). Skript und
+  `raumfahrt.launch.py` brechen `pruefen` mit Antrieb ab (Rückgabe 3).
+  **Zusatz `--heck-bestaetigt`** (Wiederfinden Commits 31–33,
+  `wiederfinden_heck_bestaetigt:=true`, Vorgabe false): nur mit
+  `--wiederfinden umsehen` (sonst Rückgabe 3). Dann bekommt das Fahrtor
+  `allow_look_around_unseen_rear` und der Umsehen-Knoten
+  `rear_unseen_confirmed` (je `true`): **Beim Umsehen dreht Amadeus von
+  selbst auf der Stelle; nach dem Absetzen nicht direkt hinter ihm stehen
+  bleiben (KONZEPT 10.18).** Den Bereich direkt hinter ihm sieht der Laser
+  nie; eine Berührung der Heckecke (etwa 4 cm/s) ist möglich, der Abbruch
+  kommt erst danach. Der Projektinhaber hat dem zugestimmt; gesetzt wird
+  der Zusatz nur in einem Auftrag. Das Skript gibt `--heck-bestaetigt` an
+  `raumfahrt_pruefen.py --vor-start` weiter und nennt es in der Zeile zum
+  Zustand. Das Werkzeug fragt `allow_look_around_unseen_rear` des Fahrtors
+  immer einzeln ab (`TOR_SOLL` bleibt ohne den Zusatz wie vor dem Paket):
+  mit dem Zusatz muss er `true` sein, ohne ihn „nicht deklariert oder
+  false“ (`true` ohne den Zusatz ist ein Grund, auch ohne Antrieb); mit
+  `umsehen` ebenso `rear_unseen_confirmed` des Umsehen-Knotens. Nur mit dem
+  Zusatz sendet auf `/cmd_vel_localization_raw` (Sucheingang des Fahrtors)
+  genau der Umsehen-Knoten; fehlt er dann, sendet ein zweiter oder ein
+  fremder: NICHT BEREIT. Ohne den Zusatz ist jeder Sender dort ein Grund
+  (auch der Umsehen-Knoten). **Zusatz `--bewegung-scharf`**
+  (Wiederfinden Commits 21–23, `wiederfinden_bewegung_scharf:=true`, Vorgabe
+  false): nur mit `--wiederfinden pruefen`, `suchen` oder `umsehen` (sonst Rückgabe 3;
+  „`pruefen` nur ohne `--antrieb`“ gilt weiter). Dann entzieht Bewegung ohne
+  Fahrbefehl (Drehung laut Kreisel oder Weg laut Radsensoren, während das
+  Fahrtor null ausgibt; Nachlauf unter 2,0 s zählt nicht) die
+  Standortfreigabe des Wächters sofort (`unbidden_motion_loss`); mit
+  `suchen` und `umsehen` sucht er nach 1,0 s Stillstand neu, mit `pruefen` bleibt das
+  Fahrtor bis zum Neustart zu. Gerades Schieben ohne Drehung bemerkt er
+  nicht (beim Anheben und Schieben über die Stützräder zeigt die Odometrie
+  0 m Weg, K-6k); das bleibt Aufgabe der Lageprüfung. Der Zusatz entzieht
+  nur nach einer Freigabe aus dem letzten Suchauftrag: Vor der ersten
+  Freigabe nach dem Start (Erststart) wertet weder er noch der Ablauf der
+  Stufe `suchen` eine Bewegung von Hand, dort bleibt nur die Lageprüfung.
+  Deshalb gilt weiter: bei laufendem Start nicht versetzen. Das Skript gibt
+  `--bewegung-scharf` an `raumfahrt_pruefen.py --vor-start` weiter und nennt
+  es in der Zeile zum Zustand; das Werkzeug prüft dann
+  `unbidden_motion_loss` des Wächters (true) und `affects_release` in seinem
+  Status. Ohne die Option ist `unbidden_motion_loss true` ein Grund. Am
+  Roboter erst nach der Nachrechnung in Missionen (Entscheidung 3.14). Ab
+  `beobachten`
+  bricht der Kern ab, wenn Lokalisierer oder Lageprüfung älter sind als das
+  Paket, ab `pruefen` auch bei altem Wächter oder `mission_manager`, ab
+  `suchen` auch bei einem Wächter oder Wiederfinden-Ablauf
+  (`relocalization_policy`) vor der Stufe `suchen`
+  (`STAND_WIEDERFINDEN`). Das Skript gibt dieselbe Stufe
+  an `raumfahrt_pruefen.py --vor-start` weiter und nennt sie in der Zeile zum
+  Zustand: `raumfahrt_pruefen.py --zustand --ohne-antrieb --wiederfinden
+  beobachten` (bzw. `pruefen`; mit `suchen` und Antrieb `--zustand --antrieb
+  --wiederfinden suchen`). Das Werkzeug prüft, dass genau die verlangte Stufe läuft
+  (Schalter `continuous_pose_check` des Lokalisierers und Sender von
+  `/localization/pose_check_json`); mit `aus` (Vorgabe) gelten „nicht
+  deklariert oder false“ und kein Sender, die Ausgabe bleibt wie vor dem
+  Paket. Antwortet der Lokalisierer mit `aus` nicht binnen der Frist (etwa
+  während einer Vollscan-Suche), ist das nur ein HINWEIS, kein Grund; eine
+  höhere Stufe zeigt dann der Sender der Lageprüfung. Mit `beobachten` zeigt eine Zeile die letzte Probe (Urteil,
+  Rechenzeit, Alter, nie eine Lage); sie ist nie ein Grund, denn niemand
+  handelt danach. Mit `pruefen` verlangt das Werkzeug dazu die Schalter von
+  Wächter (`continuous_pose_check`, `unbidden_motion_watch`) und
+  `mission_manager` (`report_localization_state`), genau
+  `localization_guard` als Sender von `/localization/continuity_epoch`, den
+  Wächter als mitlesenden Empfänger von `/cmd_vel_nav` (die
+  Fahrbefehlskette erwartet ihn dann zusätzlich, darunter ist er ein Grund)
+  und den `mission_manager` als Empfänger von `/localization/status_json`;
+  eine Zeile nennt Phase, Art der Freigabe und Grund des Wächters (nach
+  einem Verlust: nur ein Neustart gibt wieder frei) und die Zahl der
+  Bewegungen ohne Befehl im Schatten (nie ein Grund). Ohne den
+  Standortzustand des Wächters im Status, mit Antrieb (verlangt oder im
+  Netz; Entscheidung 3.8) oder mit einer niedrigeren, höheren oder
+  gemischten Einstellung: NICHT BEREIT. Vor dem Start sind ab `pruefen`
+  Wächter, Lokalisierungsvertrag (`localization_contract.py`, Halteregel
+  der Freigabe), Lageprüfung (`pose_check.py`, Urteile der Proben),
+  Lokalisierer (`global_scan_localizer.py`, bildet und sendet die Proben)
+  und Missionsregeln (`execution_policy.py`, Annahmeregel des
+  Missionsdienstes) Pflicht: anders gebaut als dieser Stand heißt NICHT
+  FREI; ab `suchen` auch `relocalization_policy.py`. Mit `aus` und
+  `beobachten` bleiben sie Hinweise.
+  `--vor-start --antrieb --wiederfinden pruefen` ist NICHT FREI (der Grund
+  nennt `--wiederfinden suchen` als Weg). Mit `suchen` verlangt das
+  Werkzeug dazu `auto_relocalization` des Wächters und im Status des
+  Wächters den Block des Wiederfinden-Ablaufs (fehlt er: NICHT BEREIT);
+  die Zeile zum Wächter nennt dann auch Fall, gescheiterte Suchaufträge und
+  den Rat je Phase. Eine weitere Zeile zählt die Zeilen des Wächters in der
+  Ausgabe des Starts (`WAECHTER_ZAEHLER`: „Wiederfinden: Freigabe
+  entzogen“, „Wiederfinden: Suchauftrag“, „Wiederfinden: Standort
+  wiedergefunden“, „Wiederfinden: braucht Hilfe“, „Lokale Kostenkarte
+  geleert“, „Lokale Kostenkarte nicht geleert“); sie ist nie ein Grund, eine
+  nicht geleerte Kostenkarte ist ein HINWEIS. Den Neustart nach fünf
+  Versuchen rät das Werkzeug mit `suchen` nicht mehr, wenn wirklich ein
+  Wächter der Stufe `suchen` läuft (`auto_relocalization` als `true`
+  gelesen, Block des Ablaufs ohne Fehler im Status): Der Wächter startet
+  den nächsten Suchauftrag selbst („kurz warten und noch einmal prüfen“);
+  läuft keiner (etwa Stufe `pruefen`), bleibt der Rat der Neustart;
+  braucht er Hilfe (Phase `needs_help`), heißt der Rat: Amadeus bei
+  laufendem Start an eine freie Stelle schieben und dabei etwas drehen, der
+  Wächter sucht dann selbst neu; sucht er nicht neu, Start beenden und neu
+  starten (Entscheidung vom 12.12.2026, KONZEPT 10.17; die Odometrie sieht
+  beim Schieben nur die Drehung). Vor dem Start ist ab `suchen` auch der
+  Wiederfinden-Ablauf (`relocalization_policy.py`) Pflicht; `suchen` mit
+  `--antrieb` ist frei. Mit `umsehen` verlangt das Werkzeug dazu
+  `allow_look_around` des Wächters, den Knoten `localization_look_around`
+  genau mit dieser Stufe (läuft er mit einer niedrigeren Stufe oder fehlt er
+  mit `umsehen`: NICHT BEREIT, auch ohne Antrieb), genau den Wächter als
+  Sender von `/localization/look_around_window` und genau den Knoten als
+  Sender von `/localization/look_around_json` (darunter niemand) und im
+  Status des Wächters den Block `look_around`; eine Zeile „Umsehen (Stufe
+  umsehen)“ nennt Fenster, Schritte und das letzte Ergebnis des Knotens mit
+  Grund (ein abgelehntes Fenster ist ohne `--heck-bestaetigt` der
+  Normalfall, kein Grund). Fehlt der Block oder meldet sich der Knoten
+  beim Wächter nicht frisch: NICHT BEREIT. Vor dem Start sind ab `umsehen`
+  auch Umsehen-Knoten (`localization_look_around.py`) und Drehbereich
+  (`turn_area.py`) Pflicht. Mit `aus`
+  fragt das Werkzeug auch Wächter und `mission_manager` nach ihren
+  Schaltern; „nicht lesbar“ ist dort ebenfalls nur ein HINWEIS (Beleg einer
+  höheren Stufe: Sender der Kennung, Empfänger `/cmd_vel_nav` bzw.
+  `/localization/status_json`).
 - **Anfahrzeit 100 ms (seit K-6c, 10.12.2026):** `start_raumfahrt.sh` gibt
   immer `hwt601_accel_ms:=100` weiter (die Startdatei hat als Vorgabe noch
   2000 ms; ohne Antrieb bleibt der Wert ungenutzt). Der ESS23-RS verteilt
@@ -659,7 +810,7 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Simulationszeit stünde am Roboter die Uhr, denn niemand sendet `/clock`,
   und Befehlsfristen liefen nie ab), jedes Thema genau einen Sender hat,
   die App genau die vorgesehenen Themen senden darf, der Startplatz ringsum
-  0,50 m frei ist und die Ausgabe des Starts seit dem Start keine abgelehnte
+  0,20 m frei ist (KONZEPT 10.21) und die Ausgabe des Starts seit dem Start keine abgelehnte
   Änderung am Glätter zeigt (übernächster Punkt). Ohne Antrieb sind unbekannte
   Knoten und eine nicht lesbare Ausgabe des Starts nur ein Hinweis, mit
   Antrieb ein Grund. Es gibt keine Koordinaten aus.
@@ -731,10 +882,21 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   Antrieb ein Grund („nicht prüfbar“), ohne Antrieb ein Hinweis. Darum immer
   mit `--log` starten, wie oben.
 - **Regel 50 cm** (Entscheidung des Projektinhabers vom 10.12.2026, vorher
-  60 cm): Fahrziel und Startplatz brauchen ringsum 0,50 m Freiraum; ein Halt
-  des Kollisionsmonitors sperrt auch das Drehen (überstrichener Ring bis
+  60 cm): Fahrziele brauchen ringsum 0,50 m Freiraum; ein Halt des
+  Kollisionsmonitors sperrt auch das Drehen (überstrichener Ring bis
   0,50 m, Nav2 hält bis 0,15 m neben dem Ziel). App und `raumauftrag.py`
   lehnen engere Fahrziele ab.
+- **Startplatz 20 cm** (Entscheidung des Projektinhabers vom 14.12.2026,
+  KONZEPT 10.21): Am Startplatz genügen 0,20 m auf der Karte; Laserpunkte
+  im Drehbereich (bis 0,50 m) sind nur ein Hinweis. Unter 0,50 m kann der
+  Kollisionsmonitor das Drehen auf der Stelle sperren, unter 0,39 m bzw.
+  0,26 m können vordere bzw. hintere Ecken beim Drehen anstoßen.
+- **HWT-Verlauf** (`--zustand`, seit 14.12.2026): Zustand der HWT-Prüfung,
+  Zahl der HOLDs, erster und letzter Fehler mit Verstößen, Zustand des
+  Kreiseltreibers und Merkmale der Räder. Ein HOLD seit dem Start ist nur
+  ein Hinweis; in der Raumfahrt gibt das Fahrtor danach nach 1 s Stillstand
+  ohne Fahrt wieder frei (KONZEPT 10.22, Grund solange
+  `awaiting_idle_at_rest`).
 - **Umfahren (Schritt a, seit 10.12.2026; KONZEPT 10.11):** Der Planer
   sieht den Laser (auch die globale Kostenkarte, 2 Hz) und plant um neue
   Hindernisse auf Laserhöhe herum. Der Baum `navigate_to_pose_raumfahrt.xml`
@@ -784,7 +946,44 @@ python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft                 # nic
   sagt eine Zeile, ob sich Amadeus ohne Mission bewegt hat: „Vor der
   Mission: Befehle ≠0 auf /cmd_vel N, Weg … m“ (bis eine laufende Mission
   zu sehen war) oder „Ohne Mission (ganze Beobachtung): …“.
-- **Nach einem Halt des Kreisel-Wächters (HOLD)** hilft nur ein Neustart.
+- **Enge Türen:** `--einparken` (KONZEPT 10.32) und `--annaeherung` (nur
+  damit, KONZEPT 10.40); beide Vorgabe aus, Texte und Prüfungen wie bei den
+  Schaltern oben.
+- **Selbst heilen, selbst weiterfahren, Standort selbst suchen** (seit
+  22.12.2026, KONZEPT 10.42; drei Schalter, Vorgabe aus, mit und ohne
+  `--antrieb`; Prüfwerkzeug und Startskript nehmen dieselben Optionen):
+  - `--sensorheilung`: Setzen Kreisel oder Radsensoren aus, hält das Fahrtor
+    wie bisher sofort an. Sind sie 1 s gesund (ab dem dritten Halt in 60 s:
+    5 s), geht die laufende Raumfahrt weiter; keine Sperre bis zum Neustart.
+    Schwiegen die Motoren länger als 3 s (Not-Halt am Gerät), auch schon
+    beim Start, fährt nur ein neuer Auftrag. Ohne die Option gilt weiter:
+    Beim dritten Halt der Radsensoren hilft nur ein Neustart.
+    `--zustand` zeigt „Selbstheilung der Sensoren: seit dem Start N-mal von
+    selbst erholt; …“ und „letzter Halt …“.
+  - `--weiterfahren` (nur mit `--sensorheilung`, `--bewegung-scharf` und
+    Wiederfinden ab `pruefen`): Gibt Nav2 auf, bleibt der Raumauftrag
+    bestehen, außer jemand bewegt Amadeus von Hand. Er
+    wartet im Stand (Phase `wartet`, das Tor lässt dann nichts durch), löscht
+    alte Marken im Umkreis von 0,6 m aus der lokalen Kostenkarte und schickt
+    dasselbe Ziel wieder los, höchstens 3 min ohne Fortschritt. **Bleibt er
+    in einer laufenden Fahrt stehen, kann er jederzeit wieder losfahren.**
+    NOT-AUS und „Fahrt abbrechen“ beenden sie. `--zustand` zeigt
+    „Weiterfahren: …“. Der mission_manager liest dafür `/cmd_vel` nur mit;
+    die Werkzeuge kennen ihn dort als Mitlesenden.
+  - `--wiederfinden selbst --heck-bestaetigt`: Kennt Amadeus seinen Standort
+    nicht, dreht er sich um 90° oder fährt 0,15 bis 0,30 m gerade vor und
+    sucht neu, **auch gleich nach dem Start und ohne Auftrag** (höchstens
+    dreimal von jeder Art, nie rückwärts; neue Bewegungen gibt es erst, wenn
+    der Standort danach 30 s am Stück bestätigt war); danach sucht er im
+    Stand alle 30 s weiter. Der Laser sieht nur eine Ebene etwa 75 cm über dem
+    Boden: nichts Niedriges und niemand dicht um ihn, Ladekabel abgezogen.
+    **Nach NOT-AUS, „Fahrt abbrechen“ oder Not-Halt am Gerät bewegt er sich
+    erst wieder mit einem neuen Raumauftrag;** bis dahin sucht er nur im
+    Stand (`--zustand`: „Hinweis: Nach … sucht Amadeus seinen Standort nur
+    im Stand“). Mit dieser Stufe läuft der Glätter schon vor dem ersten
+    Standort (sonst käme keine dieser Bewegungen an).
+- **Nach einem Halt des Kreisel-Wächters (HOLD)** hilft ohne
+  `--sensorheilung` oft nur ein Neustart.
 - **Simulation:** `tools/simulation/README_RAUMFAHRT.md` (echter Kern unter
   Jazzy, synthetische Wohnung).
 
@@ -949,6 +1148,25 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   Werkzeugen (`BEOBACHTER`); als Sender oder Kunde einer Aktion zählt er
   weiter als fremd. Die Aufzeichnung enthält Karte, Scans und Lage: **nur
   lokal**, nie ins Repository.
+  Seit K-6v holt er die Nachrichten alle 20 ms ohne Executor ab, läuft mit
+  Priorität „nice 10“ und legt sie mit der **Zeit des Senders** ab (vorher
+  Zeit des Empfangs). Mit den Raten aus K-6v braucht er hier 4 statt 19 %
+  eines Kerns (Cloud-Rechner; am Jetson noch zu messen), und sein eigener
+  Rückstand erscheint nicht mehr als Lücke der Befehlskette. Was vor seinem
+  Beginn gesendet wurde (`/map`, `/tf_static`), zählt ab Empfang.
+- **Lücken und Selbsthilfe (Stand „raumfahrt_messung 11“, 21.12.2026).**
+  Im Kopf steht je Glied der Befehlskette, wie oft über 0,2 s nichts kam und
+  ob dabei die Aufzeichnung hing (`/odom` kam ebenfalls verspätet an) oder
+  der Sender stockte; das gilt auch für alte Aufzeichnungen. Darunter steht
+  der **Nachlauf nach einem Halt des Fahrtors**: wie lange `/cmd_vel` noch
+  fährt, nachdem das Tor auf null ging (Median, 90 %, größter Wert, Zahl über
+  0,6 s). In der Simulation 0,3 s, auf dem überlasteten Rechner dreimal bis zu
+  1,1 s. Dazu, gezählt
+  aus den Logzeilen (KONZEPT 10.42): warum eine Raumfahrt wartete, wie oft
+  sie von selbst wieder losfuhr, Sensorhalte und ihre Lösung, Umsehen
+  (gedreht, vorgefahren). Eine Fahrt von Nav2, die denselben Auftrag
+  fortsetzt, trägt „Fortsetzung desselben Auftrags (Versuch n)“. Berichtigt:
+  Ein Abschnitt kürzer als 4 s brach die Auswertung ab (K-6v, Lauf 3).
 - **Auswerten** liest die fertige Aufzeichnung zweimal (erst TF, Odometrie,
   Baumlog, Wege; dann Scans und Kostenkarten nur, wo nötig). Je Fahrt
   (aus dem Baumlog, Wurzel „Raumfahrt“; das Ende der letzten Fahrt schreibt
@@ -987,6 +1205,13 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     Lokalisierung zählen ab ihrem Zeitstempel (ab dann nutzt tf2 sie; AMCL
     stempelt 1 s in die Zukunft). Der Zielpunkt des Reglers wie RPP:
     erster Wegpunkt mindestens 0,4 m entfernt, auf 0,4 m gelegt.
+  - **Sprünge von map->odom** heißen seit Auswertung 5 so (vorher
+    „Sprünge der Lokalisierung“): Sie wachsen mit dem Abstand vom Ursprung
+    der Odometrie, auch bei reiner Gierkorrektur (K-6k). Daneben steht jede
+    Änderung umgerechnet auf die Lage von Amadeus (dieselbe
+    odom->base_link beim Empfang mit der alten und der neuen map->odom);
+    „Lage von Amadeus sprang in den 2 s davor“ zählt diese umgerechneten
+    Sprünge.
 - **Auswertung 2 (11.12.2026, nach K-6f: ein Weg, keine Neuplanung, trotzdem
   1253° Drehen):** je Fahrt zusätzlich die Form des ersten Wegs (Länge,
   Luftlinie, Knicke auf 0,2 m, Umkehr; Abstand zur nächsten tödlichen Zelle
@@ -999,6 +1224,10 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
   (Vorzeichen, Verhältnis, Verzug; RPP begrenzt seine Beschleunigung mit
   `/odom`) und den Takt des Reglers (Abstand der `lookahead_point` beim
   Empfang). Alles relativ zu Amadeus oder zum Weg, keine Koordinaten.
+  Seit Auswertung 5 rechnen Bahn und Ziel nur mit den eigenen Wegen der
+  Fahrt (K-6k: ohne eigenen Weg nahmen sie den der vorigen Fahrt): Ohne
+  eigenen Weg steht „Bahn und Ziel: kein eigener Weg in dieser Fahrt“, und
+  die Sekunden vor dem ersten eigenen Weg zählen nicht (steht dabei).
 - **Auswertung 3 – Befehlskette (11.12.2026, nach K-6h: der Servo wechselt
   die Richtung auch im Lauf; was Nav2 befahl, war nie gemessen):** Der
   Aufzeichner liest dafür zusätzlich `/cmd_vel_nav_raw` (Regler),
@@ -1105,7 +1334,9 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     Nähe (± 0,5 s) kein Fahrbefehl ≠ 0 lag. Mehr als 2 cm oder 5°: „BEWEGT
     OHNE BEFEHL“ (von Hand gedreht; reines Verschieben mit stehenden Rädern
     sieht die Odometrie nicht). Ohne aufgezeichnetes `/cmd_vel` (vor K-6i)
-    steht „Fahrbefehle nicht aufgezeichnet“, ohne Urteil.
+    steht „Fahrbefehle nicht aufgezeichnet“, ohne Urteil. Seit Auswertung 5
+    mit Zeitpunkt (erster bis letzter solcher Abtastwert, in Sekunden der
+    Aufzeichnung und nach Beginn der Pause).
   - **Log je Fahrt:** Zeilen „collision ahead“ (der Regler schreibt 20 je
     Sekunde, es sind keine Ereignisse), „Controller patience exceeded“,
     „kein Weg“ des Planers, NavFn „legal potential“ und die Halte des
@@ -1114,7 +1345,12 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     Ende (oder bis zum Start der nächsten), die Pause von dort bis zum
     nächsten Start. Dazu alle Zeilen des Wächters (`localization_guard`);
     Zahlen bleiben dort nur stehen, wenn direkt eine Einheit folgt, alles
-    andere wird ersetzt (könnte eine Lage sein).
+    andere wird ersetzt (könnte eine Lage sein). Seit Auswertung 5 auch die
+    NOT-AUS-Zeilen (`mission_manager`, „NOT-AUS: …“) je Fahrt in der
+    Logzeile und als eigener Abschnitt „NOT-AUS im Log“ mit Ort („in Fahrt
+    N, … s nach ihrem Start“, nach denselben Logfenstern); jede Gruppe der
+    Warnungsliste nennt, wo sie auftrat (bis drei Zeilen einzeln, sonst
+    „in Fahrten …, zwischen den Fahrten …“).
   - **Kein Weg gegen das Kostenkartenbild:** Zu jeder Warnung „failed to
     generate a valid path to (x, y)“ (Humble; unter Jazzy „failed to plan
     from … to (x, y)“; das Ziel bleibt intern) das letzte Bild der globalen
@@ -1147,22 +1383,531 @@ python3 tools/kartierung/raumfahrt_messung.py auswerten DIR/aufz --json DIR/mess
     verlangt, fehlt hier. Bei „eindeutig“ ist der Abstand des Treffers zur
     Lage auf der Karte der Versatz; bei „NICHT eindeutig“ steht nur „bester
     Kandidat … nicht als Versatz lesbar“. Dazu der Freiraum der Karte an
-    der Lage: Unter 40 cm lässt die Suche diese Stelle gar nicht zu (in
-    einer Tür oder dicht an einer Wand findet sie Amadeus auch ohne
-    Versetzen nicht). Die gefundene Lage selbst wird nicht ausgegeben.
-    Braucht die geladene Umgebung des Releases; `--ohne-vollscan` lässt es
-    weg.
+    der geglaubten Lage: Unter 40 cm lässt die Suche diese Stelle gar nicht
+    zu (steht Amadeus wirklich dort, etwa in einer Tür, findet sie ihn dort
+    nicht). Nach einem Versetzen sagt die geglaubte Lage nichts über den
+    wahren Ort; darum steht seit Auswertung 5 auch der Freiraum am Treffer
+    (am besten Kandidaten) dabei, und die Werte beider Scans mit ihrem
+    Urteil („nicht eindeutig“ mit bestandenen Werten des letzten Scans hieß
+    in K-6k: der frühere Scan bestand nicht). Die gefundene Lage selbst wird
+    nicht ausgegeben. Braucht die Bausteine aus `src/robot_navigation`
+    dieses Stands (seit Auswertung 5 aus dem Quelltext, wie
+    `raumfahrt_pruefen.py`); `--ohne-vollscan` lässt es weg.
+- **Auswertung 5 – Lageprüfung nachgerechnet, Bewegung ohne Befehl
+  (11.12.2026, nach K-6k, Paket Wiederfinden):** Die Regel der laufenden
+  Lageprüfung lässt sich so an einer Aufzeichnung prüfen, ohne dass etwas
+  fährt (Entscheidung des Integrators 3.7). Kopfzeile „Stand der
+  Auswertung raumfahrt_messung 5“ (steht wörtlich im Quelltext).
+  - **Nachgerechnet** mit `robot_navigation.pose_check` und der Halteregel
+    `localization_contract.PoseCheckHold` aus diesem Stand, genau wie der
+    Lokalisierer mit `continuous_pose_check` (Vorgaben gleich, ein Test
+    vergleicht sie mit `global_scan_localizer.py`): alle 0,5 s (Zeit des
+    Empfangs) die jüngste empfangene map->odom (nie interpoliert; Stempel
+    höchstens 1,5 s neben der Zeit) und die jüngste `/amcl_pose` mit der
+    Odometrie zu ihrem Stempel; eine Probe nur, wenn map->odom zu dieser
+    Pose gehört (`pose_basis_agrees`), sonst „ausgesetzt“ mit Grund; dann
+    der jüngste Scan oder, fehlt die Odometrie zu seinem Stempel, der
+    vorige (je höchstens 0,75 s alt, Stempel größer als der zuletzt
+    geprüfte). Odometrie nur, wie tf2 sie zur Taktzeit hätte (Abtastwerte
+    bis zur Taktzeit, Empfang ≈ Stempel, nie aus der Zukunft), Karte mit
+    der Gier ihres Ursprungs. Ein Test spielt dieselben Eingänge in den
+    Lokalisierer und in die Nachrechnung und verlangt je Takt dasselbe
+    Urteil. **Berichtigt mit Stand 8 (14.12.2026):** Liegt der Stempel der
+    jüngsten AMCL-Pose vor der ersten aufgezeichneten Odometrie (AMCL sendet
+    nur nach Bewegung; im Stand kommt die jüngste Pose oft nur als dauerhafte
+    Nachricht beim Abonnieren), gilt die Odometrie, aus der AMCL map->odom
+    gebildet hat: map->odom⁻¹ ∘ Pose, mit der ersten nach der Pose
+    empfangenen map->odom. So rechnet auch der Lokalisierer, der die
+    Odometrie beim Empfang der Pose aufgelöst hat und bis zur nächsten Pose
+    behält. Vorher setzte die Nachrechnung dort aus („Odometrie zum Stempel
+    der AMCL-Pose fehlt“: Standaufnahme K-6l 117 von 117, Erproben 2223 von
+    3088, K-6j 722 von 3061). Weiter ausgesetzt bleibt eine Probe, wo es auch
+    der Lokalisierer wäre: map->odom änderte sich seit der Pose („gehört
+    nicht zur jüngsten AMCL-Pose“), nach der Pose kam noch keine map->odom,
+    oder der Stempel einer Pose aus der Aufzeichnung ist neuer als die
+    Odometrie. Die Zusammenfassung nennt „Odometrie zum Stempel der
+    AMCL-Pose aus map->odom zurückgerechnet …: N Proben, davon gewertet M“.
+    Ein zweiter Test spielt die Pose nur dem Lokalisierer vor der
+    Aufzeichnung zu und verlangt je Takt dasselbe Urteil. Grenzen des
+    Starts 0,85 / 85 % / 400 Punkte, Toleranz 0,30 m / 12°. Je Fahrt und
+    Pause: Urteile (bestätigt, davon direkt, gestützt, nicht prüfbar,
+    widerlegt, ausgesetzt), die Halteregel (frei, gesperrt nach Art,
+    verloren ab), Verluste (zwei widerlegte Proben in Folge; ausgesetzt und
+    nicht prüfbar beenden die Folge nicht) und die häufigsten Gründe. Die
+    Halteregel beginnt mit der Aufzeichnung (zwei bestätigte Proben geben
+    frei) und bleibt nach einem Verlust gesperrt wie Stufe a allein; die
+    Verluste zählen dagegen jede neue Folge, damit Fehlalarme auch nach
+    einem ersten Verlust sichtbar bleiben. Rechenzeit je Probe auf dem
+    Rechner der Auswertung (Median, 95 %, höchstens; bei falscher Lage bis
+    etwa 0,1 s je Probe, hier gemessen); `--ohne-lagepruefung` lässt es weg.
+  - **Bewegung ohne Befehl** mit der Regel des Pakets
+    (`relocalization_policy.UnbiddenMotion`) aus `/odom` (Lage und
+    Geschwindigkeit, Zeit des Empfangs) und dem Ausgang des Fahrtors
+    (`/cmd_vel_nav`, auch Nullen), über die ganze Aufzeichnung, **auch
+    während der Fahrten** (dort fehlte die Nachrechnung nach K-6k).
+    Auslösungen bis zur Ruhezeit der Regel (2,0 s) auseinander sind eine
+    Bewegung. Je Bewegung: Ort, Zeitpunkt, Drehung, Weg und die Zeit bis
+    zur ersten widerlegten Probe und bis zum Verlust, gerechnet ab der
+    letzten bestätigten Probe vor der Auslösung (Tragen sieht die
+    Odometrie nicht; „widerlegt“ kann darum vor der Auslösung liegen).
+  - **Fehlalarme:** Fahrten und Pausen „ohne Anlass“ (vor ihnen keine
+    Bewegung ohne Befehl zwischen den Fahrten) mit Verlust. Den wahren Ort
+    kennt das Werkzeug nicht; Wandtrefferquote und Vollscan-Suche stehen
+    daneben. Reines Verschieben ohne Drehung bei stehenden Rädern bleibt
+    unsichtbar und kann eine Fahrt fälschlich „ohne Anlass“ lassen.
+  - **Aufgezeichnet:** Lief der Lokalisierer mit `wiederfinden` ab
+    `beobachten`, liest die Auswertung `/localization/pose_check_json`
+    mit: Urteile, Verluste und Rechenzeit am Roboter je Abschnitt und der
+    Vergleich mit der Nachrechnung an denselben Scans (gleicher
+    Scanstempel; die Takte sind nicht gleich, darum nur ein Teil der
+    Proben). Gelesen werden nur Urteil, Weg, Grund, Rechenzeit, Stempel und
+    Generation, nie `pose` oder `best`. Der Aufzeichner liest das Thema
+    seit Auswertung 5 mit („best effort“, flüchtig; 17 Themen); ohne
+    Sender (Stufe `aus`) steht im Bericht „nicht aufgezeichnet: Sie sendet
+    nur mit wiederfinden ab beobachten“, kein „FEHLT“.
+  - Ein Fehler in einem Teil der Auswertung 5 kostet wie in Auswertung 4
+    nicht den Bericht; er steht unter „FEHLER in der Auswertung 4 …“ mit
+    dem Namen des Teils.
+- **Auswertung 6 – Freikommen, was wäre gewesen (Teil A, Paket
+  Freikommen):** je Halt in einer Fahrt (Stillstand ab 1 s) der Rückweg
+  nach der geraden Spurregel (`freikommen_spur`), der Anlass wie der Knoten
+  `freikommen`, Laserpunkte im Haltebereich und im Rand, Vorschau; ohne
+  Stetigkeit und Lage gerechnet, also eine obere Schranke.
+- **Auswertung 6 Teil B – beide Regeln an echten Halten (13.12.2026,
+  Folgepaket „Spur rückwärts“, Entwurf 7.2 P-G1):** Je Halt zusätzlich die
+  gebogene Spur aus `robot_navigation/freikommen_weg.py` (dieses Stands,
+  aus dem Quelltext; im Produkt lädt sie noch niemand): Abschnitt
+  (Gehäuseweg bis 0,40 m, Lesart A; für die Frist des Baums gekürzt),
+  Drehanteil, Achsweg, Stückwechsel und das Ergebnis mit denselben
+  Vorbedingungen wie Teil A plus StopVorne und Punkte im Gehäuse entlang
+  des Wegs (`wuerde_belegt`, `weg_belegt`). Dazu wie Amadeus vor dem Halt
+  fuhr: auf der Stelle gedreht seit dem letzten Fahrstück (gerade oder
+  Bogen, ab 5 cm Achsweg; Entwurf 4 „gedreht seit dem letzten geraden
+  Stück“; eine Drehung vor einer geraden Anfahrt zählt hier nicht, kurzes
+  Vorrücken beim Ausrichten schon), und in den letzten 0,4 m Gehäuseweg
+  auf der Stelle gedreht (Grad, auch netto; auch vor einer geraden
+  Anfahrt), Bogenhalbmesser beim Fahren, Pendeln (Wechsel der
+  Drehrichtung ab 1°) und Stückwechsel; und ob die Drehung, die der Regler
+  wollte (auf seinen Zielpunkt), nach dem erlaubten Rückweg frei wäre: jede
+  Rasterstelle (3 cm) des Drehbereichs der gepolsterten Kontur nach der
+  jüngsten Auskunft aus den Scans der letzten 10 s (Punkt: belegt; ein
+  Strahl reicht weiter, nicht im Mastsektor: frei) oder, ohne Auskunft,
+  frei, wenn das Gehäuse eben dort war. Mehr als 3 Punkte: „nein“; eine
+  Stelle ohne jede Auskunft: „nicht bestimmbar“ (mit Anteil). Die Spur
+  nimmt jede Odometrienachricht einer Fahrt auf, Drehlagen nur nach einer
+  Drehung des Fahrtors (`/cmd_vel_nav`) gleichen Vorzeichens; Räder gegen
+  Kreisel aus `/fusion/hwt601/wheel_odom_raw` oder den Encoderständen in
+  `/base_hardware/state_json` (K-6i, K-6j), sonst ohne Drehprüfung (steht
+  im Bericht). Ohne `/cmd_vel_nav`: „Thema fehlt in der Aufzeichnung“.
+  Zusammenfassung als Zählungen (Ergebnisse je Regel, „nur mit der
+  gebogenen zugelassen“, Drehung danach frei, Klassen des Drehwinkels
+  seit dem letzten Fahrstück, Bogenhalbmesser, Pendeln, Stückwechsel).
+  Stand „raumfahrt_messung 6“.
+- **Auswertung 7 – Kreisel, Räder, eigene Laserpunkte (13.12.2026,
+  Entwurf 7.2 P-G3, P-G7):** (a) Gierdrift von `/odom` in Ständen ab 40 s
+  ohne Fahrbefehl (Ausgleichsgerade; größte über 40 s gleitend; Kreisel
+  roh im Mittel, wenn aufgezeichnet) und daraus ausdrücklich als
+  **Vorschlag** `SPUR_ALTER_S = min(25 s; 0,0019 rad / Drift − Frist)` für
+  die gebogene (Frist 16,5 s seit G1b, vorher 13,5 s) und die gerade Spur (16,1 s seit G1b, vorher 13,2 s); unter 5 s der
+  Hinweis aus Entwurf 2.3 (Reserve statt Kürzen). Übernommen wird nichts.
+  (b) Je Drehen auf der Stelle (ab 1 s und 5°) Kreisel, Räder, Verhältnis,
+  Unterschied, Weg von base_link in `/odom` je Grad, ob die vorläufige
+  Drehprüfung (0,3 × Drehung + 0,02 rad) ausgelöst hätte, und über die
+  Fahrten, wie oft sie die Spur geleert hätte. (c) Rauschen der Gier im
+  Stand und der Radgeschwindigkeiten im Stand und bei kleinem,
+  gleichbleibendem Befehl je Rad (`/cmd_vel`, bis 0,06 m/s, nach 0,5 s
+  Anlauf). (d) Laserpunkte je Scan im Stand im Umriss ohne Polster und im
+  Polster (2 cm), je auch ohne Mastsektor: größter Wert, Median, Anteil
+  der Scans mit mindestens einem Punkt. Ob die Umgebung dabei frei war,
+  prüft die Auswertung nicht, und die Zeile sagt das: Eigene Punkte
+  (P-G7) belegt nur die Standaufnahme bei freier Umgebung; an K-6i/K-6j
+  (Halte vor Türen und Wänden) können im Polster fremde Punkte liegen, im
+  Umriss ohne Polster nicht. Fehlt ein Thema, sagt der Teil
+  „Thema fehlt in der Aufzeichnung“. Stand „raumfahrt_messung 7“.
+- **Aufzeichner seit Auswertung 7:** 19 Themen; neu (nur hinzugefügt)
+  `/fusion/hwt601/wheel_odom_raw` (Räder, mit und ohne Antrieb) und
+  `/shadow/hwt601/imu/yaw_rate` (Kreisel roh, 100 Hz), beide „best effort“
+  und flüchtig. Die Kopfzeile „FEHLT“ nennt die beiden nicht (ältere
+  Aufzeichnungen haben sie nicht); die Auswertungen 6 Teil B und 7 sagen
+  es je Teil.
+- **Auswertung 6 Teil C – wann und woraus der Anlass entsteht (14.12.2026,
+  nach K-6l, KONZEPT 2.24 und 10.20 a; Prüfung P5 des Entwurfs
+  Freikommen):** An der Küchentür (K-6j, Ende Fahrt 8) hätte die gerade
+  Spurregel 0,40 m erlaubt, Teil A fand aber „keine_engstelle
+  (kein_halt)“. Teil A rechnet den Anlass 2 s nach Beginn des Stillstands;
+  der Knoten `freikommen` rechnet ihn, wenn der Baum ihn fragt: FollowPath
+  scheitert („Controller patience exceeded“), der Weg ist gültig, der
+  innere RecoveryNode `RaumfahrtMitWarten` scheitert, und der äußere ruft
+  BackUp (`navigate_to_pose_raumfahrt_freikommen.xml`). Dann ruft der
+  Knoten im Takt von 20 Hz `freikommen_befund.anlass`, sobald Amadeus
+  0,3 s steht (bis zum ersten Takt nach 2 s), mit seinem Befehlsverlauf (Zeit des
+  Empfangs je Nachricht auf `/cmd_vel_nav_raw` und `/cmd_vel_nav`,
+  gelöscht bei einem Fahrtbeginn) und „bewegt“ aus der Odometrie (alle
+  0,1 s gemerkt, Fenster 10 s + 1 s). Teil C bildet genau das nach
+  (`FreikommenLesung`; ein Test spielt dieselben Eingänge in
+  `FreikommenAblauf` und verlangt denselben Anlass zum selben Takt) und
+  ruft Befehlsverlauf und `anlass()` des Befunds dieses Stands selbst auf.
+  Ereignisse: jede Zeile „Controller patience exceeded“ (mit dem nächsten
+  Scheitern von FollowPath im Baumlog, −0,5 bis +2 s), jedes Scheitern von
+  FollowPath ohne Zeile (etwa am Fortschrittsprüfer) und jede Frage des
+  Baums ohne beides (etwa nach „kein Weg“); die Frage des Baums ist das
+  Scheitern von `RaumfahrtMitWarten` bis 1 s danach (kommt sie nicht,
+  wartete der Baum bei ungültigem Weg). Je Ereignis:
+  - Regler (`/cmd_vel_nav_raw`) in den 4 s davor: Nachrichten, davon
+    null, Nullfolge am Ende (Anzahl, Dauer von der ersten bis zur letzten
+    Null wie `null_s`), längste Nullfolge, Lücken über 0,1 s mit Beginn und
+    Länge („bis zum Ereignis“, wenn danach nichts kam), Alter der letzten
+    Nachricht und der letzten ungleich null; Klasse: „sendete null“,
+    „schwieg nach Null“, „fuhr bis zuletzt“, „schwieg nach Fahrt“ (letzte
+    Nachricht älter als 0,3 s wie in der Befehlskette), „kein Befehl in
+    4 s“; dazu die Reglerbefehle bis 1 s danach. Null der Aufgabe: Gibt der
+    Regler auf, schreibt Nav2 Humble (controller_server) zuerst die
+    Fehlerzeile, sendet dann genau eine Null und beendet erst danach
+    FollowPath. Diese Null liegt also vor dem Scheitern im Baum und, je nach
+    Empfang, kurz vor oder nach der Zeile. Eine einzelne Null höchstens
+    0,1 s vor dem Ereignis, davor Fahrt (oder nichts) oder eine Lücke über
+    0,3 s, zählt nicht zur Klasse; die Zeile heißt dann etwa „schwieg nach
+    Fahrt, dann Null der Aufgabe“ und nennt das Alter der Nachricht davor.
+    Folgt sie auf eine Nullfolge, gehört sie zur Folge. Zählung, Nullfolgen,
+    Lücken und Alter bleiben roh (mit ihr), ebenso der Anlass: Der Knoten
+    liest die Null mit (zuletzt null);
+  - Fahrtor (`/cmd_vel_nav`) im selben Fenster, gleich gezählt;
+  - Bewegung laut `/odom` (Weg, Drehung), Stillstand wie der Knoten,
+    Zeilen „collision ahead“ im Fenster;
+  - Anlass zum Ereignis und 0,2 / 0,5 / 1,0 s danach, je mit seinen
+    Eingängen (Nullfolge, Alter, Tor gesperrt, bewegt, zuletzt Fahrt), und
+    „wie der Knoten“ zum ersten Takt nach der Frage mit 0,3 s Stillstand
+    (sonst „kein_stillstand“ im ersten Takt nach 2 s, also bei 2,05 s: Der
+    Knoten gibt erst auf, wenn mehr als 2 s vergangen sind, und prüft in
+    diesem Takt zuerst noch den Stillstand);
+  - der Anlass, den Teil A am selben Halt rechnete (mit Beginn des Halts
+    und Zeitpunkt relativ zum Ereignis), und die gerade Spurregel wie in
+    Teil A zum Ereignis.
+  Zusammenfassung als Zählung (Quellen, Klassen ohne die Null der Aufgabe,
+  wie oft sie vor dem Ereignis abgetrennt wurde, Nullfolgen ab 1,25 s,
+  Anlässe je Zeitpunkt, wie der Knoten, wie Teil A, Spurregel erlaubt).
+  Nicht nachgebaut: Frische der Eingänge, Stand des Fahrtors, Haltebereich
+  und Rand (die zeigt Teil A). Den Fahrtbeginn erkennt der Knoten am
+  Missionsstatus, Teil C am Baumlog (der Missionsstatus ist nicht
+  aufgezeichnet). Ohne Baumlog nur die Zeilen, Takt ab der Zeile. Ohne
+  `/cmd_vel_nav_raw` und `/cmd_vel_nav`: „Thema fehlt in der
+  Aufzeichnung“. Nur Zahlen, keine Uhrzeiten. Stand „raumfahrt_messung 8“.
+- **Rückweg wie das berichtigte Fahrtor (Stand „raumfahrt_messung 10“, 14.12.2026).**
+  Teil C rechnet die gerade Rückfahrt seit f62ed4b wie das Fahrtor: nur so weit, wie die
+  Eckenprüfung auf der geraden Rückfahrt jede Ecke innerhalb
+  `freikommen_gleichlauf.ECKE_MAX_M` hält (`rueckweg_m(..., ecke_max_m=...)`). Aus einem
+  Bogen kommend ist der Rückweg damit kürzer oder null (spur_zu_kurz); gerade angefahren
+  unverändert. Befund dazu: Freikommen-Reihe auf G4 (KONZEPT 2.29).
+- **Neuer Auslöser je Halt (Stand „raumfahrt_messung 9“, KONZEPT 10.23).**
+  Teil A nennt je Halt „neuer Auslöser ja/nein/nicht beurteilbar (Monitor
+  hält vorn: …, Nav2 will fahren: …, letzter Reglerbefehl vor … s)“ und in
+  der Kopfzeile „neuer Auslöser (Kollisionsmonitor hält vorn, Nav2 will
+  fahren; KONZEPT 10.23) erfüllt N“. Monitor hält vorn: mehr als 3 Punkte
+  im Haltebereich; Nav2 will fahren: letzter Reglerbefehl ungleich null,
+  höchstens 1 s alt. Nur nachgerechnet; der Knoten freikommen nutzt ihn
+  noch nicht.
+- **Teil D: Annäherung statt Halt (Weg B, KONZEPT 10.23).** Je Halt, was
+  der Kollisionsmonitor durchgelassen hätte, wenn vorn statt des
+  Haltebereichs StopVorne (Aktion `stop`, jede Bewegung null) die Aktion
+  `approach` mit der gepolsterten Kontur wirkte: für den letzten Befehl von
+  Nav2, links und rechts drehen (0,2 rad/s), gerade zurück (0,036 m/s) und
+  vorwärts (0,05 m/s) je „frei“, „Halt“ oder „gebremst auf … %“.
+  Nachgerechnet wie `nav2_collision_monitor` 1.1.20 (Humble, Stand des
+  Roboters): `Polygon::getCollisionTime`, `projectState`, `transformPoints`
+  und `isPointInside` Zeile für Zeile, Vorgaben 2,0 s voraus, Schritt
+  0,1 s, ab 3 Punkten (statisch) bzw. mehr als 3 (unterwegs). Kopfzeile
+  „Freikommen, Annäherung statt Halt (Auswertung 6, Teil D; …)“. Nur
+  nachgerechnet.
+- **Aufrufe am Jetson für Teil C und die Berichtigung (K-6j, K-6i; ohne
+  Antrieb, kein Start).** Kein Build nötig: Die Auswertung lädt Befund
+  und Spurregel aus dem Quelltext (`src/robot_navigation`); der Test gegen
+  den Knoten lädt `robot_navigation.freikommen` (braucht die geladene
+  ROS-Umgebung). Kein Fahrziel, kein Antrieb. K-6j und K-6i nacheinander,
+  nie zwei Auswertungen zugleich.
+
+  ```bash
+  cd ~/roboter_worktrees/selbstheilung-v2 && git pull --ff-only
+  grep -c 'Stand der Auswertung raumfahrt_messung 11' tools/kartierung/raumfahrt_messung.py  # 1
+
+  # Tests MIT geladener ROS-Umgebung (ohne sie fehlen rosbag2_py und die
+  # Nachrichtentypen – dann nicht weiter)
+  source ~/roboter_worktrees/k6j.env && cd ~/roboter_worktrees/selbstheilung-v2 && \
+  env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q \
+      -p no:cacheprovider tools/kartierung/test_raumfahrt_messung.py \
+      tools/kartierung/test_raumfahrt_messung_freikommen.py \
+      tools/kartierung/test_raumfahrt_messung_teilc.py 2>&1 | tail -3
+  # erwartet: keine Fehlschläge, genau 1 übersprungen (der echte Aufzeichner,
+  # nur mit RAUMFAHRT_ROS_TEST=1); in der Cloud unter Jazzy 178 bestanden.
+  # 3 übersprungen heißt: robot_navigation.freikommen ließ sich nicht laden
+  # (Test gegen den Knoten fehlt) – berichten, Auswertung trotzdem rechnen.
+
+  # Teil C und Auswertung 5 an K-6j (mit Lageprüfung: zeigt die Berichtigung)
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+  nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" \
+      --json "$D/messung8.json" --ohne-vollscan \
+      > "$D/messung8_roh.txt" 2>&1 < /dev/null &
+  echo $! > "$D/messung8.pid"
+  # warten (diesen Block höchstens viermal; kein zweiter Start), dann nur
+  # Kopfzeile, Teil A, Teil C und die Zusammenfassung der Auswertung 5 lesen
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+  Q=$(cat "$D/messung8.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+    grep -v "^\[" "$D/messung8_roh.txt" | sed "s|$HOME|~|g" | sed -n '1p;
+      /^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, wann der Anlass entsteht/,/^$/p;
+      /^Lageprüfung und Bewegung ohne Befehl, ganze Aufzeichnung/,/^$/p'; fi
+
+  # erst wenn K-6j fertig ist: dasselbe an K-6i (Drehgrenze damals 2,0 – nur
+  # für Auswertung 3; Prüfordner des K-6e-Stands)
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
+  nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --drehgrenze 2.0 \
+      --json "$D/messung8.json" --ohne-vollscan \
+      > "$D/messung8_roh.txt" 2>&1 < /dev/null &
+  echo $! > "$D/messung8.pid"
+  # warten (höchstens viermal), dann dieselben Teile aus K-6i lesen
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
+  Q=$(cat "$D/messung8.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+    grep -v "^\[" "$D/messung8_roh.txt" | sed "s|$HOME|~|g" | sed -n '1p;
+      /^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, wann der Anlass entsteht/,/^$/p;
+      /^Lageprüfung und Bewegung ohne Befehl, ganze Aufzeichnung/,/^$/p'; fi
+  ```
+
+  Erwartung: Die erste Zeile endet mit „Stand der Auswertung
+  raumfahrt_messung 11“ (seit 21.12.2026; vorher 10, davor 9). Teil C beginnt mit „Freikommen, wann der Anlass
+  entsteht (Auswertung 6, Teil C; …): N Ereignis(se): …“ und hat je
+  Ereignis sieben Zeilen („Ereignis k (Fahrt …)“, „Regler
+  (/cmd_vel_nav_raw) …“, „Fahrtor (/cmd_vel_nav) …“, „Bewegung (/odom) …“,
+  „Anlass: …“, „Wie der Knoten: …“, „Teil A: …“). In K-6j gehört der
+  Halt an der Küchentür zu Fahrt 8 (laut Auswertung 4 „collision ahead“
+  61, „Controller patience exceeded“ 1); dessen Klasse des Reglers
+  beantwortet, ob er null sendete oder schwieg, und „Teil A: … gerechnet
+  bei …“ neben „Wie der Knoten: Takt …“, ob Teil A zum falschen Zeitpunkt
+  rechnete. Die Klasse steht ohne die Null der Aufgabe (die eine Null,
+  die Humble beim Aufgeben sendet); kam diese vor dem Ereignis an, heißt
+  die Klasse etwa „schwieg nach Fahrt, dann Null der Aufgabe“, und die
+  Zusammenfassung zählt sie unter „Null der Aufgabe vor dem Ereignis
+  abgetrennt“. In der Zusammenfassung der Auswertung 5 soll „Odometrie zum
+  Stempel der AMCL-Pose fehlt“ unter „Ausgesetzt“ nicht mehr (oder nur
+  noch selten) stehen; die Zeile „… aus map->odom zurückgerechnet …: N
+  Proben, davon gewertet M“ nennt, wie viele Proben die Berichtigung
+  betrifft (K-6j vorher 722 ausgesetzt). Läuft die Auswertung nach vier
+  Abfragen noch: kein Signal, berichten. Die Aufzeichnungen bleiben am
+  Jetson; in den Bericht kommen nur die Zeilen der Auswertung.
+- **Aufrufe am Jetson für die Prüfung ohne Antrieb (P-G1, P-G3, P-G7).**
+  Ausgeführt in K-6l (13.12.2026) mit Stand 7; heute steht im Quelltext
+  Stand 8 (die Zeile `grep -c` unten ergibt dann 0, die übrigen Aufrufe
+  gelten weiter). Kein Build nötig: Die Auswertung lädt `freikommen_weg`
+  aus dem Quelltext (`src/robot_navigation`). Kein Fahrziel, kein Antrieb.
+
+  ```bash
+  cd ~/roboter_worktrees/selbstheilung-v2 && git pull --ff-only
+  grep -c 'Stand der Auswertung raumfahrt_messung 7' tools/kartierung/raumfahrt_messung.py  # 1
+
+  # Tests MIT geladener ROS-Umgebung (ohne sie fehlen rosbag2_py und die
+  # Nachrichtentypen: 1 Fehlschlag, 37 übersprungen – dann nicht weiter)
+  source ~/roboter_worktrees/k6j.env && cd ~/roboter_worktrees/selbstheilung-v2 && \
+  env -u CYCLONEDDS_URI ROS_DOMAIN_ID=227 ROS_LOCALHOST_ONLY=1 python3 -m pytest -q \
+      -p no:cacheprovider tools/kartierung/test_raumfahrt_messung.py \
+      tools/kartierung/test_raumfahrt_messung_spur.py src/robot_navigation/test/test_freikommen_weg.py \
+      2>&1 | tail -3
+  # erwartet: keine Fehlschläge, genau 1 übersprungen (der echte Aufzeichner,
+  # nur mit RAUMFAHRT_ROS_TEST=1); in der Cloud unter Jazzy 245 bestanden
+
+  # P-G1 und P-G3 an K-6j (Fahrten mit Antrieb, Räder aus den Encoderständen).
+  # K-6j und K-6i NACHEINANDER, nie zwei Auswertungen zugleich (rund 0,9 GB
+  # und 0,2 GB Aufzeichnung).
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+  nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" \
+      --json "$D/messung7.json" --ohne-vollscan --ohne-lagepruefung \
+      > "$D/messung7_roh.txt" 2>&1 < /dev/null &
+  echo $! > "$D/messung7.pid"
+  # warten (diesen Block höchstens viermal; kein zweiter Start), dann nur die
+  # Teile 6, 6B und 7 aus K-6j lesen
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env; D="$SH_PR/k6j"
+  Q=$(cat "$D/messung7.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+    sed -n '/^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, beide Regeln/,/^$/p;
+            /^Kreisel, Räder und eigene Laserpunkte/,/^$/p' "$D/messung7_roh.txt"; fi
+
+  # erst wenn K-6j fertig ist: P-G1 und P-G3 an K-6i (Drehgrenze damals 2,0 –
+  # nur für Auswertung 3; Prüfordner des K-6e-Stands)
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
+  nohup python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --drehgrenze 2.0 \
+      --json "$D/messung7.json" --ohne-vollscan --ohne-lagepruefung \
+      > "$D/messung7_roh.txt" 2>&1 < /dev/null &
+  echo $! > "$D/messung7.pid"
+  # warten (höchstens viermal), dann nur die Teile 6, 6B und 7 aus K-6i lesen
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6e.env; D="$SH_PR/k6i"
+  Q=$(cat "$D/messung7.pid"); for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+  if [ -d "/proc/$Q" ]; then echo "AUSWERTUNG LÄUFT NOCH"; else
+    sed -n '/^Freikommen, was wäre gewesen/,/^$/p; /^Freikommen, beide Regeln/,/^$/p;
+            /^Kreisel, Räder und eigene Laserpunkte/,/^$/p' "$D/messung7_roh.txt"; fi
+
+  # P-G3/P-G7: neue Standaufnahme, Start OHNE Antrieb, Amadeus steht frei
+  # (nichts im Umriss und im Polster), niemand berührt ihn, kein Raumauftrag
+  cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k6j.env
+  D="$SH_PR/stand7"; mkdir -p "$D"
+  python3 tools/kartierung/raumfahrt_pruefen.py --vor-start               # frei?
+  nohup env --default-signal=INT bash tools/kartierung/start_raumfahrt.sh --steht-still \
+      --fassung wohnung/VERSION --log "$D/raumfahrt.log" > "$D/start.txt" 2>&1 < /dev/null &
+  echo $! > "$D/raumfahrt.pid"
+  python3 tools/kartierung/raumfahrt_pruefen.py --zustand --ohne-antrieb   # erst bei BEREIT weiter
+  nohup python3 tools/kartierung/raumfahrt_messung.py aufzeichnen --ausgabe "$D/aufz" \
+      --hoechstens 60 --solange-pid "$(cat "$D/raumfahrt.pid")" > "$D/aufz.txt" 2>&1 < /dev/null &
+  sleep 75; cat "$D/aufz.txt"          # Erwartung unten
+  P=$(cat "$D/raumfahrt.pid")          # genau ein SIGINT, nur an den geprüften Start
+  tr '\0' ' ' < "/proc/$P/cmdline" | grep -q 'launch .*raumfahrt.launch.py' && kill -INT "$P"
+  python3 tools/kartierung/karte_ansehen_pruefen.py --laeuft              # nichts übrig?
+  python3 tools/kartierung/raumfahrt_messung.py auswerten "$D/aufz" --json "$D/messung7.json" \
+      --ohne-vollscan --ohne-lagepruefung | sed -n '/^Kreisel, Räder und eigene Laserpunkte/,/^$/p'
+  ```
+
+  Erwartung der Standaufnahme in `aufz.txt`: „Aufzeichnung gestartet: …
+  19 Themen …“, dann „Nach 10 s: N von 19 Themen mit Sender“ und am Ende
+  „Aufzeichnung beendet: Höchstdauer erreicht; metadata da“. Ohne Sender
+  sein dürfen dort nur: die Fahrt-Themen in der Klammer „(erst bei einer
+  Fahrt: …)“ (höchstens `/plan`, `/behavior_tree_log`, `/lookahead_point`,
+  `/cmd_vel_nav_raw`, `/cmd_vel`), `/base_hardware/state_json` (nur mit
+  Antrieb, raumfahrt_basis.launch.py) und `/localization/pose_check_json`
+  (Klammer „nur mit wiederfinden ab beobachten“). Mit Sender **müssen**
+  `/fusion/hwt601/wheel_odom_raw` (ohne Antrieb vom motorlosen
+  Encoderleser), `/shadow/hwt601/imu/yaw_rate`, `/odom` und
+  `/scan_normiert` sein; fehlt eines davon, fehlt Teil 7 die Grundlage:
+  berichten, nicht wiederholen. 60 s Aufzeichnung, weil Teil (a) einen
+  Stand von mindestens 40 s ohne Fahrbefehl braucht; die ersten Sekunden
+  nach dem Abonnieren zählen mit. Nur diese Standaufnahme belegt P-G7
+  (eigene Punkte bei freier Umgebung); an K-6i/K-6j sagt Teil 7 (d) nur
+  „im Umriss ohne Polster“ verlässlich. Die Aufzeichnungen bleiben am
+  Jetson; in den Bericht kommen nur die Zeilen der Auswertung.
 - **Grenzen:** Die globale Kostenkarte kommt nur mit 1 Hz; eine Sperre
   zwischen zwei Bildern bleibt „im Bild frei“. Beide IsPathValid des Baums
   heißen gleich; welches scheiterte, zeigt der nächste Knoten
   (ComputePathToPose oder WegVersperrtWarten). Die Passung ist ein
   Mittelwert bis 15 cm Abstand und hängt vom Rauschen des Lasers ab;
   vergleichbar sind nur Werte derselben Aufzeichnung.
+- Tests der Auswertungen 6 Teil B und 7: `test_raumfahrt_messung_spur.py`
+  (gespielte Reihen: Halt nach gerader Anfahrt, nach 10 und 45 Grad, nach
+  Drehen und danach gerader Anfahrt, aus dem Bogen R 0,8 m, nach Pendeln,
+  Drehen mit Schlupf und von Hand, ohne Radthema; Drift im Stand, Drehen
+  mit Schlupf, Rauschen, eigene Punkte, fehlende Themen; gebaute Aufzeichnungen mit und ohne Rad-, Kreisel- und
+  Laserthema); die Regel selbst `src/robot_navigation/test/test_freikommen_weg.py`.
+- Tests der Auswertung 6 Teil C: `test_raumfahrt_messung_teilc.py`
+  (gespielte Aufzeichnungen: Regler sendet 1,5 s null vor der Aufgabe,
+  Regler schweigt 1,6 s, Regler fährt bis zuletzt und FollowPath scheitert
+  am Fortschritt, je mit der Null der Aufgabe in der Reihenfolge von Humble
+  und mit umgekehrtem Empfang, kein Weg und der Regler lief nicht,
+  Stillstand erst nach der Frage, kein Stillstand, Stillstand erst im
+  Takt nach der Frist von 2 s; Grenzen der Null der
+  Aufgabe; Paaren der Ereignisse; der Knoten
+  `FreikommenAblauf` an denselben Eingängen; eine gebaute Aufzeichnung mit
+  `/rosout` und Baumlog).
 - Tests: `test_raumfahrt_messung.py` (Rechnung, eine gebaute Aufzeichnung
-  mit Zeitversatz, Ende ohne letzte Baumzeile); mit
+  mit Zeitversatz, Ende ohne letzte Baumzeile; seit Auswertung 5 gute
+  Fahrt mit AMCL-Posen, Versetzen mit Drehung von Hand und mitgeschriebener
+  Lageprüfung, drei Fahrten mit und ohne eigenen Weg, Lageprüfung an einem
+  erfundenen Raum ohne ROS; seit Stand 8 die Standaufnahme mit einer
+  AMCL-Pose von vor der Aufzeichnung, ohne ROS, als gebaute Aufzeichnung
+  und gegen den Lokalisierer); mit
   `RAUMFAHRT_ROS_TEST=1 RAUMFAHRT_TEST_DOMAENE=…` zusätzlich der echte
   Aufzeichner in eigener Domäne (liest nur, keine Dienste, `/cmd_vel` nur
   mitlesend „best effort“, die dauerhaft gesendete Karte kommt an).
+
+### Laserbild im Stand messen (K-6t, 20.12.2026)
+
+`laserbild_messen.py` misst, bevor jemand eine Durchfahrt anlernt (KONZEPT
+2.43, 10.38), wie ruhig die Führung am Laserbild mit dem echten Laser ist.
+Es liest nur (Laser und TF), sendet nichts und schreibt nur die
+Ergebnisdatei. Amadeus steht; aus den ersten fünf Scans entsteht ein
+Laserbild der Stelle, jeder weitere wird darauf ausgerichtet. Was dabei als
+Korrektur herauskommt, ist Zittern.
+
+```bash
+python3 tools/kartierung/laserbild_messen.py --dauer 30 --ausgabe DIR/laserbild.json
+```
+
+Ausgabe (nur Streuungen und Anteile, keine Koordinaten): Rate, Strahlen und
+Rauschen des Lasers; Zittern der Führung vor, quer und in der Drehung und
+ob es über der Grenze fürs Nachführen des Knotens liegt (1 cm); Rechenzeit;
+Fangbereich (dieselben Scans mit absichtlich falscher Schätzung); Schwanken
+der Ortung auf der Karte und der Odometrie. „UNGÜLTIG“, wenn sich Amadeus
+laut Odometrie bewegt hat oder zu wenig Wand in 3 m liegt. Braucht
+`robot_navigation` aus dem geladenen Release (und `scipy`).
+
+Die Aufnahme selbst ist der Knoten `durchfahrt_aufnahme` (Paket
+`robot_navigation`): Dienste `durchfahrt_aufnahme/beginnen`, `fertig`,
+`verwerfen` (std_srvs/Trigger), Parameter `kennung`, `name`,
+`durchfahrten_ordner`. Er hat keinen Ausgang für Fahrbefehle. Gestartet wird
+er mit dem Anlern-Start (nächster Abschnitt).
+
+### Durchfahrt anlernen (Anlern-Start, D-3c, 20.12.2026)
+
+`start_anlernen.sh` startet `anlernen.launch.py`: Basis der Raumfahrt (Laser,
+Kreisel, Radsensoren, EKF, Antrieb nur mit `--antrieb`), die gespeicherte
+Fassung als `/map` mit den App-Diensten im Modus handkartierung, die Ortung
+wie in der Raumfahrt (AMCL, Wächter, Vollscan, Stufe pruefen), die
+Fernbedienung **direkt auf /cmd_vel** wie in der Kartiersitzung (Schnellgang
+so schnell wie der normale Gang, 0,12 m/s) und die Aufnahme
+`durchfahrt_aufnahme`. Kein Nav2, kein Fahrtor, kein Kollisionsmonitor: Der
+Mensch mit der Fernbedienung ist die Sicherung. **Mit `--antrieb` nur mit der
+datierten Freigabe im Auftrag** (dieselbe Regel wie die Raumfahrt; LAB-1
+deckt diese Handfahrt nicht).
+
+```bash
+D=…/pruefung/anlernen; mkdir -p "$D"
+nohup env --default-signal=INT bash tools/kartierung/start_anlernen.sh --steht-still \
+    --fassung NAME/VERSION --log "$D/anlernen.log" > "$D/start.txt" 2>&1 < /dev/null &
+echo $! > "$D/anlernen.pid"
+python3 tools/kartierung/anlernen.py --zustand --ohne-antrieb   # bis BEREIT
+python3 tools/kartierung/anlernen.py --beginnen --kennung kueche_hinein --name "Küche hinein"
+#   … langsam hindurchfahren (mit Antrieb) …
+python3 tools/kartierung/anlernen.py --fertig        # prüfen und, wenn gut, speichern
+python3 tools/kartierung/anlernen.py --liste         # Durchfahrten der Karte, ohne Koordinaten
+kill -INT "$(cat "$D/anlernen.pid")"                 # genau ein SIGINT
+```
+
+- Die Aufnahme beginnt nur mit bestätigtem Standort; war er unterwegs
+  einmal nicht sicher (Lageprüfung widerlegt, Lage fehlt), speichert sie
+  nicht und nennt, wie oft und wie lange. Nach einem Verlust sucht der
+  Wächter nicht neu (Stufe pruefen): Start beenden, neu starten.
+- Die Antwort auf `--fertig` nennt das Urteil (zu kurz, Kurve zu eng,
+  streift, Platz am Anfang oder Ende …) und die Vorschau des Schutzes („hier
+  hielte der Kollisionsmonitor“); dann gerader und mittiger noch einmal.
+- Dieselbe Kennung ersetzt eine gespeicherte Durchfahrt. Je Richtung eine
+  eigene Kennung.
+- Ohne `--antrieb` lässt sich alles im Stand prüfen (Fahrbefehle erreichen
+  niemanden).
+
+### Enge Türen in einer Aufzeichnung nachmessen (KONZEPT 10.44, 23.12.2026)
+
+`tuer_messung.py` liest eine fertige Aufzeichnung von `raumfahrt_messung.py
+aufzeichnen` und nennt je Anfahrt einer engen Tür (laut Karte unter 0,80 m)
+**nur Zahlen, keine Koordinaten**. Kein Knoten, kein Antrieb, kein Build
+nötig, nur die geladene ROS-Umgebung (`rosbag2_py`):
+
+```bash
+python3 tools/kartierung/tuer_messung.py "$D/aufz" --json "$D/tueren.json"
+```
+
+Mehrere Aufzeichnungen hintereinander angeben geht auch. Am Ende steht je
+Klasse von Türen (unter 0,72 m laut Karte und darüber) eine Zeile
+„Zusammen, Türen …“: Anfahrten, wie viele hindurch, Anteil der gemessenen
+Scans (über alle Scans und als Median je Anfahrt), Rutschen im Mittel und
+höchstens. Wer daran etwas entscheidet, nimmt den Median je Anfahrt: Eine lange
+Klemme mit jemandem in der Tür verzerrt sonst die Summe. Die Regel lädt das Werkzeug immer aus
+diesem Quellbaum, auch wenn noch die Umgebung eines älteren Builds geladen ist.
+
+| Zeile | Was sie beantwortet |
+|---|---|
+| Mittellinie gemessen: bis K-6w … %, heute … % | Hätte die berichtigte Messung an denselben Scans getragen? |
+| Breite der Tür laut Laser …, „dort steht etwas“ bei … Scans | Hätte er an einer **leeren** Tür fälschlich gewartet? Erwartet: 0 |
+| Schwelle: Räder … cm, laut Karte … cm | Drehen die Räder durch? |
+| seitlich gerutscht … cm, höchstens … cm je Sekunde | Wie weit schiebt ihn die Schwelle zur Seite? In der Simulation kommt er bis 4 cm fast immer durch, bei 5 cm selten |
+
+Gedacht für die Aufzeichnungen von K-6v und K-6w, bevor das Türpaket am
+Roboter fährt, und danach zum Vergleich vor und nach dem Gummi auf der
+Schwelle. Getestet mit gespielten Aufzeichnungen
+(`test_tuer_messung.py`) und an einer Aufzeichnung der vollen Simulation
+(84 MB in wenigen Sekunden); an denen vom Roboter noch nicht.
 
 ### Antriebsprobe Richtungswechsel, aufgebockt (K-6h, 11.12.2026)
 

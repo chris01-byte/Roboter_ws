@@ -351,6 +351,7 @@ def test_estop_gate_needs_fresh_explicit_clear_and_stops_immediately():
     gate = CmdVelMissionGate.__new__(CmdVelMissionGate)
     published = []
     gate._publisher = SimpleNamespace(publish=published.append)
+    gate._status = None                 # noch kein Missionsstatus (KONZEPT 10.42)
     gate._on_estop(Bool(data=True))
     assert gate._estop_clear is False
     assert len(published) == 1

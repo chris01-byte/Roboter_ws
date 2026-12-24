@@ -1,0 +1,57 @@
+# =====================================================================
+# Einparken vor engen Tueren (KONZEPT 10.32): dritte Parameterdatei, nur
+# fuer den controller_server und nur mit einparken:=true
+# (raumfahrt_kern.launch.py). Ohne den Schalter laedt sie niemand.
+#
+# Vor einer engen Tuer endet die Etappe am Parkpunkt; der letzte Wegpunkt
+# blickt entlang der Tuerachse, und RPP dreht dort auf der Stelle, bis die
+# Zielpruefung den Winkel annimmt. Mit 0,40 rad (Realprofil) bliebe Amadeus
+# bis zu 23 Grad schraeg stehen und naehme das in die gerade Fahrt durch die
+# Tuer mit; mit 0,15 rad hoechstens 8,6 Grad (reiner Verfolger mit 0,40 m
+# Vorausschau: rund 2 cm seitlich in der Tuer). Die Toleranz gilt auch am
+# Raumziel: Amadeus dreht dort genauer zur Zielrichtung.
+#
+# Der Knoten tuerweg_planer bekommt denselben Wert (ziel_toleranz_gier,
+# EINPARKEN_PARAMETER des Kerns; ein Vertragstest haelt beide gleich).
+# Rueckfall: einparken:=false (Vorgabe).
+#
+# Angelernte Durchfahrt (KONZEPT 10.37, Stufe D-1): ein zweiter Regler
+# „Durchfahrt“ neben FollowPath. Der Baum waehlt ihn nur fuer die Etappe auf
+# einem angelernten Weg (ControllerSelector, Thema controller_selector, das
+# der Knoten tuerweg_planer setzt); ohne angelernte Durchfahrt faehrt immer
+# FollowPath. Er ist derselbe Regler mit denselben Pruefungen
+# (use_collision_detection true, Kostenkarte und Polster wie FollowPath),
+# aber im Schritttempo und mit kurzem Vorausblick, damit Amadeus dem
+# angelernten Weg auf wenige Zentimeter folgt:
+#  - desired_linear_vel 0,05 statt 0,10 m/s;
+#  - Vorausblick 0,20 statt 0,40 m (bei 0,60 m Kurvenradius schneidet ein
+#    reiner Verfolger mit 0,40 m rund 3,4 cm ab, mit 0,20 m rund 0,8 cm);
+#  - Drehen auf der Stelle erst ab 0,60 rad Abweichung (am Anfang steht er
+#    schon ausgerichtet; in der engen Stelle soll er nicht nachdrehen);
+#  - regulated_linear_scaling_min_radius 0,40 m: langsamer erst in Kurven,
+#    die enger sind als angelernte Wege meist sind.
+# Alle anderen Werte wie FollowPath im Realprofil und in nav2_raumfahrt.yaml
+# (max_angular_accel 20,0, K-6i); ein Vertragstest haelt das fest.
+# =====================================================================
+controller_server:
+  ros__parameters:
+    general_goal_checker:
+      yaw_goal_tolerance: 0.15
+    controller_plugins: ["FollowPath", "Durchfahrt"]
+    Durchfahrt:
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      desired_linear_vel: 0.05
+      use_interpolation: true
+      lookahead_dist: 0.20
+      min_lookahead_dist: 0.20
+      max_lookahead_dist: 0.20
+      use_velocity_scaled_lookahead_dist: false
+      transform_tolerance: 0.2
+      use_rotate_to_heading: true
+      rotate_to_heading_angular_vel: 0.2
+      rotate_to_heading_min_angle: 0.6
+      max_angular_accel: 20.0
+      regulated_linear_scaling_min_radius: 0.4
+      regulated_linear_scaling_min_speed: 0.04
+      use_collision_detection: true
+      allow_reversing: false

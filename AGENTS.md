@@ -69,12 +69,54 @@ stehen und kam nicht frei; wird er bei laufendem Start von Hand versetzt,
 bemerkt die Software das nicht (der Wächter prüft den Laser nach dem Start
 nie mehr gegen die Karte) und gibt weiter frei; der Planer fand mehrfach
 keinen Weg. **Amadeus bei laufendem Start nicht von Hand versetzen.**
+Ausnahme (Entscheidung 12.12.2026, KONZEPT 10.17): In einem Stand mit
+Wiederfinden auf Stufe `suchen` meldet die App „braucht Hilfe“; dann an eine
+freie Stelle schieben und dabei etwas drehen, er sucht selbst neu. Die
+allgemeine Erlaubnis des Projektinhabers gilt erst, wenn die Software jedes
+Schieben bemerkt; gerades Schieben ohne Drehung bemerkt sie bis heute nicht.
 Entschieden am 11.12.2026 (KONZEPT 10.13, 10.14, MASTERPLAN §11): In
 Fahraufträgen entscheidet der Projektinhaber im Ablauf, wohin und wie oft
 Amadeus fährt (**freies Erproben**; der Agent bittet nicht um jede Fahrt,
 liest und zeichnet durchgehend mit), und die Software bleibt **allgemein**:
 keine Werte dieser Wohnung in Code oder Profilen, Grenzen aus Gründen, die
 in jeder Wohnung gelten, Prüfung an mehr als einem Grundriss.
+Die Neuauswertung K-6k (ohne Antrieb) hat Küchentür und Versetzen vermessen
+(KONZEPT 2.23); seither sind in der Cloud die angepasste Simulation und
+die Pakete Wiederfinden und Freikommen gebaut (KONZEPT 10.15 bis 10.19), je
+mit eigenem Schalter (Vorgabe aus); die Stufe `suchen` lief mit K-6l
+erstmals am Roboter, ohne Antrieb.
+Mit K-6v (21.12.2026, `--einparken --annaeherung`) fuhr Amadeus erstmals
+durch die Küchentür hin und zurück, kam aber nur in 4 von 31 Fahrten an,
+weil er nach einem Halt nicht wieder losfuhr (KONZEPT 2.47). Dagegen gibt es
+drei Schalter (Vorgabe aus, KONZEPT 10.42, 2.48): `--sensorheilung`,
+`--weiterfahren` und `--wiederfinden selbst`. **Mit ihnen fährt Amadeus nach
+einem Halt von selbst wieder an und bewegt sich mit `selbst` auch gleich nach
+dem Start ohne Auftrag;** wer sie startet, sagt das vorher jedem im Raum.
+Nach NOT-AUS, „Fahrt abbrechen“ oder Not-Halt bewegt er sich erst wieder mit
+einem neuen Raumauftrag. Mit K-6w (22./23.12.2026) liefen sie erstmals am
+Roboter: 9 von 15 Fahrten angekommen, keine Sperre der Radsensoren. Offen ist
+die Küchentür (KONZEPT 2.49): Dreimal hing er vor oder in ihr und kam nicht
+frei, weil die Messung der Mittellinie ausfiel und das Zurücksetzen mit dem
+Paket Annäherung nicht gebaut war. Dagegen ist das **Türpaket** gebaut (KONZEPT
+10.44, 2.50). Mit K-6x lief es am 24.12.2026 erstmals am Roboter: acht
+Durchfahrten, bis zur Schwelle allein und auf der gemessenen Linie; über die
+Schwelle hob Christopher ihn jedes Mal an, weil die Stützräder mit dem Gummi nicht
+darüber kommen (2.52).
+**Seit 24.12.2026 ist auch diese Software eingefroren (Nutzerentscheidung, KONZEPT
+10.47): kein Auftrag, keine Weiterentwicklung, alles bleibt erhalten.** Nichts bauen,
+starten, fahren oder am Code ändern, solange `docs/handkartierung/AUFTRAG.md` keinen
+Auftrag nennt; archivierte Aufträge nicht fortsetzen. Einmalige Ausnahme vom selben Tag:
+K-7, vier kleine Verbesserungen, nur in der Cloud gebaut und in der Simulation geprüft
+(KONZEPT 10.48, 2.53). Am Roboter liegt weiter der Stand von K-6x; K-7 kommt erst mit
+einem neuen Auftrag dorthin.
+**Neu seit 24.12.2026: Linie „OAK – Gegenstände finden und anfahren“** in eigener
+Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Zweig
+`claude/ki-sehen-s2`) und führt ihren Stand dort. Sie ändert die eingefrorene
+Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers und hat noch keinen Auftrag
+für den Roboter.
+**Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von
+selbst bis zu 24 cm zurück; nach hinten sieht er nichts.** Wer das startet,
+sagt es vorher jedem im Raum und lässt niemanden hinter ihm stehen.
 Den aktuellen Auftrag nennt nur
 `docs/handkartierung/AUFTRAG.md`.
 Jede weitere Sitzung mit Antrieb braucht eine eigene festgehaltene Freigabe
@@ -291,6 +333,10 @@ Fahrbefehl an den Antrieb ist von LAB-1 nicht gedeckt, auch nicht im
 Laborraum; sie braucht ab der ersten Fahrt eine eigene, festgehaltene
 Freigabe mit Bereich und Bedingungen. Die Handkartierung ersetzt das
 Produktziel aus MASTERPLAN §1 nicht und begründet keine WE-Abnahme.
+**Seit 24.12.2026 (Nutzerentscheidung):** Handkartierung und Raumfahrt sind
+eingefroren wie die beiden anderen Linien (KONZEPT 10.47, MASTERPLAN §11). Damit hat
+derzeit keine Linie einen Auftrag für den Roboter. K-7 (KONZEPT 10.48) war eine einmalige
+Ausnahme in der Cloud.
 Aktueller Zugang, Grenzen und tatsächliche Nachweise stehen ausschließlich im STATUS;
 fehlender Zugang sperrt nur die davon abhängige Arbeit.
 Der Plan erhält einen schlanken metrischen

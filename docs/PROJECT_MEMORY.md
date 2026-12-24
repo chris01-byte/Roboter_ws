@@ -3245,3 +3245,235 @@ allgemeine Lösungen, sie stellen keine Zahlen ein; Prüfung an mehr als einem
 Grundriss. Verworfen sind damit Abhilfen wie „Fahrziele auf die Türachse
 legen“ oder eine Markierreichweite, die auf diesen Flur passt.
 
+
+**Nachtrag 11.12.2026 (nachts) – K-6k ausgewertet; Bauauftrag für
+Simulation und beide Pakete** (KONZEPT 2.23 und 10.16, Archiv K-6k).
+Auftrag des Projektinhabers wörtlich: „Ja, passe die Simulation an und baue
+dann beide Pakete.“ Die Neuauswertung der Aufzeichnung von K-6j zeigt: An
+der Küchentür hielt der Regler (nicht der Kollisionsmonitor) bei guter
+Lage, der Haltebereich war nur 2 cm frei; das Versetzen von Hand sah die
+Odometrie nur als Drehung (0,00 m Weg), das Maß des Starts trennte gute
+Fahrten (nie unter 85 %) vom Versetzen (38–50 %), fiel aber auch im Stand
+mit etwas dicht vor dem Laser unter die Grenze; die neue Suche hätte alle
+drei Orte gefunden; in Fahrt 13 drehte Amadeus bei 1,68 m falscher Lage
+mit Antrieb (die Lücke im Wächter ist damit auch mit Bewegung belegt).
+Festgelegt (Agent als Integrator, KONZEPT 10.16): Simulation vor den
+Paketen; Wiederfinden in Stufen hinter einem Schalter, Umsehen nur mit
+eigenem, vom Projektinhaber zu bestätigendem Zusatz; Freikommen nur mit
+laufender Lageprüfung, strenge Spurregel im Fahrtor, Kollisionsmonitor
+unverändert (keine „Weiche“ an ihm vorbei), Antriebsprobe rückwärts vor dem
+ersten Start mit Antrieb. Lehre aus dem Auftrag K-6k: Prüfzeilen nur auf
+Text, der wörtlich im Quelltext steht (der Satz der Auswertung wird zur
+Laufzeit zusammengesetzt; der Jetson-Agent musste deshalb nachfragen).
+
+**Nachtrag 12.12.2026 – Schieben bei laufendem Start (Projektinhaber)**
+(KONZEPT 10.17). Gefragt war, ob Amadeus bei laufendem Start von Hand
+geschoben werden darf, wenn er mit Wiederfinden `suchen` „braucht Hilfe“
+meldet. Antwort wörtlich: „Ja er darf während laufendem Start von Hand
+verschoben werden“. Wirksam ist das nur dort, wo die Software das Schieben
+sicher bemerkt. Das ist bei „braucht Hilfe“ der Fall: Der Wächter erkennt
+eine Bewegung ohne Befehl und sucht nach dem Stillstand neu. Die Odometrie
+sieht beim Schieben nur die Drehung (K-6k), daher „dabei etwas drehen“ und
+der Neustart als Rückfall. Ist die Lage bestätigt, gilt die Erlaubnis erst
+mit dem scharfen Zusatz „Bewegung ohne Befehl“. Am Roboter gilt die alte
+Regel, bis ein Stand mit `suchen` startet.
+
+**Nachtrag 12.12.2026 – Umsehen trotz unsichtbarem Heckbereich
+(Projektinhaber)** (KONZEPT 10.18). Auf die Frage, ob sich Amadeus zum
+Wiederfinden selbst auf der Stelle drehen darf, obwohl der Laser direkt
+hinter ihm nichts sieht und eine leichte Berührung nicht ausgeschlossen
+ist: „Ja das darf er“. Das ist die Bestätigung für den Zusatzschalter
+`wiederfinden_heck_bestaetigt`. Gebaut wird er wie entworfen (Vorgabe aus),
+am Roboter zuerst ohne Antrieb, mit Antrieb nur mit eigener Freigabe.
+Dazu die Angabe: Von Hand bewegt er Amadeus seit Beginn, indem er ihn
+etwas anhebt und über die Stützräder schiebt, weil die Antriebsmotoren
+gesperrt sind. Die Odometrie sieht dabei keinen Weg, nur die Drehung über
+den Kreisel (K-6k).
+
+**Nachtrag 14.12.2026 – Nicht auf diese Wohnung abstimmen
+(Projektinhaber)** (KONZEPT 10.25). Gefragt hat er, ob die ganz kartierte
+Wohnung in die Simulation der Cloud kann. Wörtlich: „Natürlich müssten wir
+sehr aufpassen, und das müsstest du dir in dein Gedächtnis abspeichern,
+dass wir nicht overfitten wollen und eine Feinabstimmung auf die Wohnung
+anstreben, sondern wir wollen ja generalisieren, dass unsere Software dann
+auf x-beliebige Wohnungen funktioniert.“ Gemeint ist: keine Feinabstimmung
+auf die Wohnung. Für jeden Agenten gilt daher, ergänzend zu 10.14: Die
+echte Wohnung prüft höchstens eine schon entschiedene Änderung zusätzlich
+und ist nie Quelle eines Werts. Jede Änderung am Fahren besteht zuerst auf
+mehreren gespielten Grundrissen. Ein Befund der Gegenprobe wird als Art
+einer Stelle mit Streuung nachgebaut, nicht als Maß übernommen. Jede
+Gegenprobe wird gezählt. Die Karte bleibt zu Hause (Regel 5): Auf die
+Frage, ob erst gespielte Grundrisse kommen und die echte Wohnung später nur
+als Gegenprobe am Jetson, antwortete er „Ja so vorgehen“. Die Karte kommt
+also in keine Cloud-Sitzung.
+
+**Nachtrag 15.12.2026 – Gebogenes Zurücksetzen wieder aufgenommen, enge
+Türen danach (Projektinhaber)** (KONZEPT 10.26). Nach dem Planer-Versuch auf
+der Familie G4 (kleinerer Radius im Planer: weniger Ankünfte, der Regler
+bleibt dann vor der Tür hängen; KONZEPT 2.30) entschied er wörtlich: „gehe
+nach der Auswertung das gebogene zurücksetzen an und wenn das fertig ist
+überlegen wir uns was für enge türen“. Damit ist 10.20 aufgehoben. Der
+Sicherheitsentwurf vom 13.12. lag nur im Arbeitsordner einer früheren
+Sitzung und ging verloren; er ist aus dem Regelbaustein, der Zusammenfassung
+im Sitzungsverlauf und dem Commit-Plan wiederhergestellt und liegt jetzt im
+Repository (`docs/handkartierung/ENTWURF_GEBOGEN.md`). Lehre: Entwürfe, auf
+die spätere Commits sich berufen, gehören ins Repository, nicht nur in den
+Arbeitsordner einer Sitzung. Gebaut wird mit eigenem Unterschalter (Vorgabe
+aus), zuerst nur in der Simulation; die enge Tür ist danach eine eigene
+Aufgabe.
+
+**Nachtrag 15.12.2026 – Zwei Lehren aus der ersten Reihe mit gebogenem
+Zurücksetzen** (KONZEPT 2.31). Erstens: Der Servo folgt feinen Stufen der
+Sollgeschwindigkeit nur mit etwa halber Rate (Antriebsmodell der
+Simulation, aus K-6i). Wer fein abgestuft bremst, lässt das Rad dem Band
+des Gleichlaufs davonlaufen; der Rückfolger bremst darum in groben Stufen
+(höchstens alle 0,1 s) und plant mit 0,015 m/s². Zweitens: Eine Reihe in
+der Simulation läuft allein. Die zweite Reihe (FG2) lief neben schweren
+Tests und ist ungültig (Simulation halb so schnell, Raddrehung fehlte
+13-mal, keine Rückfahrt); sie ist nicht gewertet. Dazu: Die Gegenprüfung
+mit sechs unabhängigen Prüfern fand an vier frisch gebauten Schutzbereichen
+über zwanzig Befunde, alle sicher, aber sieben davon hätten die Rückfahrt
+regelmäßig mit falschem Grund beendet. Vor einer Reihe mit neuer
+Schutzlogik lohnt die Gegenprüfung.
+
+**Nachtrag 16.12.2026 – Enge Türen: feine Felder und Einparken, Einparken
+vor der Antriebsprobe** (Handkartierung, KONZEPT 10.31 bis 10.33,
+[Prüfbericht](handkartierung/PRUEFBERICHT_ENGE_TUEREN.md)). Gemessen in der
+Simulation auf zwölf erfundenen Grundrissen: Der Regler scheitert an engen
+Türen, weil er Wände wegen der 5-cm-Felder näher sieht und Amadeus schräg
+und versetzt ankommt. Dagegen stehen jetzt zwei Dinge im Code: die lokale
+Kostenkarte der Raumfahrt in 2,5-cm-Feldern (immer) und das Einparken als
+Schalter (vor engen Türen auf der Türachse halten, zur Tür drehen, gerade
+hindurch; kein zweiter Fahrer, Schutzkette unverändert). Christopher
+entschied am 16.12.2026: „Wir ziehen einparken vor!“ – das Einparken kommt
+vor der Antriebsprobe rückwärts (K-6p, zurückgestellt) an den Roboter,
+Auftrag K-6q. Lehre für Aufträge: Ein neuer Schalter ist erst dann „im
+Prüfwerkzeug“, wenn das Werkzeug einmal gegen einen laufenden Start mit
+diesem Schalter gelesen hat; der Test mit gestellter Beobachtung hatte den
+falschen Baum nicht bemerkt.
+
+**Nachtrag 22.12.2026 – Anhalten ist nicht Aufgeben: heilen, warten, selbst
+weiterfahren, selbst suchen (Projektinhaber)** (Handkartierung, KONZEPT 2.47,
+10.42, 2.48). Nach K-6v (4 von 31 Fahrten angekommen, Küchentür gelungen) gab
+er vor, an der Küchendurchfahrt nichts zu ändern und die anderen Probleme
+dringend zu lösen: Sensoren müssen sich „selbstheilen“, statt den Roboter zu
+sperren, „so darf das bei einem kunden nicht passieren“; nach einem Halt soll
+er weiterfahren; einen verlorenen Standort soll er „durch kurze fahrtwege“
+selbst ermitteln. Gebaut als drei Schalter (Vorgabe aus). Grundsatz seither:
+**Jede Schutzprüfung hält sofort an wie bisher; geändert wird nur, was danach
+geschieht.** Zweiter Grundsatz: **Hat ein Mensch angehalten (NOT-AUS, „Fahrt
+abbrechen“, Not-Halt am Gerät), bewegt sich nichts von selbst, bis ein neuer
+Auftrag läuft**, auch kein Umsehen; auch ein wiedergefundener Standort ändert
+daran nichts. Acht Lehren: (1) Was die Simulation abschaltet, findet sie
+nicht; die Sensorprüfung war dort in jedem Szenario aus, und genau an ihr
+scheiterten die meisten Fahrten. (2) Ein Schalter ist erst fertig, wenn der
+ganze Start mit ihm lief: Einzeltests und Startvertrag waren grün, trotzdem
+hätte sich Amadeus nach einem Start ohne Standort nicht bewegen können, weil
+Nav2 den Glätter erst nach dem wartenden Planer einschaltet. (3) Eine feste
+Höchstzahl von Erholungen macht aus kurzen Aussetzern eine Sperre; besser
+zählt, ob er gerade gesund ist. (4) Der Stopp-Befehl an die Motoren wurde bei
+fehlender Antwort nicht wiederholt; ein Befehl, von dem Sicherheit abhängt,
+gilt erst mit Bestätigung. (5) Grüne Tests ersetzen keinen zweiten Blick: Ein
+unabhängiger Prüfer fand acht Lücken (KONZEPT 10.42), darunter eine, bei der
+das Lösen des Not-Halts nach dem Start eine Fahrt in Gang gesetzt hätte. Neue
+Software, die sich von selbst bewegt, geht erst nach so einer Gegenprüfung in
+einen Auftrag. (6) Fehlt dem Filter der Odometrie eine Quelle, rechnet er
+weiter, als führe Amadeus mit dem letzten Tempo; „keine Messung“ ist nicht
+„Stillstand“. (7) Der Rechner stockt. Eine zweite Gegenprüfung ließ einzelne
+Knoten 0,2 bis 3 s stehen und fand so drei weitere Fehler: Ein Stau galt als
+Schieben, als stumme Motoren oder verschluckte einen NOT-AUS. Jede neue Regel,
+die aus „nichts gehört“ etwas schließt, wird auch so geprüft. (8) Simulation
+(Jazzy) und Roboter (Humble 1.1.20) haben verschiedene Nav2-Stände: Ein
+endloses Pendeln am Ziel gab es nur im neueren. Auffälliges Verhalten erst an
+beiden Quelltexten prüfen, dann deuten.
+
+**Nachtrag 23.12.2026 – Lehren aus K-6w** (Handkartierung, KONZEPT 2.49).
+Heilen, warten und selbst suchen trugen am Roboter (9 von 15 Fahrten
+angekommen, keine Sperre mehr); übrig blieb die Küchentür. Drei Lehren: (1)
+**Eine Messung nie gerade dann verwerfen, wenn sie weit vom Erwarteten liegt.**
+Die Regel für die Mittellinie einer Tür prüfte die Ränder der Lücke statt ihre
+Mitte gegen eine Grenze und fiel bei ungenauer Ortung auf die Karte zurück,
+also auf den Wert mit genau diesem Fehler. (2) **Die Simulation muss die Wege
+des Roboters fahren und eine Welt haben, die von der Karte abweicht.** Sie kam
+immer aus derselben Richtung an die Küchentür, und ihre Tür war so breit wie auf
+der Karte; 28 von 28 Fahrten sagten darum nichts über Labor → Küche. (3) „In der
+Simulation nie gebraucht“ ist kein Grund, eine verlangte Fähigkeit wegzulassen:
+Zurücksetzen hatte der Projektinhaber am 20.12.2026 verlangt (KONZEPT 10.40);
+im Bau der Annäherung blieb es deshalb weg und fehlte am Roboter.
+
+**Nachtrag 23.12.2026 – Lehren aus dem Türpaket** (Handkartierung, KONZEPT
+2.50). (1) **Eine Neuerung immer gegen die alte Fassung antreten lassen, nicht
+nur gegen die eigene Erwartung.** Eine Regel, die in der Tür schonend klang
+(Querlage halten statt lenken), war schlechter als die alte Software; gezeigt
+hat das nur derselbe Lauf mit beiden Fassungen. Die alte kam durch, weil ein
+Fehler sie den Weg dauernd neu setzen ließ: Auch ein Fehler kann nützen, und
+wer ihn behebt, muss wissen, was er nebenbei leistete. (2) **Wer eine Messung
+für besser hält als die Karte, muss alle Prüfungen dahinter mit umstellen.** Die
+Mittellinie kam vom Laser, geprüft wurde sie aber weiter gegen die Karte, und
+die lehnte sie nach dem Rutschen ab. (3) Eine Schutzbedingung hört auf den, der
+schützt, nicht auf den, der ihm etwas schickt: Das Fahrtor glaubt jetzt dem
+Kollisionsmonitor, mit welcher Kontur er rechnet, statt dem Knoten, der sie
+sendet.
+
+**Nachtrag 23.12.2026 – Lehren aus dem Schreiben von K-6x** (Handkartierung,
+KONZEPT 10.45). (1) **Einen Fahrauftrag vor der Übergabe wörtlich
+durchspielen:** alle Blöcke in einer Attrappe der Jetson-Ordner, mit Protokollen
+und Aufzeichnungen der Simulation. Das fand zwei Fehler, die die Sitzung gestoppt
+hätten und beim Lesen nicht auffielen. (2) **Danach unabhängig gegenlesen
+lassen, mit dem letzten echten Bericht daneben.** Nach dem ersten Text hätte
+schon die erste Klemme die Sitzung beendet, obwohl dieselbe Meldung in K-6w
+18-mal kam. (3) **Wenige feste Ausgänge statt vieler Einzelfälle:** Jede
+Abbruchregel führt zu „Neuer Start“ oder „Ende der Sitzung“, und das Ende
+schließt die Sperre immer. (4) **Eine Entscheidung nie an eine Summe knüpfen, die
+ein einzelnes langes Ereignis bestimmt:** Drei Minuten Klemme zählen so viele
+Laserscans wie viele Durchfahrten; gerechnet wird jetzt je Anfahrt. (5) **Was am
+Roboter als Reihe läuft, in der Simulation auch als Reihe fahren.** In 25
+Einzelfahrten fiel ein Fehler nicht auf, den die erste ganze Runde zeigte: Der
+normale Regler übernahm hinter der engen Tür zu früh und verweigerte dort bis zu
+zwei Minuten lang.
+
+**Nachtrag 23.12.2026 – Lehren aus der Prüfung des Schreibtakts** (Handkartierung,
+KONZEPT 2.51). (1) **Bevor ein Modell etwas vorhersagt, an den vorhandenen echten
+Messungen prüfen**, mit derselben Auswertung wie am Roboter. Das Antriebsmodell
+schien erst um das Zehnfache zu träge; mit dem wirklichen Takt und leicht
+zitternden Befehlen traf es. (2) **Eine eingestellte Zeit ist nicht die
+wirkliche:** `modbus_write_period_s` 0,05 ergibt in einer 20-ms-Schleife 60 ms.
+(3) **Eine Kennzahl kann blind sein:** Der „Verzug“ der Räder blieb bei zitternden
+Befehlen gleich klein, obwohl ein Richtungswechsel doppelt so lange dauerte.
+
+**Nachtrag 24.12.2026 – Lehren aus K-6x, Sitzung 1** (Handkartierung, KONZEPT
+2.52). (1) **Die Grenze vor der Messung festlegen.** Für den Vorschlag „Antrieb nur
+alle 100 ms“ stand vorher fest, ab welchem Wert er sich lohnt; so genügte eine
+Zeile im ohnehin fälligen Bericht, und der Versuch auf dem Bock entfiel. (2)
+**Schutz gegen Folgefehler zahlt sich an anderer Stelle aus.** Die Schwelle ließ
+die Räder durchdrehen und verschob die Ortung um 29 cm; durchgekommen ist er, weil
+Halten, Suchen und Weiterfahren schon da waren. (3) **Was kein Protokoll zeigt,
+ausdrücklich fragen.** Bericht und Auswertung meldeten „8 von 8 ohne Hilfe“; erst
+eine Rückfrage zum Gummi ergab, dass Christopher Amadeus jedes Mal angehoben hatte.
+Eine Zählung „ohne Hilfe“ braucht nach jeder Durchfahrt die Frage danach, und
+auffällige Zahlen (hier: mehr Rutschen trotz Gummi) sind ein Grund, sie zu stellen. (4)
+**Die CAD-Dateien auf `chore/cad-dateien` und `chore/cad-lidar` gehören zu HomeMy,
+nicht zu Amadeus.** Radabstand und Radgröße passten auch zu Amadeus, und so
+gerieten fremde Maße in eine Empfehlung. Was der Projektinhaber am Roboter misst, geht vor;
+passt eine Datei nicht dazu, zuerst fragen, zu welchem Roboter sie gehört.
+
+**Entscheidung 24.12.2026 – Raumfahrt-Software eingefroren** (Handkartierung, KONZEPT
+10.47). Christopher: „An der Hardware baue ich erst mal nichts und die Software können
+wir auf diesem guten Stand erst einmal einfrieren.“ Grund: Die Software fährt bis zur
+Küchenschwelle zuverlässig, der Rest ist mechanisch (5-mm-Rollen, 3,5-mm-Schwelle).
+Eingefroren ist `src/` und `tools/` von `45d8e82`; am Jetson das Release
+`k6x-20261224_1111`. Weiter geht es erst mit einer neuen Entscheidung, dann zuerst
+mit der Schwelle.
+
+**Nachtrag 24.12.2026 – K-7 und seine Lehren** (Handkartierung, KONZEPT 10.48, 2.53).
+Christopher: „Du Darfst die vier Punkte an der Software noch ändern und das wird dann die
+K-7 okay?“ Vier kleine Verbesserungen nur in der Cloud; am Jetson bleibt K-6x. Lehren: (1)
+**Gemessenes schlägt Eingestelltes und Gerechnetes.** Der Schreibtakt des Antriebs steht
+auf 50 ms, gerechnet wären es 60 ms, gezählt am Roboter 66 bis 73 ms, weil die Schleife
+langsamer läuft als gedacht. Erst mit dem gezählten Wert folgt die Simulation dem echten
+Rad. (2) **Einen seltenen Fehler erst herstellen, dann vergleichen**, und vor den langen
+Fahrten mit einem Kurztest prüfen, dass der Versuch wirklich greift. Er griff dreimal
+nicht (Abstand, Zustand, Türbreite genau auf der Grenze). (3) **Ein Befund aus einem
+falschen Modell kann selbst falsch sein.** Das minutenlange Stehen vor mittelbreiten Türen
+trat mit dem richtigen Antrieb nicht mehr auf; die Änderung blieb als Absicherung, ihr
+Nutzen ist aber kleiner als angekündigt, und so wurde es berichtet.

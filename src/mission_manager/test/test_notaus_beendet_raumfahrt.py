@@ -1119,7 +1119,10 @@ class NotausBeendetRaumfahrtTests(unittest.TestCase):
                     self.assertEqual(handle.cancel_calls, 0)
                     self.assert_no_estop_trace(manager)
 
-    def test_unchanged_cancel_not_accepted(self):
+    def test_cancel_not_accepted_keeps_the_gate_closed(self):
+        """Seit der Gegenpruefung vom 22.12.2026: „Fahrt abbrechen“ gilt auch,
+        wenn Nav2 den Abbruch ablehnt (vorher oeffnete die naechste
+        Rueckmeldung das Fahrtor wieder, und Amadeus fuhr weiter)."""
         for path, manager in self.unchanged_paths():
             with self.subTest(weg=path):
                 handle = self.running_drive(manager)
@@ -1132,12 +1135,13 @@ class NotausBeendetRaumfahrtTests(unittest.TestCase):
                     manager, 'running', 'abschluss_ausstehend', message)
                 self.assertEqual(manager.last_rejection, message)
                 self.assertFalse(manager._cancel_requested)
-                # Wie bisher: ohne NOT-AUS setzt Feedback die Fahrphase
-                # wieder, das Ergebnis entscheidet.
+                # Rueckmeldungen aendern nichts mehr: Das Fahrtor bleibt zu,
+                # Nav2 gibt ohne Fortschritt auf, das Ergebnis entscheidet.
                 self.feedback(manager, 1.0)
                 self.assert_outcome(
-                    manager, 'running', 'fahre_zum_raum',
-                    'Noch 1.00 m bis zum Raumziel.')
+                    manager, 'running', 'abschluss_ausstehend', message)
+                self.assertFalse(gate_allows_room_motion(
+                    json.loads(manager.status_pub.messages[-1].data)))
                 self.finish_goal(handle, self.GoalStatus.STATUS_ABORTED)
                 self.assert_outcome(
                     manager, 'failed', 'fehler',

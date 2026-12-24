@@ -221,7 +221,10 @@ installierte Fassung geprüft.
   Wächter ist die einzige Sperre „nur mit bestätigter Lage fahren“. Er gab
   minutenlang frei, obwohl die Lage falsch war; Aufträge wurden angenommen,
   in Fahrt 13 drehte Amadeus 53°. Dass er nicht losfuhr, lag daran, dass
-  der Planer aus der Küche keinen Weg fand. In einem weiten Raum wäre er
+  der Planer aus der Küche keinen Weg fand. *(Berichtigt mit K-6k: Der
+  Planer fand 5 von 6 Wegen; angehalten hat der Regler mit „collision
+  ahead“, ohne Laserpunkt näher als 29 cm – [Archiv K-6k](../20261211-k6k-neu-ausgewertet/).)*
+  In einem weiten Raum wäre er
   einem Weg gefolgt, der in der Wirklichkeit versetzt liegt; gehalten
   hätten nur die Laser-Kostenkarte und der Kollisionsmonitor (vorn, in
   75 cm Höhe).

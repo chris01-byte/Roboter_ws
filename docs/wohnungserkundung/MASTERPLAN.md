@@ -647,3 +647,17 @@ Nahbereichssensoren“) für K-6 nicht mehr.
   Wohnung in Code oder Profilen, Grenzen aus allgemeinen Gründen, Prüfung an
   mehr als einem Grundriss (KONZEPT 10.14). Das gilt für jede Linie.
 - **Rückfall:** Fahrten wieder einzeln erbitten; diesen Nachtrag entfernen.
+
+**Nachtrag 24.12.2026 (Nutzerentscheidung): Handkartierung und Raumfahrt
+eingefroren.** Wörtlich: „An der Hardware baue ich erst mal nichts und die Software
+können wir auf diesem guten Stand erst einmal einfrieren.“
+
+- **Stand:** nach K-6x; Fähigkeiten, Grenzen und der Weg zurück stehen in KONZEPT
+  10.47. Kein Auftrag, keine Weiterentwicklung, alles bleibt erhalten.
+- **Offen bleibt** die Küchenschwelle: Die 5-mm-Stützrollen kommen nicht darüber
+  (KONZEPT 10.46). Das ist mechanisch zu lösen, nicht in der Software.
+- **Aufheben** nur durch eine neue Entscheidung des Projektinhabers und einen neuen
+  Auftrag in `docs/handkartierung/AUFTRAG.md`.
+- **Einmalige Ausnahme vom selben Tag:** K-7, vier kleine Verbesserungen nur in der
+  Cloud („Du Darfst die vier Punkte an der Software noch ändern“, KONZEPT 10.48). Am
+  Roboter ändert sich dadurch nichts; für den ersten Realtest gilt §9.

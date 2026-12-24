@@ -526,6 +526,189 @@ gemeldet. Neu nur Daten: Blickrunden, Wahl-Dateien, Belege unter
 `~/.local/share/amadeus/ki_erkundung/`, `$SH_PR/kif11/`,
 `~/ki_trockenlauf_kif11/`. Rückfall: diese Datenordner löschen.
 
+Nachtrag 23.12.2026, Handkartierung **Türpaket** (nur Cloud, KONZEPT 10.44,
+2.50): Auf dem Jetson ist nichts geändert; dort liegt weiter das Release
+`k6w-20261222_2139`. Neu im Repository und nur mit Schaltern wirksam (Vorgabe
+aus): mit `annaeherung:=true` die berichtigte Messung enger Türen, das Fahren
+nur auf der Türachse und im `planner_server` ein zweiter Rechenweg
+(`GridBasedVoll`, `nav2_annaeherung.yaml`); mit `annaeherung:=true` **und**
+`freikommen:=true` (bisher nicht zusammen erprobt) zusätzlich der Knoten
+`monitor_kontur`, das Overlay `kollisionsmonitor_annaeherung_zurueck.yaml` und
+der Parameter `freikommen_annaeherung` des Fahrtors. Hardwarewirkung: Amadeus
+setzt dann in einer Klemme an einer engen Tür von selbst bis zu 24 cm gerade
+zurück. **Neu auch ohne `annaeherung`:** `freikommen:=true` ist mit Antrieb
+nicht mehr gesperrt, weil die Antriebsprobe rückwärts belegt ist (K-6r, K-6s).
+Beim ersten Build zu prüfen: Start ohne Antrieb mit beiden Schaltern und
+`--zustand` (Kontur vom Knoten zum Kollisionsmonitor, seine Meldung
+`/kollisionsmonitor_sicht` zum Fahrtor, StopKontur am Gehäuse). Rückfall: ohne
+`--freikommen` und `--annaeherung` starten oder `k6w.env` verwenden.
+
+Nachtrag 24.12.2026, Handkartierung **K-6x, Sitzung 1** (ab 11:11, letzte
+Fahrt gegen 12:25, **mit Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `23f4cd8`
+auf `45d8e82`; neues Release `~/.local/share/amadeus/releases/k6x-20261224_1111`
+mit `~/roboter_worktrees/k6x.env` (Build rc=0, 184 s, 14 Pakete; Tests 1157, 494
+und 1353 bestanden). Darin zum ersten Mal am Roboter: das Türpaket (Mittellinie
+auch bei breiterer Tür, Gegenlenken ab 1 cm, enge Türen nur gerade, zweiter
+Planer `GridBasedVoll`, Zurücksetzen unter Annäherung; wirksam nur mit den
+Schaltern). Ein Start ohne Antrieb, einer mit; keine Fehlerzeile. Acht
+Raumfahrten, alle angekommen, keine Rückfahrt, keine Berührung gemeldet; an der
+Küchenschwelle hob Christopher Amadeus jedes Mal an (KONZEPT 2.52). Neu am
+Jetson: das Release (darin `pruefung/k6x/` mit einer Aufzeichnung, 1,1 GB),
+`k6x.env`, der Bericht `~/handkartierung_bericht_k6x.md`. Die Überschrift des
+Auftrags ist wieder gesperrt. **Dieser Stand ist seit 24.12.2026 eingefroren**
+(KONZEPT 10.47): Release und `k6x.env` liegen lassen, am Jetson ist nichts zu tun.
+Die vier Verbesserungen von K-7 (KONZEPT 10.48) liegen nur im Repository, nicht am Jetson.
+Rückfall: mit `k6w.env` und dem Stand `23f4cd8` starten, oder diese Dateien löschen.
+
+Nachtrag 22./23.12.2026, Handkartierung **K-6w** (21:34 bis etwa 00:20, **mit
+Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `d399d1d` auf
+`23f4cd8`; neues Release `~/.local/share/amadeus/releases/k6w-20261222_2139`
+mit `~/roboter_worktrees/k6w.env` (Build rc=0, 174 s, 14 Pakete; Tests 221,
+873, 872, 1046 und 288 bestanden). Darin zum ersten Mal am Roboter die
+Schalter `sensorheilung`, `weiterfahren` und die Stufe `wiederfinden:=selbst`
+(Vorgabe aus) und, immer aktiv, der wiederholte Stopp-Befehl des Antriebs
+(13fbe97). Ein Start ohne Antrieb, dann fünf mit Antrieb (Lauf 1 dreimal, Lauf 2
+zweimal; zwei davon wurden nicht bereit); beendet je mit genau einem SIGINT. 15
+Raumfahrten, 9 angekommen, keine Berührung gemeldet, keine Verriegelung der
+Sensorprüfung; einmal drehte sich Amadeus ohne Auftrag um 87° und fand so
+seinen Standort. Neu am Jetson: das Release (darin `pruefung/k6w/` mit drei
+Aufzeichnungen, zusammen 2,1 GB, und der neu ausgewertete Lauf 3 von K-6v),
+`k6w.env`, der Bericht `~/handkartierung_bericht_k6w.md`. Rückfall: mit
+`k6v.env` und dem Stand `d399d1d` starten, oder diese Dateien löschen.
+
+Nachtrag 21.12.2026, Handkartierung **K-6v** (18:42 bis etwa 20:30, **mit
+Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `e400ce1`
+auf `d399d1d`; neues Release
+`~/.local/share/amadeus/releases/k6v-20261221_1846` mit
+`~/roboter_worktrees/k6v.env` (Build rc=0, 175 s, 14 Pakete; Tests 307, 1755
+und 323 bestanden). Darin zum ersten Mal am Roboter: Schalter `annaeherung`
+(Kollisionsmonitor bremst an der Kontur, Planer-Kreis 0,25 m, Mittellinie
+enger Türen; Vorgabe aus). Ein Kurzstart ohne Antrieb, dann vier Läufe mit
+`--antrieb --wiederfinden suchen --bewegung-scharf --einparken
+--annaeherung` (fünf Neustarts, davon zwei Wiederholungen vor Lauf 4); beendet
+je mit genau einem SIGINT. 31 Raumfahrten, 4 angekommen, erstmals mit diesem
+Paket durch die Küchentür hin und zurück, keine Berührung gemeldet; die
+Sensorprüfung des Fahrtors verriegelte in drei Läufen. Neu am Jetson: das
+Release (darin `pruefung/k6v/` mit vier Aufzeichnungen, zusammen 1,75 GB),
+`k6v.env`, die Berichte `~/handkartierung_bericht_k6v.md` und
+`~/radsensoren_befund_k6v.md`. Rückfall: mit `k6q.env` und dem Stand
+`3e3faff` starten, oder diese Dateien löschen.
+
+Nachtrag 20.12.2026, Handkartierung **K-6u** (drei Versuche, **mit Build**;
+der Bericht des dritten Versuchs liegt in der Cloud nicht vor): Versuch 1
+(11:38) ohne Build und Start beendet; Versuch 2 (11:54 bis 12:30) mit neuem
+Release `k6u-20261220_1154`, Raumfahrt und Anlern-Start nur ohne Antrieb;
+Versuch 3 laut Auftrag mit Release `k6u3-…` und Handfahrten zum Anlernen.
+Sicher ist nur: Danach lag am Jetson mindestens die angelernte Durchfahrt
+`labor_hinaus` (K-6v hat sie genutzt). Mit `--annaeherung` nutzt sie der
+Stand nach K-6v nicht mehr (KONZEPT 10.42). Rückfall: diese Releases und
+env-Dateien löschen.
+
+Nachtrag 19.12.2026, Handkartierung **K-6s** (12:35 bis 12:55, **ohne
+Build, mit Antrieb, am Boden im Labor**): Arbeitskopie per `git pull
+--ff-only` von `c46b41f` auf `348bea8` (Einparken-Regel und Unterlagen;
+nichts davon ist gebaut). Ein Durchgang FK-L über
+`freikommen_probe.launch.py` (0,389 m gerade rückwärts), beendet mit genau
+einem SIGINT. Danach, ohne Antrieb und ohne Start: Karte der Fassung
+`wohnung/20261207T140133130753Z-2a35c5c2672e` mit `karte_export.py` nach
+`~/amadeus_karte_export.json` exportiert (nur gelesen). Neu am Jetson:
+`$SH_PR/k6s/`, der Bericht `~/handkartierung_bericht_k6s.md` und die
+Exportdatei. Rückfall: diese Dateien löschen.
+
+Nachtrag 19.12.2026, Handkartierung **K-6r** (11:46 bis 12:10, **ohne
+Build, mit Antrieb, nur aufgebockt**): Arbeitskopie per `git pull
+--ff-only` von `3e3faff` auf `c46b41f` (nur Unterlagen); Release
+`k6q-20261218_2332` unverändert. `freikommen_probe.launch.py` zum ersten
+Mal gestartet (Kette ab dem Glätter ohne Fahrtor), ein Durchgang FK-P,
+Abbruch in Phase A, beendet mit genau einem SIGINT. Neu am Jetson:
+`$SH_PR/k6r/` (Prüfordner von `k6q.env`) und der Bericht
+`~/handkartierung_bericht_k6r.md`. Rückfall: diese Dateien löschen.
+
+Nachtrag 18./19.12.2026, Handkartierung **K-6q** (18.12. 23:28 bis 00:45
+und 19.12. 10:27 bis 11:00, **mit Build, mit Antrieb**): Arbeitskopie per
+`git pull --ff-only` von `23b2492` auf `3e3faff`; neues Release
+`~/.local/share/amadeus/releases/k6q-20261218_2332` mit
+`~/roboter_worktrees/k6q.env` (Build rc=0, 179 s, 14 Pakete; Tests 307,
+1755 und 217 bestanden). Darin zum ersten Mal am Roboter: lokale
+Kostenkarte der Raumfahrt mit 2,5 cm (immer), Schalter `einparken` (Knoten
+`tuerweg_planer`, Baum mit Etappen; Vorgabe aus), das Fahrtor mit dem
+Zurücksetzen (Schalter `freikommen` aus). Zwei Kurzstarts ohne Antrieb,
+dann je ein Durchgang mit `--antrieb --wiederfinden suchen
+--bewegung-scharf`, der zweite dazu mit `--einparken`; beendet je mit genau
+einem SIGINT. 22 Raumfahrten, 6 angekommen, keine Berührung gemeldet; das
+Einparken plante nie einen Parkpunkt. Neu am Jetson: das Release (darin
+`pruefung/k6q/` mit den Aufzeichnungen in `lauf1/aufz` und `aufz`),
+`k6q.env`, der Bericht `~/handkartierung_bericht_k6q.md`. Ein späterer
+Start nimmt `k6q.env`; ohne `--einparken` bleibt nur die feinere
+Kostenkarte gegenüber K-6o. Rückfall: mit `k6o.env` und dem Stand `23b2492`
+starten, oder diese Dateien löschen.
+
+Nachtrag 14.12.2026, Handkartierung **K-6o** (19:39 bis 20:35, **mit
+Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `65a3338`
+auf `23b2492`; neues Release
+`~/.local/share/amadeus/releases/k6o-20261214_1943` mit
+`~/roboter_worktrees/k6o.env` (Build rc=0, 176 s, 14 Pakete; Tests 287 und
+1685 bestanden). Kurzstart ohne Antrieb, dann ein Start mit `--antrieb
+--wiederfinden suchen --bewegung-scharf`, beendet mit genau einem SIGINT;
+14 Raumfahrten, drei angekommen, keine Berührung gemeldet. Neu am Jetson:
+das Release (darin `pruefung/k6o/` mit der Aufzeichnung), `k6o.env`,
+`messung_k6o*` in `$SH_PR/k6n_lauf2/` (Prüfordner von `k6l.env`) und
+`$SH_PR/k6j/` (Prüfordner von `k6j.env`), der Bericht
+`~/handkartierung_bericht_k6o.md`. Ein späterer Start nimmt `k6o.env`.
+Rückfall: diese Dateien löschen.
+
+Nachtrag 14.12.2026, Handkartierung **K-6n** (10:06 bis 10:52, **mit
+Antrieb, ohne Build**): Arbeitskopie per `git pull --ff-only` bis
+`65a3338` (Code seit `da15e53` unverändert, nur Unterlagen); Release
+`k6l-20261213_1930` mit `k6l.env` weiterverwendet. Drei Läufe mit
+`--antrieb --wiederfinden suchen --bewegung-scharf`, je beendet mit genau
+einem SIGINT; im zweiten Lauf vier Raumfahrten (eine angekommen), keine
+Berührung gemeldet. Neu am Jetson nur `$SH_PR/k6n_lauf1/`,
+`$SH_PR/k6n_lauf2/` und `$SH_PR/k6n2/` im Prüfordner von `k6l.env` (darin
+die Aufzeichnungen; bleiben dort) und die Berichte
+`~/handkartierung_bericht_k6n_lauf1.md` und
+`~/handkartierung_bericht_k6n.md`. Christopher hat Fahrziele für fünf Räume
+neu gesetzt (Raumspeicher). Rückfall: die drei Ordner und Berichte löschen.
+
+Nachtrag 14.12.2026, Handkartierung **K-6m** (06:56 bis 07:55, **ohne
+Build, ohne Antrieb**): Arbeitskopie per `git pull --ff-only` von `da15e53`
+auf `c016134` (Code unverändert, nur Unterlagen); Release
+`k6l-20261213_1930` mit `k6l.env` weiterverwendet. Zwei Starts ohne
+`--antrieb` mit `--wiederfinden suchen --bewegung-scharf` (der erste wegen
+gedrücktem Not-Halt nicht bereit), je beendet mit genau einem SIGINT;
+danach „Nichts läuft.“. Neu am Jetson nur `$SH_PR/k6m/` im Prüfordner von
+`k6l.env` (darin die Aufzeichnung; bleibt dort) und der Bericht
+`~/handkartierung_bericht_k6m.md`. Befund: Im Raumspeicher haben alle sechs
+Räume kein Fahrziel mehr (seit K-6l). Rückfall: `$SH_PR/k6m/` und Bericht
+löschen.
+
+Nachtrag 13.12.2026, Handkartierung **K-6l** (19:20 bis 20:50, **mit
+Build, ohne Antrieb**): Arbeitskopie per `git pull --ff-only` von `3149d3d`
+auf `da15e53`; neues Release
+`~/.local/share/amadeus/releases/k6l-20261213_1930` mit
+`~/roboter_worktrees/k6l.env` (Build rc=0, 175 s, 14 Pakete); die Releases
+aus K-6e und K-6j und ihre env-Dateien unverändert, neu in deren
+Prüfordnern nur `messung_k6l*`. Ein Start ohne `--antrieb` mit
+`--wiederfinden suchen` (`base_hardware` lief nie), beendet mit genau einem
+SIGINT; danach „Nichts läuft.“. Neu am Jetson die Aufzeichnungen
+`$SH_PR/k6l/stand/` und `$SH_PR/k6l/aufz/` (bleiben dort, kommen nicht ins
+Repository) und der Bericht `~/handkartierung_bericht_k6l.md`. Hinweis: Mit
+der Arbeitskopie auf diesem Stand besteht ein Start mit `k6j.env` die
+Vorprüfung nicht mehr; spätere Starts nehmen `k6l.env`. Rückfall: Release
+`k6l-…`, `k6l.env`, `messung_k6l*` und Bericht löschen.
+
+Nachtrag 11.12.2026, Handkartierung **K-6k** (19:55 bis 20:10, **ohne
+Start, ohne Build, ohne Antrieb**): Arbeitskopie per `git pull --ff-only`
+von `09c93b5` auf `3149d3d`; am Jetson läuft weiter der Build von K-6j
+(Release `k6j-20261211_1436`, `k6j.env`), gebaut wurde nichts. Tests des
+Messwerkzeugs 99 bestanden, 1 übersprungen; `raumfahrt_messung.py
+auswerten` über `$SH_PR/k6j/aufz/`. Neu am Jetson nur
+`$SH_PR/k6j/messung4*` (bleibt dort, kommt nicht ins Repository) und der
+Bericht `~/handkartierung_bericht_k6k.md`. Die alte `messung.txt` und die
+Aufzeichnung unverändert. Eine Rückfrage an Christopher wegen einer
+falschen Prüfzeile im Auftrag („Ja, fortsetzen“). Nichts läuft. Rückfall:
+`messung4*` und Bericht löschen.
+
 Nachtrag 11.12.2026, Handkartierung **K-6j** (14:32 bis 15:30, Arbeitskopie
 auf `09c93b5`, **mit Build**): neues Release
 `~/.local/share/amadeus/releases/k6j-20261211_1436` mit

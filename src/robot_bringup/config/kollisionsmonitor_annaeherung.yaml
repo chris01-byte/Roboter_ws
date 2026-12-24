@@ -1,0 +1,110 @@
+# =====================================================================
+#  kollisionsmonitor_annaeherung.yaml  -  Kollisionsmonitor NUR mit Laser,
+#  „Annäherung“ statt Haltebereich (Paket Annäherung, KONZEPT 10.40, 10.23
+#  Weg B, 2.38, 2.45)
+#  --------------------------------------------------------------------
+#  Eigene, vollständige Datei für nav2_collision_monitor unter Humble
+#  (Nav2 1.1.20), nur mit annaeherung:=true (raumfahrt_kern.launch.py, nur
+#  zusammen mit einparken:=true). Statt kollisionsmonitor_raumfahrt.yaml,
+#  nie zusammen mit ihr; Knotenwerte, Quelle und Laser wie dort (dort auch
+#  WAS DER LASER SIEHT, LASERAUSFALL und KETTE; ein Vertragstest hält die
+#  gemeinsamen Werte gleich).
+#
+#  WARUM: Der Haltebereich StopVorne (0,12 m vor der Kontur) hält jede
+#  Bewegung an, sobald mehr als 3 Laserpunkte darin liegen, auch Drehen und
+#  Rückwärtsfahren (Aktion stop kennt keine Richtung). Driftet Amadeus an
+#  einer Türschwelle weg, kommt die Zarge hinein, und er kommt nicht mehr
+#  frei (K-6q: 7 Halte in der Tür; Christopher 20.12.2026: „warum kann er
+#  nicht selber während laufender Fahrmanöver sich drehen und ein Stückchen
+#  rückwärts bewegen?“). Am Roboter nachgerechnet (K-6q, Auswertung 6 Teil
+#  D): Mit dieser Annäherung wäre der Befehl von Nav2 in 9 von 11 Halten
+#  frei gewesen, gerade zurück in 22 von 22.
+#
+#  WAS DIE ANNÄHERUNG TUT (Quelltext Nav2 Humble gelesen, KONZEPT 2.45):
+#    * Sie rechnet den Befehl (vorwärts und Drehen zusammen) bis
+#      time_before_collision voraus, in Schritten von simulation_time_step,
+#      und prüft je Schritt, ob mehr als max_points Laserpunkte in der Kontur
+#      lägen. Kommt sie nach t Sekunden an, bremst sie den ganzen Befehl auf
+#      t / time_before_collision: Wer auf ein Hindernis zufährt oder mit der
+#      Ecke darauf zudreht, wird langsamer, je näher er kommt.
+#    * Wegdrehen und Zurückweichen bremst sie nicht: Die Kontur kommt dann
+#      dem Hindernis nicht näher.
+#    * Liegen schon jetzt mindestens max_points Punkte in der Kontur, hält
+#      sie jede Bewegung an (wie heute StopVorne).
+#    * Die Kontur ist die gepolsterte Kontur der lokalen Kostenkarte
+#      (local_costmap/published_footprint: footprint plus footprint_padding
+#      0,02 m aus dem Realprofil), dieselbe, mit der der Regler prüft.
+#    -> Geradeaus fährt Amadeus mit höchstens 0,12 m/s auf ein Hindernis zu,
+#       bremst ab etwa 0,24 m davor (2 s voraus) und steht, wenn es die
+#       gepolsterte Kontur erreicht, also etwa 2 cm vor dem Gehäuse. Kurz
+#       davor fährt er nur noch wenige Millimeter je Sekunde; der Anhalteweg
+#       (Latenz 0,13 s, Bremsrampe 0,1 s) liegt dann unter 1 mm.
+#
+#  WAS SICH NICHT ÄNDERT: Nur der Laser in einer Ebene etwa 75 cm über dem
+#  Boden; Niedrigeres sieht Amadeus nicht. Hinten verdeckt der Mast
+#  146..214 Grad (NaN). Rückwärts fährt Nav2 in der Raumfahrt nicht (Glätter
+#  und Fahrtor); zurück nur das Paket Freikommen auf der eigenen Spur.
+#
+#  RÜCKHALT OHNE KONTUR DER KOSTENKARTE: Hat der Monitor noch keine Kontur
+#  von footprint_topic bekommen (lokale Kostenkarte noch nicht oder nicht
+#  mehr da), tut die Annäherung in Humble nichts. Darum zusätzlich der feste
+#  Bereich StopKontur: genau die gepolsterte Kontur (footprint plus 0,02 m,
+#  vorn 0,33, hinten 0,13, je Seite 0,25 m; ein Vertragstest hält sie gleich
+#  dem Realprofil), Aktion stop wie StopVorne. Er hält jede Bewegung an,
+#  wenn mehr als max_points Punkte darin liegen; die Annäherung hält dort
+#  schon ab max_points Punkten. Mit Kontur hält er also nie früher als sie,
+#  ohne Kontur hält er wenigstens dort.
+#
+#  EIGENKÖRPER: Erzeugt Amadeus selbst in Laserhöhe mindestens 3 Punkte in
+#  der gepolsterten Kontur, hält der Monitor jede Bewegung dauerhaft an.
+#  Vor der ersten Raumfahrt mit diesem Schalter motorlos messen
+#  (raumfahrt_pruefen.py --zustand --annaeherung: Laserpunkte in der Kontur
+#  bei freier Umgebung).
+#
+#  Rückfall: annaeherung:=false (Vorgabe); dann kollisionsmonitor_raumfahrt.yaml.
+# =====================================================================
+collision_monitor:
+  ros__parameters:
+    # Knotenwerte wie kollisionsmonitor_raumfahrt.yaml
+    base_frame_id: "base_link"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_smoothed"     # vom velocity_smoother
+    cmd_vel_out_topic: "cmd_vel"             # -> base_hardware hoert hier
+    transform_tolerance: 0.3
+    source_timeout: 3.0
+    base_shift_correction: False
+    stop_pub_timeout: 2.0
+
+    polygons: ["Annaeherung", "StopKontur"]
+
+    Annaeherung:
+      type: "polygon"
+      action_type: "approach"
+      # Humble liest bei approach keine points, nur die Kontur von diesem
+      # Thema (Vorgabe ohne führenden Schrägstrich; hier ausdrücklich).
+      footprint_topic: "/local_costmap/published_footprint"
+      # Vorgaben von Nav2; so nachgerechnet in K-6q (Teil D).
+      time_before_collision: 2.0
+      simulation_time_step: 0.1
+      # Humble: Halt, wenn jetzt schon mindestens max_points Punkte in der
+      # Kontur liegen; im Vorausrechnen, wenn mehr als max_points.
+      max_points: 3
+      visualize: False
+      enabled: True
+
+    # Rückhalt ohne Kontur der Kostenkarte (Kopf): die gepolsterte Kontur
+    # als fester Bereich, Halt ab mehr als max_points Punkten.
+    StopKontur:
+      type: "polygon"
+      points: [0.33, 0.25, 0.33, -0.25, -0.13, -0.25, -0.13, 0.25]
+      action_type: "stop"
+      max_points: 3
+      visualize: True
+      polygon_pub_topic: "collision_stop_zone"
+      enabled: True
+
+    observation_sources: ["laser"]
+    laser:
+      type: "scan"
+      topic: "/scan_normiert"
+      enabled: True

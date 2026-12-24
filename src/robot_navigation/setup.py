@@ -36,6 +36,14 @@ setup(
             'robot_navigation.rueckfahr_kontur:main',
             'monitor_kontur = '
             'robot_navigation.monitor_kontur:main',
+            'localization_look_around = '
+            'robot_navigation.localization_look_around:main',
+            'freikommen = '
+            'robot_navigation.freikommen:main',
+            'tuerweg_planer = '
+            'robot_navigation.tuerweg_planer:main',
+            'durchfahrt_aufnahme = '
+            'robot_navigation.durchfahrt_aufnahme:main',
         ],
     },
 )

@@ -1,5 +1,1210 @@
 # Handkartierung in der App – aktueller Status
 
+**24.12.2026 (spät): K-7, vier kleine Verbesserungen an der Software, gebaut und in der
+Simulation geprüft (KONZEPT 10.48, 2.53). Danach gilt das Einfrieren wieder. Am Roboter ist
+nichts geändert, es gibt keinen Auftrag.**
+- **Entscheidung** (Christopher): „Du Darfst die vier Punkte an der Software noch
+  ändern und das wird dann die K-7 okay?“ Einmalige Ausnahme vom Einfrieren.
+- **Mittelbreite Türen (K-7.1):** Er sieht unterwegs alle 30 cm nach, ob er einparken kann.
+  Kein Halt mehr vor der Tür in allen Vergleichsfahrten; der Fall ist aber selten, und das
+  Einparken kostet rund 25 s je Tür.
+- **Zurücksetzen (K-7.2):** beginnt erst mit ruhigen Rädern. Der Abbruch „anlauf“ ist in
+  einem Test mit dem echten Fahrtor nachgestellt und behoben.
+- **Prüfung vor dem Start (K-7.3):** nennt Programme, die schon Rechenzeit brauchen.
+- **Simulation (K-7.4):** mit gemessenem Schreibtakt folgt der Antrieb fast wie der echte
+  (Richtungswechsel 0,60 statt 1,12 s, Roboter 0,45 s). Frühere Reihen stellten enge Türen
+  eher zu schlecht dar.
+- **Eingefroren** ist jetzt der Stand mit K-7 (`src/` und `tools/` wie in `7481ec9`, danach
+  nur Unterlagen); am Jetson liegt weiter K-6x, dort ist nichts zu tun.
+- **Nächster Schritt:** keiner in dieser Linie. Der erste Realtest von K-7 braucht einen
+  eigenen Auftrag mit neuem Build. Die OAK bekommt eine eigene Linie (`AGENTS.md`).
+
+**24.12.2026 (abends): Software eingefroren, Hardware unverändert (KONZEPT 10.47). Es
+gibt keinen Auftrag.**
+- **Entscheidung** (Christopher): „An der Hardware baue ich erst mal nichts und die
+  Software können wir auf diesem guten Stand erst einmal einfrieren.“
+- **Eingefroren:** `src/` und `tools/` wie in `45d8e82`; am Jetson Release
+  `k6x-20261224_1111` mit `k6x.env`. Dort ist nichts zu tun.
+- **K-6x** ist nach 8 von 30 Durchfahrten beendet und
+  [archiviert](archiv/20261224-k6x-tuerpaket-kuechentuer/).
+- **Was er kann, was nicht, und wie es weitergeht:** Tabelle und Liste in 10.47.
+- **Nächster Schritt:** keiner, bis Christopher neu entscheidet. Dann zuerst die
+  Küchenschwelle (10.46).
+
+**24.12.2026: K-6x, Sitzung 1 am Roboter: Bis zur Küchenschwelle fährt er allein und
+gerade, darüber kam er nur mit Anheben. Die Reihe ruht (KONZEPT 2.52, 10.46). Der
+Antrieb ist gesperrt.**
+- **Ergebnis:** acht Durchfahrten, alle auf der gemessenen Linie, keine Klemme, kein
+  Zurücksetzen. Aber Christopher musste ihn jedes Mal anheben: Mit dem Gummi ist die
+  Schwelle zu hoch für die kleinen Stützräder. Nach der Zählregel zählt keine als
+  „geschafft“. (Die erste Fassung meldete hier „8 von 8 ohne Hilfe“; berichtigt nach
+  Christophers Rückmeldung.)
+- **Software:** Der Teil vor der Tür, an dem K-6w scheiterte, gelang achtmal, aber nur
+  einmal aus dem Labor und nie aus dem Wohnzimmer.
+- **Messwerte an der Schwelle** (Rutschen, Dauer) sind durch das Anheben verfälscht.
+- **Vorschlag „Antrieb nur alle 100 ms“ erledigt** (2.51): Der Richtungswechsel am
+  Rad dauert 0,45 s, die vorher festgelegte Grenze war 0,5 s.
+- **Nächster Schritt:** Christopher entscheidet, wie Amadeus über die Schwelle kommt
+  (10.46). Vorschlag seit dem Nachmessen (Schwelle 3,5 mm, Rollen 5 mm): zuerst ein
+  flacher Keil vor und hinter der Schwelle.
+  Keine Fahrt durch die Küchentür, bis das gelöst ist.
+
+**23.12.2026 (spät): Vorschlag „Antrieb nur alle 100 ms ansteuern“ in der
+Simulation geprüft (KONZEPT 2.51). An der Software, am Roboter und am Auftrag
+K-6x ist nichts geändert.**
+- **Auftrag** (Christopher, 23.12.2026): „In Simulation prüfen“. Der Vorschlag kam
+  aus der Sitzung zur HomeMY-Fahrsimulation.
+- **Ergebnis:** In engen Türen pendelt er um ein Drittel weniger (5,5° → 3,7° über
+  alle Türen) und kehrt halb so oft um. Dieselben Fahrten kommen an, keine
+  Berührung. In den zwei erfundenen Wohnungen allein ist der Unterschied noch
+  kein Beweis.
+- **Das Antriebsmodell passt** zu den Messungen K-6h und K-6j, wenn man mit dem
+  wirklichen Takt rechnet: 60 ms, nicht 50 ms. Wie der Motor auf 100 ms reagiert,
+  hat niemand gemessen.
+- **Nebenbefund:** Einmal verweigerte das Fahrtor das Zurücksetzen („anlauf“), weil
+  die Räder noch zuckten; er fuhr nach 3 s von selbst weiter und kam an. Das kann
+  auch in K-6x vorkommen. Abhilfe erst danach.
+- **Nächster Schritt:** unverändert K-6x. Sein Bericht zeigt, ob sich ein kurzer
+  aufgebockter Versuch mit 100 ms lohnt.
+
+**23.12.2026 (abends): Der Auftrag für den Roboter ist geschrieben: K-6x,
+Türpaket mit 30 Durchfahrten durch die Küchentür (KONZEPT 10.45). Noch keine
+Fahrt freigegeben; der Antrieb bleibt gesperrt, bis Christopher vor Ort
+freigibt.**
+- **Auftrag** (Christopher, 23.12.2026): „ja“ auf die Frage, ob der Auftrag für
+  diese Sitzung geschrieben werden soll. Die Fahrten gibt Christopher erst vor
+  Ort frei.
+- **Voraussetzung:** Das Gummiband klebt auf der ganzen Breite der
+  Küchenschwelle und über beiden Kanten. Ohne Gummi geht nur der Teil ohne Fahrt.
+- **Ablauf:** neuer Build, Tests, alte Aufzeichnungen nachmessen, Start ohne
+  Antrieb, dann fünf Runden Küche, Wohnzimmer, Küche, Flur, Küche, Labor. Etwa
+  zweieinhalb Stunden mit Christopher, auf zwei Tage teilbar.
+- **Grenze:** ab 28 von 30 ohne Hilfe ist die Tür erledigt; 25 bis 27
+  auswerten; unter 25 endet dort die Arbeit an der Software.
+- **Geprobt in der Simulation:** Aufzeichner, Beobachtung, Prüfzeilen und
+  Auswertungen des Auftrags liefen an zwei gespielten Fahrten durch die
+  Küchentür, seine Testblöcke wörtlich in der Cloud. Dabei zwei Fehler gefunden
+  und behoben, die die Sitzung gestoppt hätten; zwölf weitere Punkte fand ein
+  unabhängiger Leser, alle eingearbeitet (10.45).
+- **Fehler im Türpaket gefunden und behoben** (10.44, 2.50): Erstmals fuhr die
+  Simulation eine ganze Runde in einem Start. Gleich hinter der Küchentür
+  übernahm der normale Regler zu früh, mit dem Heck noch in der Tür, und stand
+  bis zu zwei Minuten still. Jetzt fährt er gerade weiter, bis auch das Heck
+  hindurch ist: 12 von 12 Fahrten in zwei Reihen angekommen, ohne Warten und ohne
+  Berührung; in den zwei erfundenen Wohnungen 7 von 8, wie vorher.
+- **Nächster Schritt:** Christopher klebt das Gummi und gibt den Auftrag an den
+  Agenten am Jetson.
+
+**23.12.2026 (nachmittags): Türpaket gebaut und in der Simulation geprüft
+(KONZEPT 10.44, 2.50). Am Roboter ist davon nichts gelaufen.**
+- **Auftrag** (Christopher, 23.12.2026): „Türpaket bauen“, also Bau und
+  Simulation, keine Fahrt.
+- **Gebaut**, wirksam nur mit `--einparken --annaeherung`: Mittellinie der Tür
+  auch bei breiterer Tür und ungenauer Ortung messen; durch Türen unter 0,72 m
+  nur gerade auf der Türachse, solange Einparken nach der Karte geht; in der
+  Tür schon ab 1 cm Rutschen gegenlenken, soweit die Laserpunkte Platz
+  lassen; steht jemand in der Tür, warten.
+- **Dazu mit `--freikommen`** (Schutzbereich, eigener Commit): Hält ihn der
+  Kollisionsmonitor an einer engen Tür 2 s fest, setzt er **von selbst** gerade
+  zurück (höchstens 24 cm, 2 cm/s, nur wo sein Gehäuse eben war) und fährt
+  versetzt neu an. Vorwärts fährt er nur, solange der Kollisionsmonitor meldet,
+  dass er mit der vollen Kontur rechnet. Nach hinten sieht er nichts.
+- **Simulation:** 24 von 25 Fahrten angekommen (Software von K-6w: 14 von 25),
+  an der Küchentür 17 von 17 (9 von 17), auch wenn er dort bis 4 cm rutscht;
+  keine Berührung. In drei Klemmen setzte er von selbst 22 bis 23 cm zurück und
+  kam danach durch. Personen in oder vor der Tür: 4-mal gewartet, einmal
+  langsam vorbei, nie zurückgesetzt. Der Fehler von K-6w lässt sich dort jetzt
+  nachstellen.
+- **Grenzen:** 5 cm Rutschen mitten in der Tür löst keine Software, und
+  Zurücksetzen hilft dort nicht; dafür ist das Gummi da. Wo das Zimmer vor
+  einer engen Tür zum Einparken zu schmal ist (Bad → Flur, eine Tür in der
+  erfundenen Wohnung 1), fährt weiter der normale Regler und kann hängen
+  bleiben.
+- **Unabhängig gegengeprüft:** zwei Durchsichten des Pakets, alle Befunde behoben
+  oder als Grenze festgehalten (10.44). Danach kam nur noch der zweite
+  Rechenweg des Planers dazu (gegen endloses Warten am Start), geprüft durch
+  Tests und Simulation.
+- **Ohne Fahrt am Jetson möglich:** `tools/kartierung/tuer_messung.py` misst an
+  den Aufzeichnungen von K-6v und K-6w nach, wie oft die neue Regel die
+  Mittellinie gemessen hätte, wie weit er an der Schwelle rutschte und ob er
+  an der leeren Tür fälschlich gewartet hätte.
+- **Nächster Schritt:** Gummi und die Sitzung am Roboter, siehe oben (K-6x).
+
+**23.12.2026: K-6w ausgewertet (KONZEPT 2.49). Kein aktueller Auftrag.**
+- **Ergebnis:** 15 Raumfahrten, 9 angekommen (K-6v: 4 von 31), keine
+  Berührung gemeldet. Selbstheilung der Radsensoren: 4 Halte, 4-mal geheilt,
+  keine Verriegelung. Eigene Standortsuche: nach dem Verschieben von Hand mit
+  einer Drehung wiedergefunden.
+- **Küchentür:** Eingeparkt und auf der mit dem Laser gemessenen Linie 6 von 6
+  durch (K-6v und K-6w); auf der Linie der Karte 0 von 2; nicht eingeparkt 0
+  von 1. Zweimal hing er **vor** der Tür am Wandstück links, einmal gerade in
+  der Tür, weil der normale Regler verweigerte. Die Räder standen zweimal noch
+  vor der Schwelle.
+- **Ursache (eigener Code):** Die Messung der Mittellinie wird verworfen, wenn
+  die Tür breiter ist als auf der Karte und die Ortung einige Zentimeter
+  daneben liegt; dann gilt die Linie der Karte.
+- **Zurücksetzen** war in K-6w aus und an das Paket Annäherung nicht
+  angepasst; nach der Karte wäre in allen drei Klemmen hinter ihm Platz
+  gewesen.
+- **Schwelle:** versetzt ihn und lässt die Räder durchdrehen (einmal rund 35 cm
+  Radweg ohne Fahrt). Christopher hat ein dünnes klebendes Gummiband bestellt.
+- **Rechenmodell:** mit der heutigen Messung kommen 73 % der Anfahrten durch
+  (Ortung 4 cm daneben), mit der berichtigten alle, auch an erfundenen, gleich
+  engen Türen. Zurücksetzen allein hülfe wenig (82 %).
+- **Volle Simulation** (erstmals Labor → Küche und Wohnzimmer → Küche): nie
+  hängen geblieben, auch mit der heutigen Messung (8 von 8); sie springt dort
+  aber wie am Roboter zwischen Karte und Laser, mit der berichtigten nicht.
+- **Nächster Schritt (Vorschlag, nicht entschieden):** ein begrenztes Paket
+  „Neu ansetzen“ (Messung berichtigen, erst mit gemessener Linie losfahren,
+  in der Klemme zurücksetzen, enge Tür nie mit dem normalen Regler), danach
+  Gummi und eine Reihe Referenzfahrten mit vorher festgelegter Grenze.
+
+**22.12.2026 (nachmittags): Probe von Selbstheilung, Weiterfahren und eigener
+Standortsuche am Roboter freigegeben (KONZEPT 10.43); aktueller Auftrag ist
+K-6w (mit Antrieb).**
+- **Freigegeben** für eine Sitzung in der präparierten Wohnung ohne
+  Schlafzimmer: Nach einem Halt fährt Amadeus von selbst weiter; in Lauf 2
+  darf er sich auch ohne Auftrag drehen oder ein Stück vorfahren, schon
+  gleich nach dem Start. Niemand außer Christopher in der Wohnung,
+  Funk-Not-Halt in der Hand, kein Ladekabel, nichts Niedriges im Umkreis von
+  1 m, nie direkt hinter ihm.
+- **[K-6w](archiv/20261222-k6w-selbst-heilen-weiterfahren-suchen/AUFTRAG.md):** neuer Build (Release `k6w-…`), Tests unter Humble,
+  Start ohne Antrieb mit allen Schaltern; klappt das nicht, fährt nichts.
+  Dann Lauf 1 (Selbstheilung, Weiterfahren) und nur, wenn er sicher verlief,
+  Lauf 2 (dazu eigene Standortsuche). Dazu misst er die Rechenlast und wie
+  oft die Radsensoren schon im Stand aussetzen.
+- **Gefahren wird erst**, wenn Christopher auf Nachricht A mit „Fahrt
+  freigegeben“ antwortet.
+
+**22.12.2026: K-6v ausgewertet (KONZEPT 2.47); Selbstheilung, Weiterfahren
+und eigene Standortsuche gebaut und in der Simulation geprüft (10.42, 2.48).
+Am Roboter ist davon noch nichts gelaufen.**
+- **K-6v (21.12.2026):** 31 Raumfahrten, 4 angekommen, keine Berührung. Die
+  Küchentür gelang hin und zurück. Die übrigen Fahrten scheiterten daran,
+  dass Amadeus nach einem Halt nicht wieder losfuhr: Sensorprüfung des
+  Fahrtors (etwa 13), „Hindernis voraus“ obwohl frei (10), angelernte
+  Durchfahrt an der Labortür (2 bis 3), dazu zwei Standortverluste.
+- **Vorgabe (10.42):** An der Durchfahrt zur Küche ändert sich nichts; die
+  anderen Probleme sind dringend.
+- **Gebaut, je mit Schalter, Vorgabe aus:** `--sensorheilung` (kurze
+  Aussetzer heilen, statt bis zum Neustart zu sperren), `--weiterfahren`
+  (dieselbe Raumfahrt geht nach einem Halt von selbst weiter, höchstens
+  3 min ohne Fortschritt), `--wiederfinden selbst` (nur mit
+  `--heck-bestaetigt`: Amadeus sucht seinen Standort mit Vierteldrehungen
+  und kurzen Schritten selbst, auch gleich nach dem Start). Schutzprüfungen
+  und Grenzwerte sind unverändert.
+- **Immer aktiv:** Der Stopp-Befehl an die Motoren wird wiederholt, bis beide
+  ihn bestätigt haben (13fbe97, sicherheitsrelevant). Mit `--annaeherung`
+  bleiben angelernte Durchfahrten ungenutzt (bebf7e9).
+- **Simulation:** 15 gezielte Fahrten auf einem erfundenen Grundriss, je
+  Störung aus K-6v und je Halt durch einen Menschen eine, alle wie erwartet;
+  drei Gegenproben mit den Schaltern von K-6v scheitern genau so wie am
+  Roboter.
+- **Vergleich mit zufälligen Aussetzern der Radsensoren** (28 Fahrten auf der
+  Karte der Laborwohnung und auf erfundenen Grundrissen, Endstand): mit den
+  Schaltern von K-6v keine angekommen, mit den neuen alle 28; keine
+  Berührung, keine Sperre bis zum Neustart. Küche hin und zurück und Bad →
+  Flur eingeschlossen.
+- **Dabei gefunden:** Nach einem Start ohne Standort hätte sich Amadeus nicht
+  bewegen können, weil Nav2 den Glätter erst nach dem Planer einschaltet;
+  behoben (4e0f146).
+- **Unabhängige Gegenprüfung (22.12.2026), zwei Durchgänge:** erst acht
+  Lücken, dann in deren Abhilfen sieben weitere Punkte (Tabellen in 10.42);
+  alle wichtigen sind behoben. Wichtigste Folgen: Nach NOT-AUS, „Fahrt
+  abbrechen“ oder Not-Halt am Gerät bewegt sich nichts von selbst, bis ein
+  neuer Raumauftrag läuft, auch kein Umsehen. Stockt der Rechner kurz, gilt
+  das weder als Schieben noch als Halt durch einen Menschen.
+  `--weiterfahren` verlangt jetzt `--bewegung-scharf`.
+- **Tests (Cloud, Jazzy):** die fünf Testblöcke des Auftrags K-6w 3300
+  bestanden, 19 übersprungen, keiner fehlgeschlagen; dazu 641 der Simulation
+  und 477 der Startverträge. Im Missionsdienst schlägt weiter genau ein
+  älterer Test nur unter Python 3.12 fehl. Berichtigung zu Commit c392da6:
+  Die Tests des Fahrtors waren 855 in zehn Dateien, davon 90 neu (dort steht
+  „709, davon 91 neu“).
+- **Nicht gemessen:** wie stark Amadeus drückt, wenn er beim Drehen hinten an
+  etwas Festes stößt (10.18); er bricht nach höchstens etwa 2,5 s ab.
+
+**20.12.2026 (nachts): Probe des Pakets Annäherung am Roboter freigegeben
+(KONZEPT 10.41); Auftrag K-6v (mit Antrieb) ersetzt K-6u.**
+- **Freigegeben:** Raumfahrten mit `--einparken --annaeherung` in den Räumen
+  mit Fahrziel, zuerst Labor und Wohnzimmer, dann Küche, Bad zuletzt; nie
+  das Schlafzimmer. Christopher mit Funk-Not-Halt, NOT-AUS der App bereit,
+  niemand sonst auf dem Weg; Tempo wie jede Raumfahrt, durch enge Türen
+  0,05 m/s. Bewusst angenommen: Der Monitor hält erst etwa 2 cm vor dem
+  Gehäuse; auf der geraden Strecke prüft der Regler nicht selbst.
+- **K-6v:** neuer Build (Release `k6v-…`), Tests unter Humble, Start ohne
+  Antrieb mit beiden Schaltern, Prüfwerkzeug gegen diesen laufenden Start
+  (Monitor mit Annäherung, eigene Laserpunkte in der Kontur höchstens 2),
+  Probe im Stand (Küche, Bad); erst dann ein Durchgang mit Antrieb, freies
+  Erproben. Schlägt etwas am Paket fehl, fährt heute nichts.
+- **K-6u** ist nach drei Versuchen archiviert; der Bericht des dritten
+  Versuchs liegt in der Cloud nicht vor.
+
+**20.12.2026 (abends): Paket Annäherung gebaut und in der Simulation geprüft
+(KONZEPT 2.46); am Roboter noch nicht gefahren.**
+- **Gebaut** (Schalter `annaeherung`, nur mit `einparken`, Vorgabe aus):
+  Kollisionsmonitor bremst an der gepolsterten Kontur statt 12 cm davor
+  anzuhalten (mit festem Rückhalt an der Kontur); Planer-Kreis 0,25 m;
+  Einparken aus der Kontur; gerade durch enge Türen auf der Mittellinie des
+  Durchgangs, gemessen mit dem Laser; Regler „Gerade“ dreht schon ab 5,7°
+  auf der Stelle und prüft nicht selbst (das tun Türweg-Knoten und
+  Kollisionsmonitor). Startskript und Prüfwerkzeug kennen `--annaeherung`.
+- **Simulation, Karte der Laborwohnung:** 14 von 16 angekommen (heute 6 von
+  12), Küche und Bad 6 von 8 (heute 2 von 8), keine Berührung. Offen:
+  Bad → Flur (Wende im kleinen Bad, dann kein Parkpunkt).
+- **Erfundene Grundrisse (G4):** mit dem Schalter 10 von 12, ohne ihn 9 von
+  10 gültigen, beide ohne Berührung; das Paket verschlechtert dort nichts.
+- **Zurücksetzen** wurde in keiner Fahrt gebraucht; unter Annäherung nicht
+  gebaut.
+- **Nächster Schritt:** Christophers Freigabe für eine Probe am Roboter
+  (Bereich und Bedingungen), dann Auftrag K-6v: Build, Prüfung im Stand
+  (Eigenkörper in der Kontur, Monitor mit Annäherung), Raumfahrten mit
+  Einparken und Annäherung.
+
+**20.12.2026 (spät): Vorgabe „selbst drehen und zurücksetzen, Grenzen
+zurücknehmen“ (KONZEPT 10.40); erster Versuch in der Simulation (2.45).**
+- **K-6u, dritter Versuch:** Anlernen klappte laut Christopher nicht (Drift
+  an den Türschwellen, immer Fehler). Bericht steht aus.
+- **Versuch:** Annäherung statt Haltebereich, Planer-Kreis 0,25 m und
+  Drehkreis aus der Kontur: 11 von 16 Fahrten angekommen (heute 6 von 12),
+  Küche und Bad 3 von 8 (heute 2 von 8), keine Berührung. Danach scheitert er
+  am Regler und an zwei Regeln des Einparkens; Zurücksetzen fuhr nie.
+- **Nächster Schritt (Vorschlag):** die Grenzen als Paket mit Schalter bauen
+  und „neu ansetzen“ (zurück, zur Türmitte drehen, gerade hindurch).
+
+**20.12.2026 (abends): Freigabe für das Anlernen mit dem Controller
+festgehalten (KONZEPT 10.39); Auftrag K-6u (mit Antrieb) ersetzt K-6t.**
+- **Freigegeben:** Handfahrt beim Anlernen in Labor, Flur, Küche und Bad,
+  zuerst an der Labortür; nur Christopher fährt, Funk-Not-Halt in
+  Reichweite, höchstens 0,12 m/s, niemand sonst auf dem Weg.
+- **K-6u:** Build, Tests unter Humble, Raumfahrt mit Einparken ohne
+  Antrieb, Anlern-Start ohne Antrieb (Messung im Stand, Aufnahme im Stand),
+  dann Anlernen mit Antrieb an Labor-, Küchen- und Badtür (je hin und
+  zurück), zum Schluss eine Probe im Stand. K-6t ist unausgeführt
+  archiviert.
+- **Nicht freigegeben:** Fahren auf den angelernten Wegen.
+- **Erster Versuch von K-6u (11:38):** in Schritt 1 beendet, wie verlangt;
+  Ursache war eine falsche Erwartung im Auftrag (Zählung von
+  `ControllerSelector`: Kommentar und Knoten = 2). Berichtigt; nichts gebaut,
+  nichts gestartet.
+- **Zweiter Versuch von K-6u (11:54 bis 12:30):** Build und Tests unter
+  Humble bestanden; Raumfahrt mit Einparken ohne Antrieb bereit (beide
+  Regler, Baum ladbar). Der Anlern-Start ohne Antrieb blieb „NICHT BEREIT:
+  die Aufnahme hat keine Karte gebunden“, obwohl Karte und Standort da waren.
+  Ursache: Die Aufnahme meldete ihren (gelatchten) Stand nicht neu, als die
+  Karte kam. Berichtigt (Test schlägt am alten Stand fehl); der dritte
+  Versuch baut in ein neues Release `k6u3-…`. Beim Beenden warf der Wächter
+  einen bekannten Fehler von rclpy (Humble), ohne Folgen.
+
+**20.12.2026 (später): Anlern-Start gebaut und in der Simulation geprüft
+(KONZEPT 2.44). K-6t (ohne Antrieb) bleibt der nächste Auftrag.**
+- **Gebaut:** `tools/kartierung/start_anlernen.sh` (Fernbedienung direkt an
+  den Antrieb wie in der Kartiersitzung, dazu Ortung auf der gespeicherten
+  Karte und die Aufnahme; kein Nav2, kein Fahrtor, kein Kollisionsmonitor)
+  und `tools/kartierung/anlernen.py` zum Bedienen. Mit `--antrieb` nur mit
+  datierter Freigabe im Auftrag.
+- **Simulation:** Eine Fahrt vom Flur ins Labor aufgenommen (Weg im Median
+  1,0 cm neben der wahren Spur, Urteil gut), danach selbst auf diesem Weg
+  gefahren (angekommen, ohne Berührung, Spur im Median 1,2 cm daneben).
+- **Offen:** der Start unter Humble am Roboter, eine echte Handfahrt, die
+  Bedienung in der App. Die Handfahrt beim Anlernen braucht Christophers
+  eigene, festgehaltene Freigabe mit Bereich und Bedingungen.
+
+**20.12.2026: Anlernen am Roboter vorbereitet (KONZEPT 2.43, 10.38);
+Auftrag K-6t (ohne Antrieb) festgehalten, noch nicht ausgeführt.**
+- **Entschieden (19.12.2026, Christopher):** „Anlernen am Roboter“.
+- **Gebaut (Cloud):** Aufnahme beim Anlernen (Knoten `durchfahrt_aufnahme`:
+  hört zu, während ein Mensch fährt, prüft und speichert die Durchfahrt zur
+  Karte; kein Ausgang für Fahrbefehle), Vorschau des Schutzes (wo hielten
+  Kollisionsmonitor oder Regler auf dem angelernten Weg; trifft die
+  Simulation aus 2.42), Messung im Stand (`laserbild_messen.py`: Zittern
+  der Führung und der Ortung, Rauschen des Lasers, Fangbereich).
+- **Befund beim Bauen:** Die Führung am Laserbild findet bei einer bis 6 cm
+  und 3° falschen Schätzung auf 1,5 mm zurück; bei 13 cm und 6° rastet sie
+  in einem erfundenen Flur rund 11 cm längs der Wände falsch ein und meldet
+  trotzdem „gilt“. Vor der ersten Fahrt auf einem angelernten Weg zu
+  beheben.
+- **Nicht gebaut:** der Anlern-Start (Fernbedienung mit Ortung auf der
+  gespeicherten Karte) und der Teil in der App. Die Handfahrt beim Anlernen
+  braucht eine eigene, festgehaltene Freigabe.
+- **Nächster Schritt:** K-6t am Jetson (`AUFTRAG.md`): neuer Build, Tests
+  unter Humble, Start mit Einparken, Messung im Stand an drei Stellen,
+  Aufnahme im Stand. Am Jetson liegt bis dahin `k6q-20261218_2332`.
+
+**19.12.2026 (nachts): Stufe D-2a der angelernten Durchfahrt gebaut und
+gemessen: Führung am Laserbild (KONZEPT 2.42). Kein Auftrag am Roboter.**
+- **Gebaut (nur mit `einparken:=true`, Schutz unverändert):** Zu einer
+  Durchfahrt gehört das Laserbild vom Anlernen; Amadeus bestimmt seinen
+  Standort daran und setzt den Weg danach; ohne passendes Laserbild, mit
+  etwas im Streifen oder neben der Spur gibt es keinen Weg.
+- **Gemessen (Simulation):** Amadeus liegt im Mittel 0,1 bis 0,5 cm neben dem
+  angelernten Weg (vorher bis 3,5 cm). Mit einer Lehrfahrt, die gerade und
+  mittig durch die Engstelle geht: Küche 4 von 4, Bad hinein 2 von 2, Bad
+  hinaus 0 von 2. Mit einem Bogen dicht an der Wand hält der
+  Kollisionsmonitor. Keine Berührung.
+- **Nicht gebaut:** Aufnahme beim Anlernen (Fernbedienung, Laserbild, App),
+  Vorschau des Schutzes (D-2b), Durchfahrtmodus des Schutzes (D-2c). Am
+  Jetson liegt weiter `k6q-20261218_2332`.
+- **Nächster Schritt (Vorschlag):** D-2b (Vorschau des Schutzes), dann das
+  Anlernen am Roboter ohne Antrieb vorbereiten (D-3); D-2c für Bad hinaus.
+
+**19.12.2026 (nachts): Stufe D-1 der angelernten Durchfahrt gebaut und in
+der Simulation gemessen (KONZEPT 2.41, 10.37;
+[Entwurf](ENTWURF_DURCHFAHRT.md)). Kein Auftrag am Roboter.**
+- **Entschieden:** Richtung „Durchfahrt anlernen“ und der Schutz-Grundsatz
+  dafür (Christopher: „ja passt soweit“).
+- **Gebaut (nur mit `einparken:=true`, Schutz unverändert):** Regel und
+  Ablage der Durchfahrt, Etappen im Knoten (bis zum Anfang, dann der
+  angelernte Weg, dann wieder der Planer), zweiter Regler „Durchfahrt“
+  (Schritttempo), Wahl des Reglers im Baum.
+- **Gemessen (Simulation, Lehrfahrt gerechnet):** Küche 7 von 8 (vorher 1
+  von 4), Bad 1 von 8, keine Berührung. Der größte Fehler ist der Standort
+  der Lokalisierung (2 bis 5 cm), nicht das Lenken.
+- **Nicht gebaut:** das Anlernen selbst (Aufnahme mit der Fernbedienung,
+  App), der Durchfahrtmodus des Schutzes (D-2). Unter Humble nicht geprüft.
+  Am Jetson liegt weiter `k6q-20261218_2332`.
+- **Nächster Schritt:** Stufe D-2 in der Simulation, zuerst die Führung am
+  Laserbild vom Anlernen (ohne sie bleibt das Bad Glückssache).
+
+**19.12.2026 (nachts): Richtung „Durchfahrt anlernen“ entschieden (KONZEPT
+10.37); [Entwurf](ENTWURF_DURCHFAHRT.md) zur Besprechung. Nichts gebaut,
+kein Auftrag am Roboter.**
+- **Idee:** Christopher kommt mit der Fernbedienung durch jede Tür. Er fährt
+  eine schwierige Stelle einmal vor, Amadeus speichert den Weg zur Karte,
+  fährt später zum Anfang und wiederholt ihn im Schritttempo.
+- **Offen (eigene Entscheidung):** der Schutz in der Durchfahrt. Entwurf:
+  nichts abschalten; den festen Haltebereich und „collision ahead“ dort
+  durch Korridorprüfung, „Annäherung“ und Spurtreue ersetzen.
+- **Nächster Schritt:** Christopher bespricht den Entwurf; danach Stufe D-1
+  (nur Cloud, Schutz unverändert).
+
+**19.12.2026 (spät): Haltepunkt in der Fahrt gebaut; Haltepunkt, Einparken
+und Zurücksetzen auf der Karte der Laborwohnung simuliert
+([Prüfbericht](PRUEFBERICHT_LABORWOHNUNG.md), KONZEPT 2.40). Kein Auftrag am
+Roboter.**
+- **Gebaut:** Haltepunkt in der Fahrt (Ablage je Karte, Zuordnung, Etappe,
+  Einfahrt, Knoten, Start; nur mit `einparken:=true`), Simulation auf einer
+  gespeicherten Karte (RasterWelt). Drei Fehler, die erst die Fahrten
+  zeigten, behoben mit Tests (`0a786d6`, `d67e565`, `f562a77`; der letzte
+  betrifft jedes Einparken). Navigation, Start, Missionen, Kartierung: 3657
+  Tests bestanden.
+- **Ergebnis:** Die Simulation trifft den Roboter (K-6q). Labor und
+  Wohnzimmer gehen in jeder Variante; Küche und Bad in keiner verlässlich
+  (je 1 bis 2 von 8). Der Haltepunkt bringt Amadeus genau auf die Linie
+  (Median 2,4 cm, 1,6°), aber die Linie hat dort nur 8,0 bzw. 6,8 cm Luft,
+  und in die Küche verhindert der Haltebereich beim Drehen die Anfahrt.
+  Haltepunkte überall schaden (erfundene Grundrisse: 5 von 12 gegen 9 von 11
+  mit Einparken allein).
+- **Nicht gebaut:** App für den Haltepunkt. Am Jetson liegt weiter
+  `k6q-20261218_2332` (ohne Haltepunkt und ohne die drei Korrekturen).
+- **Nächster Schritt:** Christopher entscheidet: (a) App für den Haltepunkt,
+  (b) „Annäherung“ im Kollisionsmonitor zuerst in der Simulation auf dieser
+  Karte prüfen, (c) neuer Build mit den Korrekturen an den Jetson.
+
+**19.12.2026 (abends): K-6s ausgeführt (am Boden);
+[Archiv](archiv/20261219-k6s-zuruecksetzen-am-boden/). Die Karte der
+Laborwohnung liegt der Cloud-Sitzung vor. Kein Auftrag am Roboter.**
+- **K-6s:** ein Durchgang ohne Abbruch: 0,389 m gerade zurück, seitlich
+  0,002 m, Drehung 0,5 Grad, Räder gleich angelaufen, Nachlauf höchstens
+  0,008 m; Christopher: „alles gut“. Mit K-6r ist die Antriebsprobe
+  rückwärts gemessen. `RUECKWAERTS_PROBE` ist noch nicht gesetzt (eigener
+  Commit im Schutzbereich, zusammen mit dem Umbau des Auslösers).
+- **Karte:** exportiert mit `karte_export.py` und von Christopher
+  hochgeladen (Karte, sechs Räume mit Fahrzielen). Sie liegt nur im
+  Arbeitsordner der Sitzung (KONZEPT 10.36).
+- **Gegenprobe an der Karte (KONZEPT 2.39):** Die Rechnung in der Cloud
+  gibt die Meldung aus K-6q wortgleich wieder. Die umgebaute Regel des
+  Einparkens parkt jetzt vor Labor- und Badtür, vor der Küchentür (Tür am
+  Ende einer Nische) nicht. Geometrisch sind Küche und Bad vom Flur aus
+  erreichbar, auch mit dem heutigen Haltebereich.
+- **Haltepunkt, erster Teil gebaut:** `robot_navigation/haltepunkt.py`
+  (Regel ohne ROS): prüft einen Punkt mit Blickrichtung (Stehen mit der
+  Kontur statt 0,50 m, Durchfahrt, gerade Strecke, seitliches Spiel,
+  Ankunftsrichtungen) und rastet einen grob gesetzten Punkt ein. 15 Tests,
+  Gegenprobe mit 15 eingebauten Fehlern. An der Karte: vor Küche und Bad
+  nach dem Einrasten „gut“, Spiel 4 bis 5 cm; vor der Küche darf Amadeus
+  nur aus bestimmten Richtungen ankommen (nicht geradewegs den Flur
+  entlang).
+- **Nicht gebaut:** die Fahrt zum Haltepunkt (Knoten, Ankunft aus dem
+  freien Winkelbereich oder im Bogen), Ablage und App, Simulation auf einer
+  Karte. In keinem Start verdrahtet.
+- **Nächster Schritt:** Simulation auf einem Raster (erfundene Grundrisse
+  mit Nische und die echte Karte als Gegenprobe), dann die Fahrt zum
+  Haltepunkt darin.
+
+**19.12.2026 (abends): Die Karte der Laborwohnung darf in die Simulation**
+(Christopher: „… nutze doch die orginale Karte … Du darfst sie nutzen da es
+eine extra für Robotertests aufgebaute Umgebung ist …“, KONZEPT 10.36).
+- **Gebaut:** `tools/kartierung/karte_export.py` (nur lesend, ohne ROS):
+  packt Karte, Räume und Fahrziele einer Fassung in eine Datei zum
+  Hochladen; schreibt nie in die Arbeitskopie. Tests grün.
+- **Unverändert:** nichts Echtes ins Repository; kein Wert der Wohnung im
+  Code; erfundene Grundrisse zuerst, die echte Karte als Gegenprobe.
+- **Nicht gebaut:** Welt der Simulation aus einem Raster; der Haltepunkt.
+- Erledigt (Eintrag oben).
+
+**19.12.2026 (nachmittags): Auftrag K-6s festgehalten; danach der
+Haltepunkt in der App** (Christopher: „Schreibe mir erst den Prompt fürs
+Probefahren mit zurücksetzen und danach bauen wir das mit dem Haltepunkt.
+…“, KONZEPT 10.35).
+- **[Auftrag K-6s](AUFTRAG.md):** Zurücksetzen am Boden (Programm FK-L): im
+  freien Labor 0,40 m gerade rückwärts, höchstens drei Durchgänge, ohne
+  Build auf dem Release von K-6q; freigegeben erst mit „Probe freigegeben“
+  auf Nachricht A. Die Nachricht nennt, dass K-6r mit einem Abbruch endete.
+- **Danach in der Cloud:** Haltepunkt mit Blickrichtung, in der App
+  setzbar, auch nah an Wänden (Grenze ist die Kontur, nicht die 0,50 m des
+  Fahrziels); die Software prüft beim Setzen und sagt, ob und warum nicht.
+- **Offen bleibt:** Beleg `RUECKWAERTS_PROBE` (Commit nach K-6s), Umbau des
+  Auslösers für das Zurücksetzen an der Tür, Haltebereich des
+  Kollisionsmonitors, Sensor-Aussetzer.
+- Erledigt (Eintrag oben).
+
+**19.12.2026 (mittags): K-6r ausgeführt (aufgebockt);
+[Archiv](archiv/20261219-k6r-antriebsprobe-rueckwaerts/). Kein Auftrag am
+Roboter.**
+- **Gemessen:** In 15 Wiederholungen (Phasen S, V, K) liefen beide Räder
+  rückwärts gleich an (Unterschied höchstens 0,05 s, Grenze 0,20 s),
+  Nachlauf höchstens 0,010 m, der Kollisionsmonitor reicht rückwärts durch.
+- **Abbruch in Phase A (1 von 5):** „Laser sieht Bewegung (nicht
+  beurteilbar)“. Der Laser konnte zweimal hintereinander nichts schätzen;
+  eine Bewegung hat er nicht gemessen. Nach dem Auftrag ist der Durchgang
+  damit **kein Beleg**; `RUECKWAERTS_PROBE` bleibt ungesetzt.
+- **Offen (Christopher):** den Durchgang gelten lassen oder die Probe
+  wiederholen; und sein Vorschlag vom 19.12.2026, schwierige Durchfahrten
+  über einen Haltepunkt zu lösen, den man in der App setzt.
+
+**19.12.2026 (nach K-6q): zuerst das Zurücksetzen in der Praxis; Auftrag
+K-6r festgehalten** (Christopher: „Ich würde jetzt einmal erst zurücksetzen,
+gerne in der Praxis probieren. … einparken müsste er in meiner Wohnung
+locker können. … Und dann könnten wir mal beides zusammen testen“, KONZEPT
+10.34).
+- **[Auftrag K-6r](AUFTRAG.md):** Antriebsprobe rückwärts am aufgebockten
+  Amadeus (der zurückgestellte K-6p, jetzt ohne Build auf dem Release von
+  K-6q); freigegeben erst mit „Probe freigegeben“ auf Nachricht A. Ohne
+  ihren Beleg startet keine Raumfahrt mit `--freikommen` und Antrieb.
+- **Einparken umgebaut (Regel, noch ohne Simulation):** Es prüft jetzt die
+  Fläche, die Amadeus beim Drehen zur Tür überstreicht, statt eines vollen
+  Kreises, und sucht den Parkpunkt bis 1,50 m vor der Tür (hinter einem
+  offenen Türblatt). An erfundenen Fluren: Parkpunkt ab 0,90 m Breite; mit
+  Türblatt neben der Öffnung in Räumen ab etwa 2,0 m (vorher nie). Tests
+  mit Gegenprobe grün. Nicht geprüft: Fahrten in der Simulation, Grundrisse
+  mit Türblättern, der Roboter (KONZEPT 10.34, Nachtrag).
+- **Tür in der Ecke** (Christopher: neben der Küchentür steht direkt eine
+  Wand): An erfundenen Fluren findet auch die umgebaute Regel dort keinen
+  Parkpunkt, solange die Querwand näher als etwa 20 cm an der Zarge steht.
+  Auf der Achse kann Amadeus dort nicht drehen (Haltebereich 43 cm nach
+  vorn, 9 cm Luft zur Wand). Dafür bleiben das Zurücksetzen und der
+  Haltebereich des Kollisionsmonitors (KONZEPT 10.34, Nachtrag 2).
+- **In der Cloud als Nächstes:** das Zurücksetzen so ändern, dass es auch
+  aus dem Stand an der Tür und bei belegtem Haltebereich greift (in K-6q
+  hätte es 0-mal von 22 gegriffen); die Grundriss-Familie um Tür in der
+  Ecke, Türblätter, Möbel neben Türen und schmale Flure erweitern und
+  beides dort fahren.
+- **Offen:** Ursache der Sensor-Aussetzer.
+- K-6r ist ausgeführt (Eintrag oben).
+
+**19.12.2026: K-6q ausgeführt (mit Antrieb, neuer Build) und ausgewertet;
+[Archiv](archiv/20261218-k6q-feine-felder-einparken/), KONZEPT 2.38. Kein
+Auftrag am Roboter.**
+- **Unter Humble läuft alles** (2279 Tests, Start mit und ohne
+  `--einparken`); die feinen Felder kosten keinen Takt.
+- **Das Einparken griff nie:** 23 Planungen, immer „Weg des Planers“. Vor
+  den engen Türen dieser Wohnung ist kein Platz zum Drehen (die Regel
+  braucht gut 1,10 m Breite). Die Probe im Stand zeigte es vor der Fahrt.
+- **Durchgang 1 (feine Felder):** 4 von 13 Fahrten angekommen, Küche 2 von
+  8 Starts (K-6o: 0 von 2). An der Tür weiter „collision ahead“ (383-mal),
+  und der Kollisionsmonitor hielt 7-mal vorn.
+- **Durchgang 2 (dazu Einparken):** 2 von 9 angekommen; 5 von 9 endeten an
+  Sensor-Aussetzern (das Fahrtor hielt etwa 10 s zurück), nicht an Türen.
+  4 Selbstheilungen in 13 Minuten, dann verriegelt.
+- **Christopher:** Amadeus schneidet die Kurve zur Küchentür und kommt
+  schräg an; an der Schwelle driftet er, dann hält der Kollisionsmonitor;
+  er solle seine Position korrigieren, statt stehen zu bleiben.
+- **Nachgerechnet:** Mit „Annäherung“ statt Haltebereich wäre Nav2 in 9 von
+  11 Halten frei gewesen; gerade zurück war in 22 von 22 frei; das
+  Freikommen, wie gebaut, hätte 0-mal zurücksetzen dürfen.
+- **Entschieden am 19.12.2026 (10.34):** zuerst das Zurücksetzen in der
+  Praxis; siehe Eintrag oben.
+
+**16.12.2026 (nachts): Einparken kommt vor K-6p an den Roboter; Auftrag
+K-6q festgehalten** (Christopher: „Wir ziehen einparken vor!“, KONZEPT
+10.33).
+- **Gepusht:** feine Felder (Profil der Raumfahrt) und Schalter `einparken`
+  (Vorgabe aus) in Start, Startskript, Prüfwerkzeug und Simulation; dazu
+  eine Korrektur am Prüfwerkzeug (`c91f8b5`: mit `--einparken` erwartete es
+  den Baum ohne Etappen und hätte am Roboter jede Fahrt gesperrt), live
+  gegen die Simulation gelesen, und eine Härtung (`c055a32`: Es liest die
+  Server des Einparkens bei jedem Aufruf und endet dabei nicht mehr mit
+  einer Fehlermeldung, wenn ein Knoten gerade verschwindet).
+- **K-6p zurückgestellt** ([Archiv](archiv/20261216-k6p-zurueckgestellt/)):
+  Der Text ist kein Auftrag mehr (er verlangt das Release von K-6o
+  unverändert). Die Antriebsprobe rückwärts folgt nach K-6q neu.
+- **[Auftrag K-6q](AUFTRAG.md):** neuer Build; Tests unter Humble; zwei
+  Kurzstarts ohne Antrieb, beim zweiten plant das Einparken im Stand zu
+  Küche und Bad (zeigt, ob vor den echten Türen Platz zum Drehen ist); dann
+  mit Christophers Freigabe zwei Durchgänge mit Antrieb: erst ohne, dann
+  mit Einparken. Fällt das Einparken aus (Tests, Start oder Probe), bleibt
+  der Durchgang mit den feinen Feldern.
+- **Nicht geprüft:** Einparken, Baum mit Etappen und `tuerweg_planer` liefen
+  nie unter Humble und nie am Roboter; Einparken mit 5-cm-Feldern ist nicht
+  gefahren.
+- **Nächster Schritt:** Christopher übergibt K-6q einem Jetson-Agenten und
+  lädt danach den Bericht `~/handkartierung_bericht_k6q.md` hoch.
+
+**16.12.2026 (spät): Einparken vor engen Türen** (Christopher: „Ja, ich
+baue und simuliere das Einparken vor engen Türen …“, KONZEPT 10.32). Anlass
+ist die Nachauswertung (Prüfbericht 5.10): Mittig und gerade kommt Amadeus
+fast immer durch, kommt aber fast nie so an. Nur Simulation; kein Auftrag
+am Roboter, K-6p bleibt wie festgehalten.
+- **Gebaut und gepusht** (`robot_navigation`: `einparken.py`, Knoten
+  `tuerweg_planer` mit `art einparken`; `mission_manager`: Bäume mit
+  Etappen), in keinem Start verdrahtet. Tests mit Gegenprobe.
+- **Ergebnis (KONZEPT 2.37, Prüfbericht 5.11):** mit feinen Feldern auf
+  allen zwölf Grundrissen 46 statt 33 von 69 (gesichert; unbenutzte 17
+  gegen 15), durch 66-cm-Türen 15 statt 6 von 21, an engen Türen im Median
+  2 cm neben der Mitte; keine Berührung; Schutzszenarien wie bisher; rund
+  +12 s und +29° je Fahrt. Offen: Neuplanen mitten in einer 66-cm-Tür.
+- **Schalter für den Roboter:** feine Felder und Schalter `einparken` in
+  Start, Startskript, Prüfung und Simulation; über den echten Start in der
+  Simulation geprüft. Zuerst lokal gehalten, seit der Entscheidung 10.33
+  auf dem Branch (Eintrag oben).
+
+**15.12.2026 (Abend): Türmessung** (Christopher: „Ja, messe, woran der
+Regler in den engen Türen genau scheitert.“, KONZEPT 10.27). Nur
+Simulation; kein Auftrag am Roboter, K-6p bleibt wie festgehalten.
+- **Gebaut:** Mitschrift der Kollisionsprüfung des Reglers und der lokalen
+  Kostenkarte in der Simulation (`b64348f`), Auswertung
+  `tools/simulation/raumfahrt_tuermessung.py`.
+- **Ergebnis (KONZEPT 2.32, Grundlinie auf G4):** 31 Halte an Engstellen,
+  bei keinem berührte die gepolsterte Kontur etwas (Median 7 cm Platz). Der
+  Regler sieht Wände wegen der 5-cm-Felder und des Laserrauschens bis zu
+  etwa 5 bis 10 cm näher; dazu kommt Amadeus vor Türen im Median 8 cm
+  versetzt und 20 Grad schräg an. Gelungene Durchfahrten waren alle mittig
+  und gerade; durch 0,66 m kam er nie.
+- **Versuch feinere Felder (Christopher: „Feinere Felder testen“, KONZEPT
+  10.28, 2.33):** lokale Kostenkarte mit 2,5 statt 5 cm, nur auf lokalen
+  Versuchszweigen: 11 von 24 angekommen (Grundlinie 5 bis 6), zum ersten Mal
+  durch 66-cm-Türen, keine Berührung, Abstand zu Wänden wie heute; ohne
+  Polster 13 von 24, aber bis 3,5 cm an Wänden. Was bleibt, ist vor allem
+  die schräge, versetzte Anfahrt.
+- **Gegenüberstellung mit dem Türanflug (Christopher: „Versuche erst
+  nochmal den Türanflug … Gegenüberstellung zu verkleinerten Feldern“,
+  KONZEPT 10.29, 2.34):** Türanflug allein 6 von 24 (wie heute), feinere
+  Felder 11, beides 13 und dabei am ruhigsten (Kollisionsmonitor 3-mal statt
+  73-mal, mindestens 6 cm Abstand). Versuchsänderungen als Patch unter
+  `tools/simulation/experimente/`.
+- **Prüfreihe (Christopher: „evaluiere die beide Optionen gegeneinander,
+  überprüfe noch Alternativen und Kombinationen …“, KONZEPT 10.30, 2.35):**
+  [Prüfbericht](PRUEFBERICHT_ENGE_TUEREN.md), von zwei unabhängigen Prüfern
+  gegengelesen und berichtigt. 27 Reihen, 632 Fahrten auf acht erfundenen
+  Grundrissen, keine Berührung. Gesichert: Feine Felder sind besser als heute
+  (19 statt 9 von 46). Darauf kamen vier Kombinationen auf 29 bis 30; das ist
+  ein deutlicher Hinweis, aber nicht gesichert, und untereinander sind sie
+  nicht zu unterscheiden: die Regler-Einstellung (nur Werte, kostet Fahrzeit
+  und Drehen) oder der Türanflug-Weg mit Planer-Grenze (neuer Knoten, ohne
+  diese Kosten). Drei Nachprüfungen laufen (Bericht 5.8).
+- **Entscheidung 16.12.2026 (Christopher: „Türweg neu bauen“, KONZEPT
+  10.31):** zuerst nur die feinen Felder an den Roboter, danach der
+  Türanflug-Weg, neu gebaut.
+- **Nachprüfungen und Türweg (16.12.2026, KONZEPT 2.36, Bericht 5.8 und
+  5.9):** Feine Felder auf zwölf Grundrissen bestätigt (34 statt 18 von
+  70). Weder die Regler-Einstellung noch der neu gebaute Türweg bestehen die
+  Bestätigung auf vier unbenutzten Grundrissen (15 und 11 gegen 15 mit
+  feinen Feldern allein). Der Türweg bleibt im Paket `robot_navigation`,
+  verdrahtet in keinem Start. Lokal fertig, nicht gepusht (K-6p):
+  `bau/feine-felder` und `bau/tuerweg-start`.
+- **Nächster Schritt:** Christopher entscheidet, ob der Türweg ruht
+  (Empfehlung) und die feinen Felder als eigene Stufe nach dem Bericht zu
+  K-6p an den Roboter gehen (vorher Rechenlast am Jetson ohne Antrieb).
+
+**15.12.2026 (spät): Gebogenes Zurücksetzen gebaut, gegengeprüft und in
+der Simulation gefahren** (Christopher: „gehe nach der Auswertung das
+gebogene zurücksetzen an und wenn das fertig ist überlegen wir uns was für
+enge türen“, KONZEPT 10.26). Kein Auftrag am Roboter; K-6p bleibt wie
+festgehalten.
+- **Gebaut (Cloud, Schalter `freikommen_gebogen`, Vorgabe aus):** Regel
+  G1b, Fahrtor G2/G3, Knoten mit Rückfolger G4, Klartexte G5, je mit Tests
+  und Gegenproben. Start G6/G7 und der Schalter der Simulation liegen nur
+  lokal, bis K-6p berichtet ist (K-6p prüft, dass sich der Start seit
+  `23b2492` nicht geändert hat).
+- **Gegenprüfung mit sechs Prüfern (KONZEPT 2.31):** alle Befunde sicher,
+  die wichtigen und kleinen behoben (zuletzt `f961dd8`, `92c11c4`,
+  `dc1c18b`, `0b66d10`); Grenzen in ENTWURF_GEBOGEN.md 11.
+- **Reihen auf G4 (KONZEPT 2.31):** FG 13 und FG3 7 echte Rückfahrten,
+  keine Berührung, alle Grenzen gehalten; in FG3 endeten sie bis auf eine
+  regulär. Angekommen 4 und 5 von 24 (ohne Schalter 6 und 5): Der Engpass
+  bleibt der Regler vor engen Türen. FG2 ist ungültig (lief neben schweren
+  Tests).
+- **Offen:** Nach 3 von 20 gebogenen Rückfahrten sperrte der Wächter die
+  Lage (map->odom); Lücken der Raddrehung in der Simulation (P-G4 misst sie
+  am Jetson). Offene Frage an Christopher: Lesart A (ENTWURF_GEBOGEN.md 10).
+- **Nächster Schritt:** mit Christopher besprechen, was es für enge Türen
+  braucht (2.30 als Vorarbeit).
+
+**14.12.2026 (spät): Auftrag K-6p festgehalten** (Christopher: „Ja,
+schreibe K-6p“). Antriebsprobe rückwärts am aufgebockten Amadeus (FK-P),
+ohne Build, mit dem Release von K-6o; freigegeben erst mit seiner Antwort
+„Probe freigegeben“ auf Nachricht A.
+- **Gegenlesung eingearbeitet:** Neustart statt Abbruch, wenn der Not-Halt
+  beim Start gedrückt war; Aufstellort (mitten im Raum, vor Amadeus etwa
+  1 m frei, sonst hält der Kollisionsmonitor auch rückwärts); Regel für
+  fehlende Start- oder Fehlerzeilen (`freikommen_probe.launch.py` startet
+  zum ersten Mal am Jetson); Raddrehzahl richtig (5 bis 6 je Minute).
+- **Vorgemerkt für den Commit nach der Probe:** Der Kopf von
+  `freikommen_probe.py` nennt den Kreisel in der Vorprüfung „frisch und
+  ruhig“, geprüft wird dort nur „frisch“ („ruhig“ prüft Phase S vor dem
+  ersten Befehl); der Vorschlag „Beleg“ beachtet einen ABBRUCH nicht. Bis
+  dahin regelt das der Auftrag (ein Durchgang mit ABBRUCH ist kein Beleg).
+- **Dazu entschieden (KONZEPT 10.25):** Die echte Wohnung prüft höchstens
+  eine schon entschiedene Änderung zusätzlich und ist nie Quelle eines
+  Werts; zuerst bestehen Änderungen auf gespielten Grundrissen. Die Karte
+  bleibt zu Hause (Christopher: „Ja so vorgehen“): In der Cloud entsteht
+  eine Familie gespielter Grundrisse mit den gemessenen Arten von Stellen
+  (G4), die echte Wohnung kommt später nur als Gegenprobe am Jetson dazu.
+- **Familie G4 gebaut und gefahren (Simulation, KONZEPT 2.28):** vier
+  erfundene Flurwohnungen, Grundlinie mit allen Schaltern auf Vorgabe:
+  angekommen 6 von 24, keine Berührung. Enge Türen von 0,66 und 0,69 m sind
+  die Hauptstelle („collision ahead“, teils findet der Planer keinen Weg),
+  wie in K-6o.
+- **Reihe mit Freikommen auf G4 (KONZEPT 2.29):** Gerades Freikommen greift
+  im Bogen fast nie (21 Anfragen, 2 Rückfahrten, 12-mal „Spur zu kurz“).
+  **Fehler gefunden und behoben:** Der Knoten `freikommen` stürzte nach der
+  ersten Rückfahrt ab (Protokollstufe, auch unter Humble); behoben in
+  `1285388`. Jeder Build für Raumfahrten mit `--freikommen` muss ihn
+  enthalten (K-6p und FK-L nicht betroffen). **Abbruch `ecke` des Fahrtors
+  geklärt und behoben** (`f62ed4b`, KONZEPT 2.29): Spurregel und
+  Eckenprüfung passten nicht zusammen; jetzt erlaubt das Fahrtor nur, was
+  die Eckenprüfung zulässt (nur strenger). Auswertung Stand 10.
+- **Zweiter Lauf beider Reihen auf G4 (KONZEPT 2.29):** 96 Fahrten, keine
+  Berührung; ohne Schalter 11 von 48 angekommen, mit Freikommen 9 von 48,
+  Unterschied in der Größe der Streuung (3 von 24 Fahrten kippen von Lauf
+  zu Lauf). Gerades Freikommen schadet nicht, hilft an Türen im Bogen aber
+  praktisch nie (39 Anfragen, 2 Rückfahrten).
+- **K-6p berichtigt (`73c5ece`):** Schritt 1 prüft nur noch die Teile der
+  Probe (seit dem Build von K-6o änderten sich Fahrtor und
+  Freikommen-Knoten, die die Probe nicht startet). Hielt ein Jetson-Agent
+  bei Schritt 1 an („… Zeilen“ ungleich 0), den Auftrag neu starten.
+- **Gegenproben an der echten Wohnung bisher:** keine.
+
+**14.12.2026 (abends): K-6o ausgeführt (mit Antrieb, neuer Build) und
+ausgewertet; [Archiv](archiv/20261214-k6o-selbstheilung-raumfahrten/).
+Kein Auftrag am Roboter.**
+- **Angekommen 3 von 14:** Flur 2 von 3, Labor 1 von 1, Küche 0 von 2, Bad
+  0 von 2, Schlafzimmer 0 von 6.
+- **Keine Verschlechterung der Fahrsoftware:** Planer, Regler,
+  Kostenkarten, Baum und Kollisionsmonitor sind seit K-6j gleich. In K-6j
+  hatten Schlafzimmer und Bad kein Fahrziel; zu Labor und Flur fährt er wie
+  damals.
+- **Schlafzimmer:** für den Planer auf der gespeicherten Karte nicht
+  erreichbar (Kreis 0,28 m braucht etwa 56 cm plus Raster); wo die Karte zu
+  schmal ist, ist nicht gemessen. Die App prüft beim Fahrziel nur 50 cm
+  Freiraum, nicht die Erreichbarkeit.
+- **Bad und Küche:** Türen um 66 cm; Amadeus (46 cm) muss auf wenige
+  Zentimeter mittig fahren, sonst meldet der Regler „collision ahead“ und
+  gibt auf (132-mal in der Sitzung).
+- **Selbstheilung** griff einmal ohne Neustart; **Wiederfinden** bemerkte
+  beide Drehungen von Hand.
+- Für Weg A/B (KONZEPT 10.23): In K-6o hielt nie der Kollisionsmonitor,
+  sondern die Konturprüfung des Reglers.
+- **Nachgemessen (Christopher):** Bad- und Küchentür 68 cm; Schlafzimmer
+  außen vor (zwischen Bett und Schrank 60 cm), KONZEPT 10.24. Die letzte
+  Küchenfahrt (Fahrt 14) brach während eines Sensor-Halts ab (Fahrtor hielt
+  8,8 s zurück), nicht an der Tür.
+- **Roter Faden (10.24):** erst gerades Freikommen am Roboter, dann das
+  gebogene Zurücksetzen. Der Auslöser des geraden Freikommens greift laut
+  Teil C (Küchentür K-6j: Anlass „regler“, gerade Spur 0,40 m); es fehlt nur
+  die Antriebsprobe rückwärts (FK-P aufgebockt, dann FK-L).
+
+**14.12.2026 (abends): Auftrag K-6o festgehalten** (Christopher: „Baue so
+und beachte entsprechend beim jetzigen und bei den nächsten Aufträgen den
+neuen Befund …“). Neuer Build mit Selbstheilung, Startplatz 20 cm,
+Auswertung Stand 9 (neuer Auslöser je Halt).
+- **Danach gebaut (nur Auswertung):** Teil D rechnet an jedem Halt nach,
+  was der Kollisionsmonitor mit „Annäherung“ statt Haltebereich
+  durchgelassen hätte (Weg B, KONZEPT 10.23 Nachtrag). Holt K-6o den Stand
+  danach, stehen die Zahlen für Türzarge und Küchentür schon in seinem
+  Bericht; sonst im nächsten Auftrag. Danach entscheidet Christopher
+  zwischen Weg A und Weg B.
+
+**14.12.2026: K-6n ausgeführt (mit Antrieb, ohne Build) und ausgewertet;
+[Archiv](archiv/20261214-k6n-raumfahrten-suchen-scharf/). Danach in der
+Cloud: Startplatz 0,20 m, Selbstheilung nach Sensor-Halt, Patches
+eingespielt. Kein Auftrag am Roboter.**
+- **Fahrten:** vier im zweiten Lauf. Flur angekommen (4,94 m); ins
+  Wohnzimmer nach 0,39 m gescheitert, danach 7 cm vor einem Hindernis; Bad
+  und Küche hielt der Kollisionsmonitor vorn sofort an. Die Lage blieb in
+  jeder Fahrt bestätigt, `bewegung_scharf` löste nie aus.
+- **Gesperrt** hat dreimal die HWT-Prüfung (`awaiting_explore_resume`,
+  `raw_driver_not_ready`, `wheel_missing_stale_or_invalid`) und zweimal der
+  Startplatz (0,44 m und 0,41 m frei, Grenze 0,50 m).
+- **Startplatz 0,20 m** (Entscheidung des Projektinhabers, KONZEPT 10.21,
+  `6fd8a04`): nur noch weniger als 0,20 m auf der Karte sperrt; Laserpunkte
+  im Drehbereich sind ein Hinweis. Fahrziele behalten 0,50 m.
+- **Selbstheilung nach Sensor-Halt** (KONZEPT 10.22, Schutzbereich
+  Fahrtor): In der Raumfahrt löst das Fahrtor die Sperre nach einem HOLD
+  selbst, nach 1 s Stillstand ohne laufende Fahrt mit gesunden Quellen; die
+  nächste Fahrt braucht einen neuen Auftrag. Ein verriegelter Fehler bleibt
+  bis zum Neustart.
+- **Ursache der Sensor-Halte:** nicht gemessen. Das Prüfwerkzeug zeigt
+  jetzt eine Zeile „HWT-Verlauf“ (Zustand, HOLDs, erster und letzter
+  Fehler, Zustand des Kreiseltreibers, Merkmale der Räder); ein HOLD seit
+  dem Start ist nur noch ein Hinweis.
+- **Patches eingespielt** (`0efbca0`): Anlauf-Sicherung des geraden
+  Freikommens (Rückfahrt höchstens 0,036 m/s, Eckenabstand 8 mm,
+  Zeitrahmen 18/20 s) und Auswertung 6 Teil C. Tests: robot_navigation,
+  robot_bringup, tools/kartierung bestanden; Abweichungen nur wie vorher
+  (Python 3.12 der Cloud).
+- **Festgefahren an der Türzarge (nicht behoben):** Der Haltebereich des
+  Kollisionsmonitors vorn sperrt auch das Drehen; der Regler wollte weg
+  drehen, nichts kam durch. Das gerade Freikommen (aus) hätte nicht
+  ausgelöst, weil sein Auslöser Nullbefehle des Reglers verlangt.
+  **Entscheidung (KONZEPT 10.23):** Der Auslöser heißt „Kollisionsmonitor
+  hält vorn, Nav2 will fahren“; die Auswertung rechnet ihn ab sofort an
+  jedem Halt nach. Allein reicht er nicht: Der Kollisionsmonitor hält bei
+  belegtem Haltebereich auch das Zurücksetzen an, und an der Türzarge
+  fanden beide Spurregeln keinen Rückweg. Nötig ist zusätzlich eine
+  Änderung im Schutzbereich Kollisionsmonitor (gerade zurück muss
+  durchkommen); sie braucht einen eigenen Entwurf und eine Entscheidung.
+- **Offen:** Traceback von `localization_guard` nach dem SIGINT (Lauf 3).
+
+**14.12.2026: K-6m ausgeführt (ohne Antrieb, ohne Build) und ausgewertet;
+[Archiv](archiv/20261214-k6m-versetzen-nach-liste/). Kein Auftrag am
+Roboter.**
+- **Wiederfinden `suchen` mit `bewegung_scharf` am Roboter: alle fünf
+  Handgriffe bemerkt** (drehen, gerade schieben, in den Flur tragen, dort
+  drehen, zurücktragen). Jedes Mal entzog der Wächter die Freigabe, suchte
+  im Stand neu und fand Amadeus 4 bis 11 s nach dem Absetzen wieder; nie
+  „braucht Hilfe“; der Punkt in der App stimmte jedes Mal (Christopher:
+  fünfmal „ja“).
+- Auch beim geraden Schieben drehte Amadeus laut Odometrie 14°; ein ganz
+  drehfreies Schieben ist weiter nicht gemessen. Beim Tragen widerlegte
+  zusätzlich die Lageprüfung die Lage (Verlust nach 7 s).
+- **Alle sechs Räume haben kein Fahrziel mehr:** Christopher hat sie
+  während K-6l selbst in der App entfernt („um es etwas aufzuräumen“, Antwort
+  vom 14.12.2026); kein Fehler der Software. Vor der nächsten Raumfahrt neu
+  setzen (K-6n, Schritt 5).
+
+**13.12.2026: K-6l ausgeführt (ohne Antrieb) und ausgewertet;
+[Archiv](archiv/20261213-k6l-wiederfinden-ohne-antrieb/). Kein Auftrag am
+Roboter.**
+- **`bewegung_scharf`: Nachrechnung bestanden.** In den Aufzeichnungen K-6i
+  und K-6j löste die Regel „Bewegung ohne Befehl“ in keiner der 15 Fahrten
+  aus (nur in Pausen, bei Drehen von Hand), und die Lageprüfung verlor die
+  Lage ohne Anlass nie. Das Versetzen aus K-6j hätte sie nach 2,6 s
+  bemerkt. Damit darf `bewegung_scharf` an den Roboter, zuerst ohne
+  Antrieb.
+- **Freikommen: der eine echte Halt war gerade angefahren.** An der
+  Küchentür (Ende von Fahrt 8 in K-6j) war Amadeus 0,39 m gerade gefahren;
+  die gerade Spurregel hätte 0,40 m zurück erlaubt, der Haltebereich war
+  frei. **Der gebaute Auslöser hätte aber nicht gegriffen:** Er verlangt
+  1,25 s Nullbefehle des Reglers, die Aufzeichnung zeigt dort keine (der
+  Regler schwieg 1,6 s). Die gebogene Regel hätte an keinem Halt mehr
+  erlaubt als die gerade; ihre Prüfung Räder gegen Kreisel hätte in den
+  Fahrten 5-mal falsch ausgelöst.
+- **Kreisel und Laser:** Drift im Stand 2°/h (in Pausen von K-6j bis
+  10°/h); die Spurdauer von 25 s passt dazu (Vorschlag 22 bis 25 s). Im
+  Stand keine eigenen Laserpunkte im Umriss.
+- **Stufe `suchen` am Roboter: kaum gemessen.** Der Auftrag sagte
+  Christopher nicht klar, was er tun soll; bewegt wurde Amadeus spät und
+  nur mit Drehen auf der Stelle. Dabei blieb die Lage richtig (3063 von
+  3088 Proben bestätigt, nie widerlegt), die Freigabe blieb, kein
+  Suchauftrag. Gerades Schieben und Tragen in einen anderen Raum sind
+  nicht gemessen. Rechenzeit der Lageprüfung beim Versetzen in Abschnitten
+  bis 360 ms im Median, höchstens 881 ms.
+- **Lehre für Aufträge ohne Antrieb:** eine kurze Liste fester Handgriffe
+  statt „frei versetzen“.
+- **Werkzeug:** Die Nachrechnung der Lageprüfung setzt im Stand aus (AMCL
+  sendet seine Lage nur nach Bewegung); zu berichtigen vor der nächsten
+  Messung.
+
+**12.12.2026 (nachts): Paket Freikommen (kurz rückwärts auf der eigenen
+Spur, KONZEPT 10.16) gebaut und zusammengeführt; Vorgabe aus; in der
+Simulation fuhr Amadeus damit kein einziges Mal rückwärts; kein Auftrag am
+Roboter.**
+- **Gebaut** (`b616780..6e74ce5`, 26 Commits): Mit `freikommen:=true` (nur
+  zusammen mit `wiederfinden` ab `pruefen`) darf Amadeus nach einem Halt
+  des Reglers an einer engen Stelle kurz gerade zurücksetzen. Das Fahrtor
+  (Schutzbereich) führt die Spur und lässt nur durch:
+  - nur dorthin, wo die Räder eben vorwärts waren und das Gehäuse die
+    Fläche eben überstrichen hat (2 cm Rand);
+  - höchstens 0,40 m, befohlen 0,049 m/s, ohne Drehen;
+  - nur in laufender Fahrt, mit bestätigter Lage und ununterbrochener
+    Lageprüfung, mit Spur höchstens 25 s alt;
+  - nicht, wenn etwas direkt vor ihm im Haltebereich steht (der
+    Kollisionsmonitor bleibt unverändert die letzte Instanz);
+  - höchstens 2 Rückfahrten je Stelle (die zweite beendet die Fahrt frei
+    stehend) und 4 je Fahrt;
+  - Ende nach 3,5 s ohne Fortschritt und nach einer festen Frist, auch
+    wenn ein fremder Sender weiter rückwärts befehlen würde.
+  
+  Dazu ein Knoten `freikommen`, ein zweiter Baum, ein Profil, das dem
+  Glätter Rückwärts nur mit Schalter erlaubt, ehrliche Meldungen und ein
+  Wächter im Missionsdienst, Start, Startskript (`--freikommen`),
+  Prüfwerkzeug, eine Auswertung „was wäre gewesen“ an Aufzeichnungen und
+  das Werkzeug für die Antriebsprobe rückwärts. **Mit Antrieb lehnt der
+  Start `freikommen` ab, bis die Antriebsprobe rückwärts belegt ist**
+  (aufgebockt, dann freies Labor, je mit eigener Freigabe). Ohne Schalter
+  ist alles wie vorher (Gegenprobe: 652 Parameter, 0 Abweichungen).
+- **Simulation** (15 Läufe der festen Liste, keine Schutzverletzung in der
+  Welt, 8 bestanden): **In keinem Lauf fuhr Amadeus rückwärts.**
+  - Gerade Anfahrten kamen durch die engen Türen (auch die Tür von 0,75 m,
+    an der `suchen` vorher scheiterte: aus, `suchen` und `suchen` mit
+    Freikommen gleich). Gehalten hat der Regler nur nach Drehen auf der
+    Stelle; dort lehnte das Fahrtor ab, weil die strenge Spurregel dann
+    keine Rückfahrt erlaubt.
+  - Sechs Szenarien (Tür zu eng, Marke in der Tür, Hindernis hinten,
+    NOT-AUS in der Rückfahrt, Knoten stirbt, Versetzen im Halt) kamen nie
+    an einen Halt mit Spur: Die verengte Tür sperrte schon den Planer.
+    Rückweg, Tempo rückwärts und Abstand zur Spur sind deshalb in der
+    Simulation nicht gemessen; das Fahrtor allein belegen rund 170 Einzeltests
+    (mit eingebauten Fehlern geprüft).
+  - Belegt: Bei normaler Fahrt keine Anfrage und keine Rückfahrt; ein
+    fremder Sender kam nie rückwärts bis an den Antrieb; bei belegtem
+    Haltebereich keine Rückfahrt.
+- **Gegenprüfung:** 7 Befunde, alle bestätigt und behoben, darunter: Die
+  Antriebsprobe hätte ohne Odometrie 0,59 m statt 0,40 m rückwärts
+  befohlen (jetzt nur mit frischer Odometrie, nie über 0,42 m); ihr Schutz
+  „nicht aufgebockt“ wirkte bei gerader Fahrt nicht (jetzt am Laser); das
+  Fahrtor hatte keine eigene Zeitgrenze je Rückfahrt (jetzt schon); die
+  App hätte „setzt kurz zurück“ gemeldet, obwohl das Fahrtor ablehnte.
+- **Tests auf dem zusammengeführten Stand:** robot_navigation 1363 (1
+  übersprungen), robot_bringup 462 (1 übersprungen), mission_manager 268
+  (1 bekannter Fehler der Umgebung), tools/kartierung 819 (23
+  übersprungen), tools/simulation 676 (7 bekannte Fehler der Umgebung).
+  Befehlsprofil wie die Referenz.
+- **Offen:** Die Frage an den Projektinhaber, wie eng die Spurregel sein
+  soll (KONZEPT 10.16; beantwortet am 13.12.2026: auch die gebogene Spur
+  rückwärts, Folgepaket, KONZEPT 10.19). Vor dem ersten Start mit `freikommen` am Jetson:
+  eine neue feste Liste in der Simulation mit echter Rückfahrt (Engstelle,
+  an der der Regler nach gerader Anfahrt hält und der Planer noch einen Weg
+  findet), danach die Prüfungen ohne Antrieb (P1 bis P11), dann die
+  Antriebsproben.
+
+**12.12.2026 (spät): Stufe `umsehen` (Drehen auf der Stelle zum
+Wiederfinden, KONZEPT 10.18) mit Zusatz `heck_bestaetigt` gebaut, in der
+Simulation geprüft und zusammengeführt; Vorgabe aus; kein Auftrag am
+Roboter.**
+- **Gebaut** (`3833c07..97152ae`, 20 Commits): Findet sich Amadeus im Stand
+  nicht wieder, öffnet der Wächter ein Umsehen-Fenster. Der neue Knoten
+  `localization_look_around` dreht dann in Schritten von etwa 90° mit
+  0,15 rad/s. Das Fahrtor hat dafür einen eigenen Modus
+  `localization_look_around` (Schutzbereich) und lässt nur reines Drehen
+  durch, mit eigenen Grenzen:
+  - höchstens 3 Fenster und 300° je Verlust, je Fenster höchstens 100°,
+    20 s und 0,05 m Weg;
+  - nie vor der ersten Freigabe nach dem Start;
+  - nur nach 1 s Stillstand und nur ohne laufende Mission;
+  - nur mit frischem Laser und freiem Drehbereich: kein Gegenstand im
+    Ring von 0,50 m und keiner im Polster direkt neben der eigenen Kontur;
+  - NOT-AUS und der Kreisel-Wächter gehen vor.
+  
+  Ohne `wiederfinden_heck_bestaetigt:=true` hat der Knoten keinen Sender
+  und lehnt jedes Fenster ab („Bereich hinter Amadeus nicht einsehbar“).
+  Start (`wiederfinden:=umsehen`), Startskript (`--wiederfinden umsehen`,
+  `--heck-bestaetigt`) und Prüfwerkzeug kennen beides. Ohne Schalter ist
+  alles wie vorher (Gegenprobe: 650 Parameter, 0 Abweichungen).
+- **Simulation** (drei erfundene Grundrisse, 11 Läufe der festen Liste,
+  alle bestanden, keine Verletzung einer Schutzbedingung):
+  - Nach dem Versetzen dreht er ein- oder zweimal um etwa 90°, findet sich
+    wieder (Lagefehler unter 3 cm), und der nächste Auftrag kommt an.
+  - Ohne Zusatz, mit Gegenstand im Drehbereich und ohne eindeutige Stelle:
+    keine Drehung bzw. nach drei Schritten „braucht Hilfe“ mit Grund.
+  - NOT-AUS: Das Tor nullt im selben Takt, danach keine Drehung mehr.
+    Laser veraltet: Null nach 0,77 s. Ein fehlerhaft gespielter Wächter
+    mit 7 Fenstern: Das Tor lässt nur 3 zu.
+  - Ruhe: Bei einer normalen Fahrt öffnet sich nie ein Fenster.
+- **Grenzen, die bleiben:**
+  - **Hinter Amadeus sieht der Laser nichts** (eigener Mast). Ein fester
+    Gegenstand dort wird berührt, dann bricht er ab (in der Simulation
+    0,78 s nach der Berührung, Heckecke 3,8 cm/s). Einen **leichten**
+    Gegenstand (Tasche, Stuhlbein, Fuß) würde er weiterschieben, bis der
+    Schritt endet. Wie der Antrieb bei blockiertem Rad reagiert, ist nicht
+    gemessen. Das geht vor dem Einschalten mit Antrieb an den
+    Projektinhaber.
+  - NOT-AUS, alter Laser und Drehbereich sind in der Simulation nur für
+    die ganze Kette gezeigt (Knoten und Tor stoppen beide). Dass das Tor
+    allein stoppt, belegen die Einzeltests (152, mit eingebauten Fehlern
+    geprüft). Ein Lauf mit gespielt fehlerhaftem Knoten fehlt noch; er
+    kommt vor der ersten Fahrt mit `umsehen`.
+  - Die Odometrie der Simulation ist beim Drehen ideal. Am Jetson zuerst
+    messen, ob Rauschen die Grenze von 0,04 m Weg je Schritt auslöst
+    (sonst bricht jeder Schritt ab).
+- **Gegenprüfung** (zwei getrennt): 11 Befunde. Behoben: Ein Gegenstand bis
+  2 cm neben der Kontur sperrte das Drehen nicht (jetzt schon), die
+  Bedingung „keine Mission“ ist eine Erlaubnisliste, zwei Lücken in den
+  Tests, ein Kriterium „Befehle nur im Fenster des Wächters“, Winkel mit
+  Nachlauf, Texte. Offen festgehalten: die drei Grenzen oben.
+- **Tests auf dem zusammengeführten Stand:** robot_navigation 1009,
+  robot_bringup 361, mission_manager 204 (1 bekannter Fehler der Umgebung),
+  tools/kartierung 721 (23 übersprungen), tools/simulation 656 (7 bekannte
+  Fehler der Umgebung). Befehlsprofil wie die Referenz.
+- **Reihenfolge am Roboter**, jede Stufe zuerst ohne Antrieb und mit
+  eigenem Auftrag: `suchen`, dann `bewegung_scharf`, dann `umsehen` ohne
+  Zusatz (Kette ohne Drehung), dann mit `heck_bestaetigt` aufgebockt
+  (Drehrate, Odometrie, blockiertes Rad). Mit Antrieb erst danach und mit
+  eigener festgehaltener Freigabe.
+
+**12.12.2026 (abends): Zusatz „Bewegung ohne Befehl entzieht die
+Freigabe“ (`bewegung_scharf`, Vorgabe aus) gebaut, in der Simulation
+geprüft und zusammengeführt; kein Auftrag am Roboter.**
+- **Gebaut** (`55d0d49..87cb34f`, 13 Commits, dazu `49b9205`): Mit dem
+  Schalter `wiederfinden_bewegung_scharf:=true` (nur zusammen mit
+  `pruefen` oder `suchen`) entzieht der Wächter die Freigabe sofort, wenn
+  Amadeus ohne Fahrbefehl bewegt wird: Phase „verloren“, Grund „Amadeus
+  wurde ohne Fahrbefehl bewegt“. Mit `suchen` sucht er nach dem Stillstand
+  neu. Der Missionsdienst sagt das im Klartext. Start, Startskript
+  (`--bewegung-scharf`) und Prüfwerkzeug kennen den Schalter. Ohne Schalter
+  ist alles wie vorher. Fahrtor und Kollisionsmonitor sind unverändert.
+- **Simulation** (zwei erfundene Grundrisse, 15 Läufe der festen Liste,
+  dazu 3 gekennzeichnete Nachtragsläufe; alle bestanden, keine Verletzung
+  einer Schutzbedingung):
+  - **Das Versetzen, das in der Simulation „suchen“ die Lücke zeigte**
+    (4 m, mit Drehung): Die Freigabe war nach 0,11 s weg. Ein Auftrag
+    1 s und 2,5 s danach wurde in 2 von 2 Läufen abgelehnt. Die
+    Lageprüfung hielt die falsche Lage wieder fünfmal für richtig, aber sie
+    gab nichts mehr frei. Danach fand er sich selbst wieder (nach etwa
+    15 s), der nächste Auftrag kam an.
+  - Von Hand gedreht (30° und 90°): neue Suche, wiedergefunden, Auftrag
+    angekommen (2 von 2). Versetzt längs eines Raums: 2 von 2.
+  - Ruhe mit Schalter (zwei Fahrten, ein NOT-AUS): nie fälschlich
+    ausgelöst, auch 10 s nach dem Halt nicht.
+  - „Braucht Hilfe“: 2 von 2 nach Schieben mit Drehung selbst
+    wiedergefunden.
+- **Grenze, die bleibt:** Gerades Schieben oder Tragen ohne jede Drehung
+  bemerkt der Zusatz nicht, weil die Odometrie dabei 0 m zeigt. Das merkt
+  nur die Lageprüfung, in der Simulation nach 0,4 bis 0,8 s. In dieser
+  Zeit hätte ein Auftrag angenommen werden können. In 6 Läufen kam keiner
+  in dieses Fenster. Beim ersten Start vor der ersten Freigabe wertet
+  nichts eine Bewegung von Hand. Die Zeiten stammen nur aus der Simulation
+  (Laser bleibt waagerecht, Kreisel genau null); am Jetson ohne Antrieb
+  zählen. **Darum gilt die allgemeine Erlaubnis zum Schieben (KONZEPT
+  10.17) weiter nicht**: Schieben nur bei „braucht Hilfe“, sonst Start
+  beenden, schieben, neu starten.
+- **Gegenprüfung:** 5 Befunde (Zielszenario ohne Drehung fehlte, Abzug des
+  Produkts nie bestanden, eine falsche Weglänge, Übertragbarkeit, Text zum
+  Erststart), alle behoben oder offen festgehalten. Dazu `49b9205`: Die
+  Startzeile des Wächters mit dem Zusatz sagte „Standort verloren“, obwohl
+  nichts verloren war.
+- **Tests auf dem zusammengeführten Stand:** robot_navigation 725,
+  robot_bringup 327, mission_manager 204 (1 bekannter Fehler der Umgebung),
+  tools/kartierung 696 (23 übersprungen), tools/simulation 625 (7 bekannte
+  Fehler der Umgebung). Befehlsprofil wie die Referenz.
+- **Am Roboter einschalten** erst nach der Nachrechnung in Aufzeichnungen
+  echter Missionen (löst er bei befohlener Fahrt nie aus?) und mit einem
+  festgehaltenen Auftrag, zuerst ohne Antrieb.
+- **Als Nächstes in der Cloud:** `umsehen` (Drehen zum Wiederfinden,
+  KONZEPT 10.18), dann Freikommen.
+
+**12.12.2026: Wiederfinden bis „suchen“ gebaut und auf dem Arbeitszweig
+zusammengeführt; Schieben bei „braucht Hilfe“ und Umsehen durch Drehen
+erlaubt; kein Auftrag am Roboter.**
+- **Wiederfinden, Stufen prüfen und suchen** (`e3db755..c319bea`,
+  24 Commits; Simulation angepasst in `5d1b575`). Bei `pruefen` ist die
+  laufende Lageprüfung Bedingung der Freigabe im Wächter: Ist die Lage
+  zweimal widerlegt, hält Amadeus an. Bei `suchen` sucht er im Stand neu,
+  ohne Neustart. Je Fall höchstens zwei gescheiterte Suchaufträge, dann
+  „braucht Hilfe“. Nach einem Verlust wird die lokale Kostenkarte geleert.
+  Wo die Suche nicht möglich ist (enge Stelle), sagt er das, statt
+  Versuche zu verbrauchen. „Bewegung ohne Befehl“ läuft nur als Schatten
+  mit. Der Missionsdienst meldet Verlust, Suche und Hilfe im Klartext und
+  nimmt einen neuen Auftrag nur mit bestätigter Lage an. Der Start erlaubt
+  `pruefen` nur ohne Antrieb, mit Antrieb `suchen`; Umsehen und die Zusätze
+  lehnt er ab („noch nicht gebaut“). Fahrtor und Kollisionsmonitor sind
+  unverändert.
+- **Gegenprüfung:** 11 Befunde, 13 Nachbesserungen. Von Hand eingebaute
+  Fehler haben die Tests alle gefunden.
+- **Tests auf dem zusammengeführten Stand:**
+
+  | Paket | bestanden | Bemerkung |
+  |---|---|---|
+  | robot_navigation | 690 | |
+  | robot_bringup | 306 | |
+  | mission_manager | 197 | 1 bekannter Fehler der Umgebung |
+  | tools/kartierung | 685 | 23 übersprungen |
+  | tools/simulation | 523 | 7 bekannte Fehler der Umgebung |
+
+  Das Befehlsprofil ist sauber. In der Simulation bestanden drei Proben:
+  ohne Schalter im selben Raum, ohne Schalter mit NOT-AUS, mit
+  `beobachten`.
+- **Simulation „beobachten“** (`cc10a62..ec6527e`): Auf drei erfundenen
+  Grundrissen hat die Lageprüfung nie gesperrt. Ein Versetzen um 1,0 m
+  war nach 0,87 bis 1,06 s widerlegt.
+- **Diele → Süd wiederholt** (`ae9f7c0`): Das Hängen an der 0,69-m-Tür
+  kommt auch ohne Lageprüfung vor. Angekommen ist Amadeus mit `beobachten`
+  in 5 von 8 Läufen, ohne Schalter in 8 von 9. Das gehört zum Paket
+  Freikommen.
+- **Entscheidung des Projektinhabers** (KONZEPT 10.17): „Ja er darf während
+  laufendem Start von Hand verschoben werden“. Das gilt in einem Stand mit
+  Wiederfinden `suchen`, wenn die App „braucht Hilfe“ meldet. Dann an eine
+  freie Stelle schieben und dabei etwas drehen, er sucht selbst neu. Die
+  Odometrie sieht beim Schieben nur die Drehung. Zu anderen Zeiten gilt
+  die Erlaubnis erst, wenn „Bewegung ohne Befehl“ die Freigabe entzieht;
+  das ist noch nicht gebaut. Die Texte in App und Prüfwerkzeug sind
+  angepasst.
+- **Zweite Entscheidung** (KONZEPT 10.18): Amadeus darf sich zum
+  Wiederfinden selbst auf der Stelle drehen, obwohl der Laser direkt hinter
+  ihm nichts sieht („Ja das darf er“). Gebaut wird das als Stufe `umsehen`
+  mit eigenem Zusatzschalter (Vorgabe aus), nach der Simulation zu
+  `suchen`. Am Roboter nach dem Absetzen nicht direkt hinter ihm stehen
+  bleiben.
+- **Angabe des Projektinhabers:** Von Hand bewegt er Amadeus seit Beginn
+  so: etwas anheben und nur über die Stützräder schieben, weil die
+  Antriebsmotoren gesperrt sind. Das passt zu K-6k (Odometrie 0,00 m Weg,
+  nur Drehung über den Kreisel) und ist der Grund für „dabei etwas drehen“.
+- **Simulation „prüfen“** (22 Commits, zusammengeführt): Szenarien auf
+  zwei erfundenen Grundrissen (Versetzen im Stand und in der Fahrt,
+  Menschen, Sperre, Fahrt bei falscher Lage, Flur längs). Die Gegenprüfung
+  fand Fehler in der Auswertung, alle behoben; die Läufe sind neu bewertet.
+  Mit Schalter aus wie heute (Gegenproben bestanden, Befehlsprofil wie die
+  Referenz); tools/simulation 577 bestanden (7 bekannte Fehler der
+  Umgebung).
+- **Drei Fehler in der Software gefunden und behoben** (Wächter und
+  Missionsdienst, je eigener Commit mit Test):
+  - Der Wächter sendete seinen Status nur im Takt (5 Hz). Ein Auftrag kurz
+    nach der ersten widersprechenden Probe wurde noch angenommen; bis zur
+    zweiten Probe erreichten Drehbefehle den Antrieb (0,154 rad). Das
+    verletzte Entscheidung 3.12 d. Jetzt kommt der Status sofort bei einem
+    Urteilswechsel. Nachgeprüft: Die vier zuvor gescheiterten Fahrten bei
+    falscher Lage sind bestanden; jeder Auftrag wurde abgelehnt, kein
+    Fahrbefehl, keine Drehung.
+  - Nach dem Schieben setzten die Proben aus; ein Auftrag wurde noch auf
+    die Bestätigung von vorher angenommen. Jetzt zählt auch die
+    ausgesetzte Probe.
+  - Nach dem Schieben hieß ein späterer Verlust „Neues im Blick“, jetzt
+    „Standort verloren“.
+- **Offen aus der Simulation, nicht gefährlich:** Nach einem Versetzen
+  mitten in der Fahrt trug „nur gestützt“ die Fahrt bis 0,36 m weiter
+  (Grenze 0,30 m, der Rest ist Bremsweg). Das Antriebsmodell rutscht beim
+  Wechsel zum Drehen auf der Stelle unter 1 cm/s rückwärts; ob das echt
+  ist, zeigt nur eine Messung am Roboter. Nach einem Sprung heißt der
+  Endtext nicht immer „Standort verloren“.
+- **Simulation „suchen“** (`de6c52a..bdc0b39`, 7 Commits, zusammengeführt):
+  34 gezählte Läufe auf zwei erfundenen Grundrissen und einem dritten mit
+  zwei gleichen Zimmern. Ergebnisse (Zählungen, keine Raten):
+  - Versetzt im Stand (0,5 bis 6 m, 30 bis 150° gedreht): 10 von 10
+    wiedergefunden, Freigabe nach 11 bis 19 s. Ein Auftrag direkt nach dem
+    Versetzen wurde jedes Mal abgelehnt. Bis zur Freigabe kam kein
+    Fahrbefehl.
+  - Dreimal hintereinander versetzt: 4 von 4 Läufen, jedes Mal
+    wiedergefunden, nie „braucht Hilfe“.
+  - „Braucht Hilfe“: Nach dem Schieben mit Drehung fand er sich in 4 von 4
+    Läufen selbst wieder. Nach geradem Schieben ohne Drehung blieb er in
+    2 von 2 Läufen sicher gesperrt, wie gewollt.
+  - Zugestellt (84 % der Strahlen verdeckt): „nicht prüfbar“, nie
+    „verloren“. Ein Mensch 0,30 m vor dem Laser war harmlos. In den zwei
+    gleichen Zimmern nahm die Suche nie eine falsche Lage an.
+  - Ohne Schalter wie heute; das Befehlsprofil ist wie die Referenz.
+    tools/simulation: 595 bestanden, 7 bekannte Fehler der Umgebung.
+- **Befunde der Simulation „suchen“ und Entscheidungen des Integrators:**
+  - **Falsche Lage kurz für richtig gehalten:** Einmal in 34 Läufen
+    bestätigte die Lageprüfung nach einem Versetzen eine 4 m falsche Lage,
+    3 s lang; die Freigabe blieb 3,9 s. Ein Auftrag in diesen Sekunden wäre
+    angenommen worden; es kam keiner. Das ist eine Grenze der Stufe
+    `suchen`: Die Lageprüfung allein bemerkt nicht jedes Versetzen. Darum
+    gilt die Erlaubnis zum Schieben nur bei „braucht Hilfe“, bis „Bewegung
+    ohne Befehl“ die Freigabe entzieht (`bewegung_scharf`). Das wird als
+    Nächstes gebaut (Vorgabe aus), mit genau diesem Versetzen als
+    Prüfszenario.
+  - **Drehen von Hand auf der Stelle:** Die Freigabe blieb, die Lage
+    stimmte (Fehler höchstens 0,07 m). Der Entwurf erwartete eine neue
+    Suche; das gehört zu `bewegung_scharf`. Die zwei Läufe zählen als
+    nicht bestanden und werden dort neu gelaufen.
+  - **Tragen über Sekunden:** In der Simulation springt das Versetzen,
+    real dauert es Sekunden. Ob ein Suchauftrag schon während des Tragens
+    beginnt, wird zuerst am Jetson ohne Antrieb gezählt.
+  - **Tür 0,75 m in einem Grundriss:** 3 von 4 Fahrten mit `suchen` blieben
+    davor stehen, ohne Schalter 1 von 2. Das gehört zum Paket Freikommen,
+    dort mit einem Vergleich bei gleicher Last.
+- **Ein weiterer Fehler im Wächter behoben** (`348037f`, Gegenprüfung der
+  Korrekturen von heute): Die sofortige Meldung nach einem Urteilswechsel
+  konnte bei einem Wechsel zu „bestätigt“ eine alte Freigabe mitschicken.
+  Dann nahm der Missionsdienst einen Auftrag an, den er davor und danach
+  ablehnte. Jetzt meldet der Wächter sofort nur Wechsel, die einschränken.
+  robot_navigation: 700 bestanden, mission_manager: 199 bestanden plus
+  1 bekannter Fehler der Umgebung.
+- **Als Nächstes in der Cloud:** `bewegung_scharf` mit Simulation, dann
+  `umsehen`, dann Freikommen.
+- **Am Roboter:** Nichts läuft, es gibt keinen Auftrag. Der Stand dort hat
+  kein Wiederfinden; deshalb Amadeus bei laufendem Start weiter nicht von
+  Hand versetzen.
+
+**11.12.2026 (spät nachts): Simulation umgebaut, Wiederfinden bis
+„beobachten“ gebaut – beide auf dem Arbeitszweig, alles mit Vorgabe aus;
+kein Auftrag am Roboter.**
+- **Wiederfinden, Stufe beobachten** (`1d07caf..4cdbf67`, 16 Commits): Die
+  laufende Lageprüfung (`pose_check`) rechnet im Lokalisierer mit und
+  meldet nur; niemand handelt danach. Startargument `wiederfinden` (aus,
+  beobachten; die übrigen Stufen lehnt der Start ab), Prüfwerkzeug und
+  Messwerkzeug (Offline-Nachrechnung über eine Aufzeichnung, die sechs
+  Schwächen aus K-6k behoben, Stand „raumfahrt_messung 5“). Die
+  Gegenprüfung fand sieben Fehler, alle behoben; der wichtigste: Menschen
+  dicht um Amadeus ließen die richtige Lage als widerlegt gelten, jetzt
+  „nicht prüfbar“ (nachgerechnet an erfundenen Grundrissen: zweimal
+  widerlegt an der richtigen Lage von bis zu 60 % auf 0 %).
+- **Simulation S1–S6** (15 Commits): getrennte Odometrie (Versetzen von
+  Hand), mehrere Aufträge und Ereignisse, Produktschalter mit Nachweis,
+  Befehlskette, Abzug des Produkts, Grundrisse G1 und G2 mit Lagenschau,
+  neue Messgrößen. Die Gegenprüfung fand neun Fehler, alle behoben (u. a.
+  zwei Räume in G2 ohne Wand dazwischen). Beim Zusammenführen: zwei Tests
+  angepasst (der Kern deklariert `wiederfinden` seit dem Paket) und in G2
+  ein ungültiges Fahrziel berichtigt (Blickrichtung über π, vom
+  Raumspeicher abgelehnt; neuer Test für alle Grundrisse).
+- **Grundlinie** (37 Läufe, abgelegt): Mit allem aus verhält sich der
+  Stand wie heute – 13 von 15 Szenarien enden wie in der Grundlinie, die
+  zwei anderen (Flur-Engstelle, Anfahrzeit 2000 ms) streuen auch in der
+  Wiederholung (bestanden 1 von 6 bzw. 1 von 3). Grundlinie je Tür auf
+  den erfundenen Grundrissen: durch Türen ab 0,75 m 8 von 9, durch
+  0,69–0,72 m 8 von 14, durch 0,66 m 0 von 2; jeder Halt ohne Berührung,
+  wie an der Küchentür (Tabelle in `tools/simulation/README_RAUMFAHRT.md`).
+  Regel E1 ist nicht ausgelöst, das Antriebsmodell bleibt.
+- **Läuft in der Cloud:** Wiederfinden Stufen „prüfen“ und „suchen“
+  (Wächter, Missionsdienst, Prüfwerkzeug je eigener Commit; Fahrtor und
+  Kollisionsmonitor unverändert). Danach die Simulation dazu, dann
+  Freikommen.
+- **Am Roboter:** nichts läuft, kein Auftrag; Amadeus bei laufendem Start
+  weiter nicht von Hand versetzen.
+
+**11.12.2026 (nachts): K-6k ausgewertet – Küchentür und Versetzen
+vermessen; es gibt keinen Auftrag am Roboter, gebaut werden Simulation und
+die zwei Pakete** ([Archiv](archiv/20261211-k6k-neu-ausgewertet/),
+[AUFTRAG.md](AUFTRAG.md) nennt keinen Auftrag).
+- **Auftrag des Projektinhabers:** „Ja, passe die Simulation an und baue
+  dann beide Pakete.“ Entwürfe für Simulation, Wiederfinden und Freikommen
+  sind geschrieben und gegengeprüft (je ein Gegenprüfer, danach
+  überarbeitet); die Entscheidungen dazu stehen im KONZEPT (10.16). Gebaut
+  wird in dieser Reihenfolge: Simulation, Wiederfinden, Freikommen; jedes
+  Paket mit eigenem Schalter (Vorgabe aus), Schutzbereiche einzeln
+  geändert und getestet, Prüfung an mehreren erfundenen Grundrissen.
+- **K-6k am Jetson** (19:55–20:10, `3149d3d`, ohne Start und Build, Tests
+  99/1): Die Prüfzeile in Schritt 1 des Auftrags war falsch (der Satz
+  steht nicht wörtlich im Quelltext); der Agent hielt an, Christopher
+  antwortete „Ja, fortsetzen“.
+- **Küchentür:** Am Ende hielt der Regler, nicht der Kollisionsmonitor;
+  rechts 4 cm, links 8 cm zur gepolsterten Kontur, der Haltebereich nur
+  2 cm frei, die Lage gut (96–100 %). Dieselbe Tür gelang in der
+  Gegenrichtung mit 5 cm. Der geplante Weg hatte selbst keine Reserve
+  (0,28 m zur Sperre bei 0,275 m Inkreis).
+- **Versetzen:** dreimal, die Odometrie zählte nur die Drehung (0,00 m);
+  Lagefehler danach 1,2 bis 2,0 m. Das Maß des Starts lag in guten Fahrten
+  nie unter seiner Grenze (tiefstes 89 %), nach dem Versetzen bei 38–50 %;
+  im Stand mit etwas dicht vor dem Laser aber zweimal darunter. Die neue
+  Suche fand alle drei Orte eindeutig; in der engen Tür ist keine Suche
+  möglich.
+- **Neu gefunden:** In Fahrt 13 drehte Amadeus bei 1,68 m falscher Lage
+  52° mit Antrieb; angehalten hat der Regler ohne Laserpunkt in der Nähe
+  (Archiv K-6j an dieser Stelle berichtigt). Das bestätigt die Lücke im
+  Wächter; die Regel „bei laufendem Start nicht versetzen“ bleibt, bis
+  Wiederfinden gebaut und am Roboter geprüft ist.
+- **Offen, zu keinem Paket:** „kein Weg“ in Fahrt 5 (NavFn scheitert bei
+  offener Kostenkarte an der Wegbildung). Sechs Schwächen des
+  Messwerkzeugs sind notiert und werden mit der nächsten Auswertung
+  behoben.
+- **Am Roboter:** nichts läuft, kein Auftrag. Die nächsten Schritte am
+  Jetson kommen mit den Paketen: zuerst ohne Antrieb (Lageprüfung nur
+  beobachtend, offline an der Aufzeichnung K-6j nachgerechnet), dann die
+  Antriebsprobe rückwärts (aufgebockt, eigene Freigabe), dann freies
+  Erproben mit beiden Schaltern.
+
 **11.12.2026 (spät): drei Entscheidungen des Projektinhabers nach K-6j**
 (KONZEPT 10.12 bis 10.14, MASTERPLAN §11, wörtlich dort):
 - **Freies Erproben:** Christopher entscheidet im Ablauf, wohin und wie oft
@@ -1156,12 +2361,8 @@ startet die Sitzung mit Antrieb ohne App.
 
 ## Genau ein nächster Schritt
 
-Auftrag K-6k ausführen ([AUFTRAG.md](AUFTRAG.md)): die Aufzeichnung von
-K-6j am Jetson mit der Auswertung 4 neu rechnen, ohne Start und ohne Fahrt.
-Der Bericht zeigt, wie Amadeus an der Küchentür stand, ab wann der Laser
-nicht mehr zur Karte passte und wie weit er versetzt wurde, und ob die
-Kostenkarte bei „kein Weg“ zu war. Danach wird gebaut, zuerst in der
-Simulation und allgemein (KONZEPT 10.14): die Lage laufend prüfen und ohne
-Neustart neu suchen, dann enge Durchgänge und Freikommen. Der nächste
-Fahrauftrag folgt dem freien Erproben (KONZEPT 10.13).
-
+Auftrag **K-6u** (festgehalten am 20.12.2026, `AUFTRAG.md`) am Jetson
+ausführen: erst ohne Antrieb prüfen, dann mit Christophers Controller die
+Durchfahrten an Labor-, Küchen- und Badtür anlernen (Freigabe KONZEPT
+10.39). Danach in der Cloud den Bericht auswerten und das Fahren auf den
+angelernten Wegen vorbereiten (eigene Freigabe).

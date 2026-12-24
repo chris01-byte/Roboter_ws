@@ -1,0 +1,438 @@
+{
+ "schritte": [
+  {
+   "log": [],
+   "schritt": "ohne_auftrag",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 0,
+     "consistent_matches": 0,
+     "ok": false,
+     "reason": "Warte auf kartenfesten Vollscan-Auftrag",
+     "schema_version": 1,
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "log": [],
+   "schritt": "karte_und_scan_ohne_auftrag",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 0,
+     "consistent_matches": 0,
+     "ok": false,
+     "reason": "Warte auf kartenfesten Vollscan-Auftrag",
+     "schema_version": 1,
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "log": [
+    "warn"
+   ],
+   "schritt": "auftrag_erster_treffer",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 1,
+     "consistent_matches": 0,
+     "global_initialization_generation": 1,
+     "global_initialization_id": "11111111111111111111111111111111",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Bewerte Vollscan, Versuch 1",
+     "schema_version": 1,
+     "state": "searching"
+    },
+    {
+     "attempt": 1,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 1,
+     "global_initialization_id": "11111111111111111111111111111111",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Erster gueltiger Treffer; warte auf unabhaengige Vollscan-Bestaetigung",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "log": [],
+   "schritt": "vor_wiederholabstand",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 1,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 1,
+     "global_initialization_id": "11111111111111111111111111111111",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Erster gueltiger Treffer; warte auf unabhaengige Vollscan-Bestaetigung",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "log": [
+    "warn"
+   ],
+   "schritt": "zweiter_treffer_angenommen",
+   "startlage": [
+    {
+     "frame": "map",
+     "kovarianz_0_7_35": [
+      0.0225,
+      0.0225,
+      0.007615435
+     ],
+     "qw": 0.979924705,
+     "qz": 0.199367934,
+     "x": 1.595,
+     "y": 1.095
+    }
+   ],
+   "status": [
+    {
+     "attempt": 2,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 1,
+     "global_initialization_id": "11111111111111111111111111111111",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Bewerte Vollscan, Versuch 2",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "searching"
+    },
+    {
+     "attempt": 2,
+     "consistent_matches": 2,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 1,
+     "global_initialization_id": "11111111111111111111111111111111",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": true,
+     "pose": {
+      "x_m": 1.595,
+      "y_m": 1.095,
+      "yaw_rad": 0.401425728
+     },
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "search_seconds": 0.0,
+     "state": "accepted",
+     "valid_scan_points": 720
+    }
+   ]
+  },
+  {
+   "log": [],
+   "schritt": "angenommen_bleibt",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 2,
+     "consistent_matches": 2,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 1,
+     "global_initialization_id": "11111111111111111111111111111111",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": true,
+     "pose": {
+      "x_m": 1.595,
+      "y_m": 1.095,
+      "yaw_rad": 0.401425728
+     },
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "search_seconds": 0.0,
+     "state": "accepted",
+     "valid_scan_points": 720
+    }
+   ]
+  },
+  {
+   "log": [],
+   "schritt": "waechter_completed_gleicher_auftrag",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 2,
+     "consistent_matches": 2,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 1,
+     "global_initialization_id": "11111111111111111111111111111111",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": true,
+     "pose": {
+      "x_m": 1.595,
+      "y_m": 1.095,
+      "yaw_rad": 0.401425728
+     },
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "search_seconds": 0.0,
+     "state": "accepted",
+     "valid_scan_points": 720
+    }
+   ]
+  },
+  {
+   "log": [
+    "warn"
+   ],
+   "schritt": "neuer_auftrag_ohne_frischen_scan",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 1,
+     "consistent_matches": 0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Bewerte Vollscan, Versuch 1",
+     "schema_version": 1,
+     "state": "searching"
+    },
+    {
+     "attempt": 1,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Erster gueltiger Treffer; warte auf unabhaengige Vollscan-Bestaetigung",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "log": [
+    "error"
+   ],
+   "schritt": "zu_wenige_punkte_0",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 2,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Bewerte Vollscan, Versuch 2",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "searching"
+    },
+    {
+     "attempt": 2,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Nur 100 gueltige Scanpunkte; mindestens 400 erforderlich",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "rejected"
+    }
+   ]
+  },
+  {
+   "log": [
+    "error"
+   ],
+   "schritt": "zu_wenige_punkte_1",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 3,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Bewerte Vollscan, Versuch 3",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "searching"
+    },
+    {
+     "attempt": 3,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Nur 100 gueltige Scanpunkte; mindestens 400 erforderlich",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "rejected"
+    }
+   ]
+  },
+  {
+   "log": [
+    "error"
+   ],
+   "schritt": "zu_wenige_punkte_2",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 4,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Bewerte Vollscan, Versuch 4",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "searching"
+    },
+    {
+     "attempt": 4,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Nur 100 gueltige Scanpunkte; mindestens 400 erforderlich",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "rejected"
+    }
+   ]
+  },
+  {
+   "log": [
+    "error"
+   ],
+   "schritt": "zu_wenige_punkte_3",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 5,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Bewerte Vollscan, Versuch 5",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "searching"
+    },
+    {
+     "attempt": 5,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Nur 100 gueltige Scanpunkte; mindestens 400 erforderlich",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "rejected"
+    }
+   ]
+  },
+  {
+   "log": [],
+   "schritt": "zu_wenige_punkte_4",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 5,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Kein eindeutiger Treffer nach 5 Versuchen",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "rejected"
+    }
+   ]
+  },
+  {
+   "log": [],
+   "schritt": "zu_wenige_punkte_5",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 5,
+     "consistent_matches": 1,
+     "endpoint_within_0_15_m_ratio": 1.0,
+     "global_initialization_generation": 2,
+     "global_initialization_id": "22222222222222222222222222222222",
+     "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "ok": false,
+     "reason": "Kein eindeutiger Treffer nach 5 Versuchen",
+     "schema_version": 1,
+     "score": 0.988090043,
+     "score_ratio": 1.208928482,
+     "state": "rejected"
+    }
+   ]
+  },
+  {
+   "log": [],
+   "schritt": "auftrag_unlesbar",
+   "startlage": [],
+   "status": [
+    {
+     "attempt": 0,
+     "consistent_matches": 0,
+     "ok": false,
+     "reason": "Warte auf kartenfesten Vollscan-Auftrag",
+     "schema_version": 1,
+     "state": "waiting"
+    }
+   ]
+  }
+ ]
+}

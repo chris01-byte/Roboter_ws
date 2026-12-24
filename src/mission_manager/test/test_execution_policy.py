@@ -107,8 +107,13 @@ class ExecutionPolicyTests(unittest.TestCase):
         }
         init_source = ast.get_source_segment(source, functions['__init__'])
         command_source = ast.get_source_segment(source, functions['_on_command'])
-        nav_source = ast.get_source_segment(
+        # Annahme des Auftrags und Senden des Ziels sind getrennt, damit das
+        # Weiterfahren (KONZEPT 10.42) dasselbe Ziel erneut senden kann.
+        start_source = ast.get_source_segment(
             source, functions['_start_room_navigation'])
+        self.assertIn('self._send_room_goal(cmd)', start_source)
+        self.assertNotIn('cmd_vel', start_source)
+        nav_source = ast.get_source_segment(source, functions['_send_room_goal'])
         self.assertIn(
             "declare_parameter('enable_real_go_to_room', False)", init_source)
         self.assertIn(

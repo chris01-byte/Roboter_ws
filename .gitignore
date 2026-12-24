@@ -52,6 +52,10 @@ xcuserdata/
 recordings/
 private_maps/
 camera_captures/
+# Exportdateien von tools/kartierung/karte_export.py (Karte, Raeume und
+# Fahrziele einer echten Umgebung; KONZEPT 10.36) und entpackte Karten.
+amadeus_karte_export*
+karte_export_*/
 # KI-Erkundung: Blickrunden (Kamerabilder, Tiefenbilder, Scans der Wohnung)
 # und Trockenlauf-Ausgaben bleiben auf Jetson und KI-Rechner.
 blickrunden/

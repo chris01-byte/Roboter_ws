@@ -394,6 +394,23 @@ class RegelnTest(unittest.TestCase):
                          'nicht belegt')
         self.assertFrei(self.pruefe(knoten=('mission_manager',)))      # ohne Schalter nur Hinweis
 
+    def test_missionsdienst_liest_den_fahrbefehl_nur_mit(self):
+        """KONZEPT 10.42: mit weiterfahren:=true liest der mission_manager /cmd_vel mit (er merkt
+        daran, dass die Räder trotz Befehl stehen); er bewegt nichts, also bleibt „ohne Antrieb“
+        belegt. Jeder andere Empfänger ist weiter ein Grund, auch ein ähnlicher Name."""
+        self.assertEqual(ra.MITLESER, ('mission_manager', 'freikommen', 'tuerweg_planer'))
+        frei = self.pruefe(ohne_antrieb=True, cmd_vel_empfaenger=('mission_manager',))
+        self.assertFrei(frei)
+        self.assertIn('Antrieb: aus (nur der Leser der Radsensoren läuft); Empfänger /cmd_vel: 0',
+                      frei.zeilen)
+        self.assertGrund(self.pruefe(ohne_antrieb=True,
+                                     cmd_vel_empfaenger=('mission_manager', 'base_hardware')),
+                         'base_hardware läuft')
+        for fremd in ('fremder', 'mission_manager_2', 'mein_mission_manager'):
+            self.assertGrund(self.pruefe(ohne_antrieb=True,
+                                         cmd_vel_empfaenger=('mission_manager', fremd)),
+                             f'niemand empfängt /cmd_vel, es empfangen: {fremd}')
+
 
 # ---------------------------------------------------------------------------
 #  Fahrbefehle zählen, Ausgabe, Antwort
@@ -432,6 +449,21 @@ class FahrbefehleTest(unittest.TestCase):
         self.assertEqual(ra.empfaenger_text(['raumfahrt_messung_aufzeichnung', 'fremder']),
                          'Empfänger /cmd_vel: 1 (fremder); '
                          'mitlesend: raumfahrt_messung_aufzeichnung')
+        # KONZEPT 10.42: der mission_manager mit weiterfahren:=true
+        self.assertEqual(ra.empfaenger_text(['base_hardware', 'mission_manager']),
+                         'Empfänger /cmd_vel: 1 (base_hardware); mitlesend: mission_manager')
+        # KONZEPT 10.44: mit beiden Paketen merken zwei Knoten daran eine Klemme
+        self.assertEqual(ra.empfaenger_text(['freikommen', 'base_hardware', 'mission_manager',
+                                             'tuerweg_planer']),
+                         'Empfänger /cmd_vel: 1 (base_hardware); '
+                         'mitlesend: freikommen, mission_manager, tuerweg_planer')
+
+    def test_mitleser_wie_im_pruefwerkzeug(self):
+        """Wer mit beiden Paketen /cmd_vel mitliest, weiß raumfahrt_pruefen.py; zählte ihn dieses
+        Werkzeug als Empfänger, bräche ein Auftrag „genau ein Empfänger“ unnötig ab."""
+        import raumfahrt_pruefen as rf
+        self.assertEqual(set(ra.MITLESER),
+                         {'mission_manager', *rf.ZURUECK_EMPFAENGER['/cmd_vel']})
 
 
 class OdometrieTest(unittest.TestCase):
@@ -646,6 +678,29 @@ class BeobachtungTest(unittest.TestCase):
             rueckgabe, zeilen = b.abschluss(2.6)
             self.assertEqual(rueckgabe, code, zustand)
             self.assertTrue(zeilen[-1].endswith(f'(Rückgabe {code})'), zeilen[-1])
+
+    def test_wartende_fahrt_ist_kein_ende(self):
+        """KONZEPT 10.42: Wartet Amadeus in der Fahrt (Phase wartet, state running), beobachtet
+        das Werkzeug weiter; erst der Endzustand beendet die Beobachtung."""
+        b = self.neu()
+        b.mission(0.1, mission('running', phase='fahre_zum_raum', message='Noch 2.00 m.'))
+        zeilen = b.mission(1.0, mission('running', phase='wartet',
+                                        message='Weg versperrt. Amadeus fährt gleich weiter.'))
+        self.assertTrue(any('Phase wartet: Weg versperrt.' in z for z in zeilen), zeilen)
+        self.assertIsNone(b.ende)
+        self.assertFalse(b.fertig(20.0))
+        b.mission(21.0, mission('running', phase='nav2_ziel_senden', message='Es geht weiter.'))
+        b.mission(29.0, mission('success', message='Raumziel erreicht.'))
+        self.assertTrue(b.fertig(31.1))
+        self.assertEqual(b.abschluss(31.1)[0], ra.ERFOLG)
+        # läuft die Zeit im Warten ab, läuft die Mission weiter (Rückgabe 3)
+        b = self.neu()
+        b.mission(0.1, mission('running', phase='wartet', message='Weg versperrt.'))
+        b.mission(29.5, mission('running', phase='wartet', message='Weg versperrt.'))
+        self.assertTrue(b.fertig(30.0))
+        rueckgabe, zeilen = b.abschluss(30.0)
+        self.assertEqual(rueckgabe, ra.ZEIT_ABGELAUFEN)
+        self.assertIn('die Mission läuft weiter', zeilen[-1])
 
     def test_altes_ende_zaehlt_nicht(self):
         b = self.neu()

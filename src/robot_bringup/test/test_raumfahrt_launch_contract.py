@@ -158,6 +158,7 @@ FAHRTOR = {
     'hwt_development_contract': False,
     'allow_explore_mission': False,
     'allow_stage3_motion_diagnostic': False,
+    'hwt_release_without_explorer': True,      # KONZEPT 10.22
 }
 VERBOTENE_PAKETE = {
     'slam_toolbox', 'vl53_near_field', 'depthai_ros_driver', 'depthai_examples', 'explore',
@@ -419,16 +420,20 @@ def _vorlage(antrieb, **mehr):
 BREMSEN_MS = 100
 
 
-def _ohne_bremszeit(knoten):
-    """Antrieb der Raumfahrt ohne ihre eine gewollte Abweichung von der Vorlage:
-    die Bremszeit (K-6j, 11.12.2026). Der Antrieb der Raumfahrt bremst mit 100 ms
-    statt 400 ms aus base_hardware_params.yaml, weil die Räder sonst beim
-    Langsamerwerden nur träge folgen (K-6i: 1,6 s Verzug)."""
+def _ohne_eigenes(knoten, heilung=False):
+    """Antrieb der Raumfahrt ohne seine gewollten Abweichungen von der Vorlage: die
+    Bremszeit (K-6j, 11.12.2026) und die Selbstheilung der Radsensoren mit ihrer
+    Stillstand-Meldung (KONZEPT 10.42; ohne sensorheilung ausdrücklich false und
+    leer). Der Antrieb der Raumfahrt bremst mit 100 ms statt 400 ms aus
+    base_hardware_params.yaml, weil die Räder sonst beim Langsamerwerden nur
+    träge folgen (K-6i: 1,6 s Verzug)."""
     if knoten.name != ANTRIEB[0]:
         return knoten
     parameter = copy.deepcopy(knoten.parameter)
     eigene = [p for p in parameter if isinstance(p, dict) and 'decel_ms' in p]
     assert len(eigene) == 1 and eigene[0].pop('decel_ms') == BREMSEN_MS, knoten.parameter
+    assert eigene[0].pop('encoder_selbstheilung') is heilung, knoten.parameter
+    assert bool(eigene[0].pop('stillstand_topic')) is heilung, knoten.parameter
     return dataclasses.replace(knoten, parameter=parameter)
 
 
@@ -462,8 +467,8 @@ def test_antriebsteil_gleich_slam_lidar_hwt601(karte, antrieb, rampe):
                else (NUR_LESEN[0], ANTRIEB[0]))
     assert weg not in eigen.namen()
     # Name, Paket, Programm, Parameter, Umbenennungen, Prozessangaben und
-    # (bei gleicher Verzögerung) Zeitstufe; einzige Abweichung: die Bremszeit
-    assert _ohne_bremszeit(eigen.eins(da)) == vorlage.eins(da)
+    # (bei gleicher Verzögerung) Zeitstufe; Abweichungen: Bremszeit und Selbstheilung
+    assert _ohne_eigenes(eigen.eins(da)) == vorlage.eins(da)
     if antrieb == 'true':
         werte = eigen.eins(da).werte
         assert werte['dry_run'] is False and werte['allow_rs485'] is True
@@ -482,7 +487,7 @@ def test_basis_ist_slam_lidar_hwt601_ohne_slam(antrieb):
     for k in eigen.knoten:
         # Alle Felder: auch Namensraum, ROS-Argumente, Präfix, Neustart,
         # Umgebung und SIGTERM-Frist
-        assert _ohne_bremszeit(k) == vorlage.eins(k.name), k.name
+        assert _ohne_eigenes(k) == vorlage.eins(k.name), k.name
     # Der Kreisel bekommt den bestätigten Stillstand als echten Wahrheitswert
     assert eigen.eins('hwt601_shadow').werte['operator_stationary_confirmed'] is True
 
@@ -507,7 +512,7 @@ def test_radsensoren_oder_antrieb_nach_24_s(karte, antrieb):
     # Die Vorlage nimmt 15 s; sonst sind beide gleich (Tests oben)
     vorlage = _auswerten(SLAM_HWT, active_drive=antrieb, operator_stationary_confirmed='true')
     assert vorlage.eins(da).zeit == VORLAGE_S
-    assert dataclasses.replace(_ohne_bremszeit(lauf.eins(da)), zeit=VORLAGE_S) == vorlage.eins(da)
+    assert dataclasses.replace(_ohne_eigenes(lauf.eins(da)), zeit=VORLAGE_S) == vorlage.eins(da)
     # Fest von oben, nicht von der Kommandozeile (dort lehnt die Vorprüfung ab)
     quelle = RAUMFAHRT.read_text(encoding='utf-8')
     assert "ENCODER_START_S = '24.0'" in quelle
@@ -762,7 +767,9 @@ def test_ueberlage_nur_die_ebenen_der_kostenkarten():
     heilung = yaml.safe_load(HEILUNG.read_text(encoding='utf-8'))
     lidar = heilung['local_costmap']['local_costmap']['ros__parameters']['lidar_layer']
     assert ueberlage == {
+        # Feine Felder (KONZEPT 10.31): lokal 2,5 statt 5 cm
         'local_costmap': {'local_costmap': {'ros__parameters': {
+            'resolution': 0.025,
             'plugins': ['lidar_layer', 'inflation_layer'],
             'lidar_layer': lidar}}},
         'global_costmap': {'global_costmap': {'ros__parameters': {
@@ -839,8 +846,14 @@ def test_ueberlage_auf_dem_realprofil():
     assert gemischt['velocity_smoother']['ros__parameters']['max_velocity'][0] == 0.12
     assert gemischt['controller_server']['ros__parameters']['FollowPath'][
         'allow_reversing'] is False
-    for name in ('footprint', 'footprint_padding', 'inflation_layer', 'resolution'):
+    for name in ('footprint', 'footprint_padding', 'inflation_layer'):
         assert lokal[name] == real['local_costmap']['local_costmap']['ros__parameters'][name]
+    # Feine Felder (KONZEPT 10.31): lokal 2,5 statt 5 cm, nur in diesem Profil;
+    # das Realprofil und die globale Kostenkarte bleiben bei 5 cm
+    assert real['local_costmap']['local_costmap']['ros__parameters']['resolution'] == 0.05
+    assert lokal['resolution'] == 0.025
+    assert glob.get('resolution', real['global_costmap']['global_costmap'][
+        'ros__parameters']['resolution']) == 0.05
     # Polsterung global wie im Realprofil (0,60 wie in der Selbstheilung blieb
     # im schmalen Flur hängen, Simulation flur_engstelle 10.12.2026)
     for name in ('robot_radius', 'static_layer', 'inflation_layer', 'track_unknown_space'):
@@ -1479,11 +1492,13 @@ def test_koepfe_erklaeren_rahmen_und_grenzen():
     kern = KERN.read_text(encoding='utf-8').split('import importlib.util')[0]
     for satz in ('rclpy uebergeht unbekannte Parameter still', 'cancel_go_to_room_on_estop',
                  'ist zu alt (vor K-6b gebaut): zuerst neu bauen',
-                 'HOLD', 'GESPERRT', '/explore/status_json', 'start_raumfahrt.sh --steht-still',
+                 'HOLD', 'hwt_release_without_explorer', 'nach dem dritten HOLD bleibt alles bis '
+                 'zum Neustart', 'sensorheilung:=true heilt',
                  'Kartenspeicher „list“', 'raumfahrt_pruefen.py --zustand schickt es einmal',
                  'footprint_clearing_enabled', 'gepolsterten Kontur',
                  'raumfahrt.launch.py lehnt ihn ab'):
-        assert satz in kern, satz
+        assert (satz in kern or satz in ' '.join(
+            w for w in kern.split() if w != '#')), satz
     ueberlage = UEBERLAGE.read_text(encoding='utf-8').split('local_costmap:')[0]
     for satz in ('nav2_params_real.yaml', 'nav2_params_self_healing.yaml', '07.12.2026',
                  '75 cm', 'Rueckfall', 'footprint_clearing_enabled', 'Kein Sensor',

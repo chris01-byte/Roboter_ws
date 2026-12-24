@@ -106,6 +106,25 @@
 #  Tests wieder auf 2,0 setzen (sonst meldet die Pruefung vor der Fahrt
 #  NICHT BEREIT); als Commit, dann neu bauen.
 #
+#  FEINE FELDER (Entscheidung Projektinhaber 16.12.2026, KONZEPT 10.31,
+#  Pruefbericht docs/handkartierung/PRUEFBERICHT_ENGE_TUEREN.md): Die lokale
+#  Kostenkarte rechnet in Feldern von 2,5 statt 5 cm (resolution 0.025 im
+#  Block local_costmap). Gemessen (Simulation, KONZEPT 2.32): Der Regler
+#  hielt vor engen Tueren an, obwohl die gepolsterte Kontur noch 4,5 bis
+#  10,5 cm Platz hatte; das Laserrauschen (rund 1 cm) belegte in 5-cm-
+#  Feldern Felder, die bis zu 5 cm vor der Wand liegen. Mit 2,5 cm kam
+#  Amadeus in 46 Fahrten auf acht erfundenen Grundrissen 19- statt 9-mal
+#  an, auf jedem Grundriss oefter, ohne Beruehrung. Preis: An der engsten
+#  Stelle kommt er Waenden bis rund 1 cm naeher (kleinster Abstand 3,8 bis
+#  5,0 statt 4,9 cm); die unbeabsichtigte Reserve der groben Felder
+#  entfaellt. Seitlich schuetzt weiter nur die Konturpruefung des Reglers,
+#  vorn der Kollisionsmonitor (unveraendert). Rechenlast des Reglers in der
+#  Cloud rund 4,4 bis 5,2 statt 4,3 % eines Kerns; am Jetson vor der
+#  ersten Fahrt ohne Antrieb messen. 2,0 cm brachte nichts mehr, 3,5 cm
+#  verlor die Wirkung. Die globale Kostenkarte (Planer) bleibt bei 5 cm.
+#  Rueckfall: die Zeile resolution im Block local_costmap entfernen (dann
+#  0,05 aus dem Realprofil); als Commit, dann neu bauen.
+#
 #  Alles andere bleibt wie im Realprofil: Tempo (Regler 0,10 m/s, Glaetter
 #  hoechstens 0,12 m/s), keine Rueckwaertsfahrt (min_velocity 0,0,
 #  RPP allow_reversing false), Footprint, lokale Polsterung, Planer,
@@ -136,6 +155,8 @@
 local_costmap:
   local_costmap:
     ros__parameters:
+      # Feine Felder (KONZEPT 10.31, Kopf dieser Datei): 2,5 statt 5 cm
+      resolution: 0.025
       plugins: ["lidar_layer", "inflation_layer"]
       lidar_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"

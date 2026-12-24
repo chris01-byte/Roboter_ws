@@ -45,6 +45,127 @@
 #                 start_karte_ansehen.sh); der Auftrag nennt sie. Keine
 #                 stille Wahl der neuesten Fassung.
 #  --log DATEI:   Ausgabe von ros2 launch in diese Datei (sonst hierher).
+#  --wiederfinden STUFE: Schalter des Pakets Wiederfinden (KONZEPT 10.15),
+#                 als wiederfinden:=STUFE an raumfahrt.launch.py; ohne die
+#                 Option wird das Argument nicht übergeben (Vorgabe der
+#                 Startdatei: aus, wie vor dem Paket). In diesem Stand
+#                 startbar: aus, beobachten (laufende Lageprüfung nur als
+#                 Status, niemand handelt danach), pruefen (die
+#                 Lageprüfung ist Freigabebedingung des Wächters; nach einem
+#                 Standortverlust hält das Fahrtor bis zum Neustart) und
+#                 suchen (dazu sucht der Wächter nach einem Verlust im Stand
+#                 von selbst neu, ohne Neustart) und umsehen (dazu darf der
+#                 Wächter nach einem erschöpften Suchauftrag ein
+#                 Umsehen-Fenster öffnen; ohne --heck-bestaetigt lehnt der
+#                 Umsehen-Knoten jedes Fenster ab, Amadeus dreht nicht;
+#                 auch mit --antrieb) und selbst (KONZEPT 10.42; nur mit
+#                 --heck-bestaetigt, auch mit --antrieb: Kennt Amadeus
+#                 seinen Standort nicht, sucht er ihn mit kurzen Bewegungen
+#                 – Drehen auf der Stelle, höchstens 0,30 m vorwärts – auch
+#                 GLEICH NACH DEM START und ohne Raumauftrag, und gibt nicht
+#                 auf; im Stand rückt er den Standort nach) – pruefen
+#                 NUR OHNE --antrieb: Entscheidung des Integrators 3.8
+#                 (KONZEPT 10.16), pruefen geht nur zusammen mit suchen mit
+#                 Antrieb an den Roboter; mit --antrieb also --wiederfinden
+#                 suchen, das pruefen einschließt
+#                 (WIEDERFINDEN_NUR_OHNE_ANTRIEB): Abbruch mit Rückgabe 3,
+#                 nichts gestartet.
+#                 Die Stufen stehen in raumfahrt_kern.launch.py
+#                 (WIEDERFINDEN_STUFEN, WIEDERFINDEN_GEBAUT); Kern und
+#                 raumfahrt.launch.py prüfen sie noch einmal.
+#                 Dieselbe Stufe geht an die Vorprüfung
+#                 (raumfahrt_pruefen.py --vor-start --wiederfinden STUFE),
+#                 und die Zeile zum Zustand nennt sie für --zustand.
+#  --bewegung-scharf: Zusatz des Pakets Wiederfinden (Kern:
+#                 WIEDERFINDEN_ZUSAETZE, gebaut: WIEDERFINDEN_ZUSAETZE_GEBAUT),
+#                 als wiederfinden_bewegung_scharf:=true an raumfahrt.launch.py;
+#                 ohne die Option wird das Argument nicht übergeben (Vorgabe
+#                 false). Nur mit --wiederfinden pruefen, suchen, umsehen oder
+#                 selbst (sonst Abbruch mit Rückgabe 3, nichts gestartet); die Regel
+#                 „pruefen nur ohne --antrieb“ gilt weiter. Wirkung: Bewegung
+#                 ohne Fahrbefehl entzieht die Standortfreigabe des Wächters
+#                 (mit suchen und umsehen sucht er nach Stillstand neu, mit
+#                 pruefen bleibt
+#                 das Fahrtor bis zum Neustart zu). Gerades Schieben ohne
+#                 Drehung bemerkt er nicht (die Odometrie zeigt beim Anheben
+#                 und Schieben über die Stützräder 0 m Weg). Die Option geht
+#                 auch an die Vorprüfung und in die Zeile zum Zustand.
+#  --heck-bestaetigt: Zusatz des Pakets Wiederfinden (Kern:
+#                 WIEDERFINDEN_ZUSAETZE_GEBAUT, WIEDERFINDEN_ZUSATZ_WEITERE),
+#                 als wiederfinden_heck_bestaetigt:=true an raumfahrt.launch.py;
+#                 ohne die Option wird das Argument nicht übergeben (Vorgabe
+#                 false). Nur mit --wiederfinden umsehen oder selbst (dort
+#                 Pflicht; sonst Abbruch mit
+#                 Rückgabe 3, nichts gestartet). Wirkung: Beim Umsehen dreht
+#                 Amadeus von selbst auf der Stelle (Fahrtor
+#                 allow_look_around_unseen_rear, Umsehen-Knoten
+#                 rear_unseen_confirmed), obwohl der Laser den Bereich direkt
+#                 hinter ihm nie sieht; der Projektinhaber hat dem zugestimmt
+#                 (KONZEPT 10.18). Nach dem Absetzen nicht direkt hinter ihm
+#                 stehen bleiben. Die Option geht auch an die Vorprüfung und
+#                 in die Zeile zum Zustand.
+#  --freikommen:  Schalter des Pakets Freikommen (KONZEPT 10.15), als
+#                 freikommen:=true an raumfahrt.launch.py; ohne die Option
+#                 wird das Argument nicht übergeben (Vorgabe false). Amadeus
+#                 setzt an einer Engstelle selbst kurz zurück: gerade,
+#                 höchstens 0,40 m, nur auf der eben vorwärts gefahrenen
+#                 Spur, nur mit bestätigter Lage. Nach hinten sieht er
+#                 nichts: hinter ihm nichts abstellen, solange er an einer
+#                 Engstelle steht. Nur mit --wiederfinden pruefen, suchen,
+#                 umsehen oder selbst (sonst Abbruch mit Rückgabe 3, nichts
+#                 gestartet). Mit --antrieb abgelehnt (Rückgabe 3), solange
+#                 die Antriebsprobe rückwärts nicht belegt ist
+#                 (robot_navigation.freikommen_spur.RUECKWAERTS_PROBE in der
+#                 geladenen Umgebung; Entscheidung des Integrators 4.10); der
+#                 Kern prüft das noch einmal. Die Option geht auch an die
+#                 Vorprüfung (raumfahrt_pruefen.py --vor-start --freikommen)
+#                 und in die Zeile zum Zustand. Zusammen mit --annaeherung
+#                 (KONZEPT 10.44): Klemmt er an einer engen Tür, setzt er
+#                 höchstens 0,24 m mit 2 cm/s zurück, nur wo sein Gehäuse eben
+#                 war, und setzt versetzt neu an; an anderen Stellen nicht.
+#  --einparken:   Einparken (KONZEPT 10.32), als einparken:=true an
+#                 raumfahrt.launch.py; ohne die Option wird das Argument nicht
+#                 übergeben (Vorgabe false). Vor engen Türen der gespeicherten
+#                 Karte hält Amadeus auf der Türachse, dreht auf der Stelle zur
+#                 Tür und fährt gerade hindurch; ohne Platz zum Drehen oder mit
+#                 Hindernis bleibt der Weg des Planers. Mit jeder Stufe des
+#                 Wiederfindens und mit und ohne --antrieb; Dateien und Stand
+#                 der Knoten prüft der Kern. Die Option geht auch an die
+#                 Vorprüfung (raumfahrt_pruefen.py --vor-start --einparken) und
+#                 in die Zeile zum Zustand.
+#  --annaeherung: Paket Annäherung (KONZEPT 10.40), nur zusammen mit
+#                 --einparken (sonst Abbruch, Rückgabe 3), als
+#                 annaeherung:=true an raumfahrt.launch.py; ohne die Option
+#                 wird das Argument nicht übergeben (Vorgabe false). Der
+#                 Kollisionsmonitor bremst vor Hindernissen an der gepolsterten
+#                 Kontur, statt 12 cm davor jede Bewegung anzuhalten (Drehen und
+#                 Zurückweichen bleiben möglich); Planer-Kreis und Einparken
+#                 rechnen mit der Kontur. Dateien und Stand der Knoten prüft der
+#                 Kern. Die Option geht auch an die Vorprüfung
+#                 (raumfahrt_pruefen.py --vor-start --annaeherung: Laserpunkte in
+#                 der Kontur) und in die Zeile zum Zustand.
+#  --sensorheilung: Selbstheilung der Sensoren (KONZEPT 10.42), als
+#                 sensorheilung:=true an raumfahrt.launch.py; ohne die Option
+#                 wird das Argument nicht übergeben (Vorgabe false). Setzen
+#                 Kreisel oder Radsensoren aus, hält Amadeus wie bisher sofort
+#                 an; sind sie wieder gesund, geht die laufende Raumfahrt von
+#                 selbst weiter, statt bis zum Neustart zu sperren. Nach einem
+#                 NOT-AUS am Gerät (Motoren stumm) fährt nur ein neuer Auftrag.
+#                 Mit und ohne --antrieb. Stand der Knoten prüfen Kern und
+#                 Basis. Die Option geht auch an die Vorprüfung
+#                 (raumfahrt_pruefen.py --vor-start --sensorheilung) und in die
+#                 Zeile zum Zustand.
+#  --weiterfahren: Von selbst weiterfahren (KONZEPT 10.42), nur zusammen mit
+#                 --sensorheilung, --bewegung-scharf und --wiederfinden
+#                 pruefen, suchen, umsehen oder selbst (sonst Abbruch,
+#                 Rückgabe 3), als
+#                 weiterfahren:=true an raumfahrt.launch.py; ohne die Option
+#                 wird das Argument nicht übergeben (Vorgabe false). Hält eine
+#                 Person, ein Hindernis oder ein Sensor Amadeus an, wartet er
+#                 im Stand und fährt dieselbe Raumfahrt von selbst weiter,
+#                 sobald es geht. NOT-AUS und „Fahrt abbrechen“ beenden sie
+#                 endgültig. Stand der Knoten prüft der Kern. Die Option geht
+#                 auch an die Vorprüfung und in die Zeile zum Zustand.
 #  Simulationsparameter (zusatz_ in der Startdatei) gibt dieses Skript
 #  nie weiter.
 #
@@ -131,7 +252,7 @@ PRUEFEN="$HIER/raumfahrt_pruefen.py"
 KARTE_PRUEFEN="$HIER/karte_ansehen_pruefen.py"
 START="$REPO/src/robot_bringup/launch/raumfahrt.launch.py"
 
-AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI]   (-h: Hilfe)"
+AUFRUF="Aufruf: $0 --steht-still --fassung AUSWAHL [--antrieb] [--log DATEI] [--wiederfinden STUFE] [--bewegung-scharf] [--heck-bestaetigt] [--freikommen] [--einparken] [--annaeherung] [--sensorheilung] [--weiterfahren]   (-h: Hilfe)"
 
 hilfe() {
     cat <<'TEXT'
@@ -147,6 +268,58 @@ start_raumfahrt.sh – Raumfahrt auf der Handkarte starten (Stufe K-6b)
                       Pfad oder Anfang des Fingerabdrucks); der Auftrag nennt
                       sie. Alle zeigt: start_karte_ansehen.sh --liste
   --log DATEI         Ausgabe von ros2 launch in diese Datei.
+  --wiederfinden STUFE
+                      Paket Wiederfinden: aus (wie ohne die Option),
+                      beobachten (laufende Lageprüfung nur als Status,
+                      niemand handelt danach), pruefen (Lageprüfung ist
+                      Freigabebedingung des Wächters; nur ohne --antrieb)
+                      suchen (dazu neue Suche im Stand nach einem Verlust;
+                      mit --antrieb statt pruefen), umsehen (dazu
+                      Umsehen-Fenster des Wächters; ohne --heck-bestaetigt
+                      lehnt der Umsehen-Knoten jedes Fenster ab, Amadeus
+                      dreht nicht; auch mit --antrieb) oder selbst (nur mit
+                      --heck-bestaetigt, auch mit --antrieb: Kennt Amadeus
+                      seinen Standort nicht, dreht er sich und fährt kurze
+                      Stücke vor, bis er ihn findet, auch gleich nach dem
+                      Start; KONZEPT 10.42).
+  --bewegung-scharf   Zusatz des Pakets Wiederfinden, nur mit --wiederfinden
+                      pruefen, suchen, umsehen oder selbst: Bewegung ohne Fahrbefehl
+                      entzieht die Standortfreigabe des Wächters (gerades
+                      Schieben ohne Drehung bemerkt er nicht).
+  --heck-bestaetigt   Zusatz des Pakets Wiederfinden, nur mit --wiederfinden
+                      umsehen oder selbst (dort Pflicht): Beim Umsehen
+                      dreht Amadeus von selbst auf der Stelle; nach dem
+                      Absetzen nicht direkt hinter ihm stehen bleiben
+                      (KONZEPT 10.18). Den Bereich direkt hinter ihm sieht
+                      der Laser nicht.
+  --freikommen        Paket Freikommen, nur mit --wiederfinden pruefen, suchen,
+                      umsehen oder selbst: Amadeus setzt an einer Engstelle selbst
+                      kurz zurück (gerade, höchstens 0,40 m, nur auf der eben
+                      gefahrenen Spur). Nach hinten sieht er nichts: hinter
+                      ihm nichts abstellen, solange er an einer Engstelle
+                      steht. Mit --antrieb erst nach der Antriebsprobe
+                      rückwärts (sonst Abbruch).
+                      Mit --annaeherung: nur aus einer Klemme an einer engen
+                      Tür, höchstens 0,24 m mit 2 cm/s, dann versetzt neu
+                      (KONZEPT 10.44).
+  --einparken         Einparken: vor engen Türen der gespeicherten Karte hält
+                      Amadeus auf der Türachse, dreht zur Tür und fährt gerade
+                      hindurch; ohne Platz zum Drehen oder mit Hindernis
+                      bleibt der Weg des Planers (KONZEPT 10.32).
+  --annaeherung       Annäherung, nur mit --einparken: Der Kollisionsmonitor
+                      bremst an der gepolsterten Kontur, statt 12 cm davor
+                      jede Bewegung anzuhalten; Drehen und Zurückweichen
+                      bleiben möglich (KONZEPT 10.40).
+  --sensorheilung     Selbstheilung der Sensoren: Setzen Kreisel oder
+                      Radsensoren aus, hält Amadeus an und fährt von selbst
+                      weiter, sobald sie wieder gesund sind, statt bis zum
+                      Neustart zu sperren (KONZEPT 10.42).
+  --weiterfahren      Von selbst weiterfahren, nur mit --sensorheilung,
+                      --bewegung-scharf und --wiederfinden pruefen, suchen,
+                      umsehen oder selbst:
+                      Hält eine Person oder ein Hindernis Amadeus an, wartet
+                      er und fährt dieselbe Raumfahrt weiter, sobald es geht;
+                      NOT-AUS und „Fahrt abbrechen“ beenden sie (KONZEPT 10.42).
   -h, --hilfe         Diese Hilfe.
 
 Vor dem Start: Fassung prüfen (karte_ansehen_pruefen.py), dann
@@ -170,6 +343,14 @@ STEHT_STILL=false
 ANTRIEB=false
 AUSWAHL=""
 LOG=""
+WIEDERFINDEN=""
+BEWEGUNG_SCHARF=false
+HECK_BESTAETIGT=false
+FREIKOMMEN=false
+EINPARKEN=false
+ANNAEHERUNG=false
+SENSORHEILUNG=false
+WEITERFAHREN=false
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--hilfe|--help)
@@ -193,6 +374,69 @@ while [ $# -gt 0 ]; do
             fi
             LOG=$2
             shift ;;
+        --wiederfinden)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ] || [ -n "$WIEDERFINDEN" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            WIEDERFINDEN=$2
+            shift ;;
+        --bewegung-scharf)
+            # Zusatz des Pakets Wiederfinden (raumfahrt_kern.launch.py,
+            # WIEDERFINDEN_ZUSAETZE_GEBAUT); zweimal ist ein Aufruffehler
+            if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            BEWEGUNG_SCHARF=true ;;
+        --heck-bestaetigt)
+            # Zusatz des Pakets Wiederfinden (raumfahrt_kern.launch.py,
+            # WIEDERFINDEN_ZUSAETZE_GEBAUT); zweimal ist ein Aufruffehler
+            if [ "$HECK_BESTAETIGT" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            HECK_BESTAETIGT=true ;;
+        --freikommen)
+            # Paket Freikommen (raumfahrt_kern.launch.py, FREIKOMMEN_STUFEN);
+            # zweimal ist ein Aufruffehler
+            if [ "$FREIKOMMEN" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            FREIKOMMEN=true ;;
+        --einparken)
+            # Einparken (raumfahrt_kern.launch.py, EINPARKEN); zweimal ist ein
+            # Aufruffehler
+            if [ "$EINPARKEN" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            EINPARKEN=true ;;
+        --annaeherung)
+            # Paket Annäherung (raumfahrt_kern.launch.py, ANNAEHERUNG); zweimal
+            # ist ein Aufruffehler
+            if [ "$ANNAEHERUNG" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            ANNAEHERUNG=true ;;
+        --sensorheilung)
+            # Selbstheilung (raumfahrt_kern.launch.py, SENSORHEILUNG); zweimal
+            # ist ein Aufruffehler
+            if [ "$SENSORHEILUNG" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            SENSORHEILUNG=true ;;
+        --weiterfahren)
+            # Weiterfahren (raumfahrt_kern.launch.py, WEITERFAHREN); zweimal ist
+            # ein Aufruffehler
+            if [ "$WEITERFAHREN" = "true" ]; then
+                echo "$AUFRUF" >&2
+                exit 3
+            fi
+            WEITERFAHREN=true ;;
         *)
             echo "ABBRUCH: unbekanntes Argument „$1“; nichts gestartet." >&2
             echo "$AUFRUF" >&2
@@ -213,6 +457,112 @@ if [ -z "$AUSWAHL" ]; then
     echo "$AUFRUF" >&2
     exit 3
 fi
+# Paket Wiederfinden: Stufen wie raumfahrt_kern.launch.py (WIEDERFINDEN_STUFEN,
+# WIEDERFINDEN_GEBAUT); startbar nur die gebauten, pruefen nur ohne Antrieb
+# (WIEDERFINDEN_NUR_OHNE_ANTRIEB, Entscheidung des Integrators 3.8; mit
+# Antrieb gilt dafür suchen, das pruefen einschließt).
+case "$WIEDERFINDEN" in
+    ""|aus|beobachten|suchen|umsehen) ;;
+    selbst)
+        # Kern: WIEDERFINDEN_VERLANGT
+        if [ "$HECK_BESTAETIGT" != "true" ]; then
+            echo "ABBRUCH: --wiederfinden selbst nur mit --heck-bestaetigt: Amadeus bewegt sich" >&2
+            echo "dann von selbst, auch gleich nach dem Start (KONZEPT 10.42); nichts gestartet." >&2
+            exit 3
+        fi ;;
+    pruefen)
+        if [ "$ANTRIEB" = "true" ]; then
+            echo "ABBRUCH: --wiederfinden pruefen nur ohne --antrieb: pruefen geht nur zusammen" >&2
+            echo "mit suchen mit Antrieb an den Roboter (Entscheidung des Integrators 3.8); mit" >&2
+            echo "--antrieb also --wiederfinden suchen (schließt pruefen ein); nichts gestartet." >&2
+            exit 3
+        fi ;;
+    *)
+        echo "ABBRUCH: --wiederfinden „$WIEDERFINDEN“ gibt es nicht (Stufen: aus, beobachten," >&2
+        echo "pruefen, suchen, umsehen, selbst); nichts gestartet." >&2
+        exit 3 ;;
+esac
+WIEDERFINDEN_ARG=()
+if [ -n "$WIEDERFINDEN" ]; then
+    WIEDERFINDEN_ARG=("wiederfinden:=$WIEDERFINDEN")
+fi
+# Zusatz bewegung_scharf: nur mit pruefen, suchen, umsehen oder selbst (Kern:
+# WIEDERFINDEN_ZUSAETZE_GEBAUT); ohne die Option kein Argument (Vorgabe false).
+if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+    case "$WIEDERFINDEN" in
+        pruefen|suchen|umsehen|selbst) ;;
+        *)
+            echo "ABBRUCH: --bewegung-scharf nur mit --wiederfinden pruefen, suchen, umsehen oder selbst" >&2
+            echo "(Zusatz des Pakets Wiederfinden: Bewegung ohne Fahrbefehl entzieht die" >&2
+            echo "Standortfreigabe der laufenden Lageprüfung); nichts gestartet." >&2
+            exit 3 ;;
+    esac
+    WIEDERFINDEN_ARG+=("wiederfinden_bewegung_scharf:=true")
+fi
+# Zusatz heck_bestaetigt: nur mit umsehen oder selbst (Kern:
+# WIEDERFINDEN_ZUSAETZE_GEBAUT); ohne die Option kein Argument (Vorgabe false).
+if [ "$HECK_BESTAETIGT" = "true" ]; then
+    if [ "$WIEDERFINDEN" != "umsehen" ] && [ "$WIEDERFINDEN" != "selbst" ]; then
+        echo "ABBRUCH: --heck-bestaetigt nur mit --wiederfinden umsehen oder selbst (Zusatz des Pakets" >&2
+        echo "Wiederfinden: Amadeus dreht beim Umsehen von selbst auf der Stelle); nichts" >&2
+        echo "gestartet." >&2
+        exit 3
+    fi
+    WIEDERFINDEN_ARG+=("wiederfinden_heck_bestaetigt:=true")
+fi
+# Paket Freikommen: nur mit pruefen, suchen, umsehen oder selbst (Kern:
+# FREIKOMMEN_STUFEN); ohne die Option kein Argument (Vorgabe false).
+if [ "$FREIKOMMEN" = "true" ]; then
+    case "$WIEDERFINDEN" in
+        pruefen|suchen|umsehen|selbst) ;;
+        *)
+            echo "ABBRUCH: --freikommen nur mit --wiederfinden pruefen, suchen, umsehen oder selbst" >&2
+            echo "(Paket Freikommen: Rückwärtsfahren nur mit laufender Lageprüfung, Entscheidung" >&2
+            echo "des Integrators 4.4); nichts gestartet." >&2
+            exit 3 ;;
+    esac
+    WIEDERFINDEN_ARG+=("freikommen:=true")
+fi
+# Einparken: ohne die Option kein Argument (Vorgabe false)
+if [ "$EINPARKEN" = "true" ]; then
+    WIEDERFINDEN_ARG+=("einparken:=true")
+fi
+# Annäherung: nur mit --einparken (der Kern bricht sonst ab); ohne die Option kein
+# Argument (Vorgabe false)
+if [ "$ANNAEHERUNG" = "true" ]; then
+    if [ "$EINPARKEN" != "true" ]; then
+        echo "ABBRUCH: --annaeherung nur zusammen mit --einparken (Drehkreis, Punkt hinter" >&2
+        echo "der Tür und Regler „Gerade“ gehören zum Einparken); nichts gestartet." >&2
+        exit 3
+    fi
+    WIEDERFINDEN_ARG+=("annaeherung:=true")
+fi
+# Selbstheilung der Sensoren: ohne die Option kein Argument (Vorgabe false)
+if [ "$SENSORHEILUNG" = "true" ]; then
+    WIEDERFINDEN_ARG+=("sensorheilung:=true")
+fi
+# Von selbst weiterfahren: nur mit --sensorheilung und einer Stufe ab pruefen
+# (Kern: WEITERFAHREN_STUFEN); ohne die Option kein Argument (Vorgabe false)
+if [ "$WEITERFAHREN" = "true" ]; then
+    if [ "$SENSORHEILUNG" != "true" ]; then
+        echo "ABBRUCH: --weiterfahren nur zusammen mit --sensorheilung (sonst bleibt das Fahrtor" >&2
+        echo "nach einem Sensorhalt zu, solange die Raumfahrt wartet); nichts gestartet." >&2
+        exit 3
+    fi
+    case "$WIEDERFINDEN" in
+        pruefen|suchen|umsehen|selbst) ;;
+        *)
+            echo "ABBRUCH: --weiterfahren nur mit --wiederfinden pruefen, suchen, umsehen oder selbst" >&2
+            echo "(es fährt nur mit streng bestätigtem Standort weiter); nichts gestartet." >&2
+            exit 3 ;;
+    esac
+    if [ "$BEWEGUNG_SCHARF" != "true" ]; then
+        echo "ABBRUCH: --weiterfahren nur zusammen mit --bewegung-scharf (sonst merkt Amadeus" >&2
+        echo "nicht, dass ihn jemand bewegt hat, und führe danach weiter); nichts gestartet." >&2
+        exit 3
+    fi
+    WIEDERFINDEN_ARG+=("weiterfahren:=true")
+fi
 if ! command -v ros2 >/dev/null 2>&1; then
     echo "ABBRUCH: ros2 nicht gefunden; zuerst die ROS-Umgebung laden." >&2
     exit 3
@@ -224,6 +574,29 @@ fi
 if [ ! -f "$START" ]; then
     echo "ABBRUCH: Startdatei fehlt: $START" >&2
     exit 3
+fi
+# Paket Freikommen mit Antrieb erst nach der Antriebsprobe rückwärts
+# (Entscheidung des Integrators 4.10): RUECKWAERTS_PROBE des Moduls, das
+# Fahrtor und Knoten in der geladenen Umgebung laden. Nur „belegt“ als
+# letzte Zeile zählt; jede andere Ausgabe oder Rückgabe heißt nicht belegt.
+if [ "$FREIKOMMEN" = "true" ] && [ "$ANTRIEB" = "true" ]; then
+    set +e
+    PROBE="$(python3 -c '
+import importlib.util
+spec = importlib.util.find_spec("robot_navigation.freikommen_spur")
+modul = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(modul)
+probe = getattr(modul, "RUECKWAERTS_PROBE", None)
+print("belegt" if isinstance(probe, str) and probe.strip() else "nicht belegt")
+' 2>/dev/null)"
+    set -e
+    if [ "${PROBE##*$'\n'}" != "belegt" ]; then
+        echo "ABBRUCH: --freikommen mit --antrieb erst nach der Antriebsprobe rückwärts" >&2
+        echo "(aufgebockt, dann freies Labor; tools/kartierung/freikommen_probe.py," >&2
+        echo "Entscheidung des Integrators 4.10): RUECKWAERTS_PROBE ist nicht belegt;" >&2
+        echo "nichts gestartet." >&2
+        exit 3
+    fi
 fi
 if [ -n "$LOG" ]; then
     if [ -d "$LOG" ] || [ ! -d "$(dirname -- "$LOG")" ]; then
@@ -238,6 +611,12 @@ if [ "$ANTRIEB" = "true" ]; then
     echo "niemand geht mit. Eine Fahrt braucht die festgehaltene Freigabe des aktuellen"
     echo "Auftrags in docs/handkartierung/AUFTRAG.md (Bereich und Bedingungen). Ohne sie:"
     echo "nicht starten. Vorher muss die Prüfung ohne Antrieb bestanden sein."
+    if [ "$WIEDERFINDEN" = "selbst" ]; then
+        echo "WARNUNG: Mit --wiederfinden selbst bewegt sich Amadeus GLEICH NACH DEM START von"
+        echo "selbst, wenn er seinen Standort nicht erkennt: Er dreht auf der Stelle oder fährt"
+        echo "bis zu 30 cm vor. Vorher: Ladekabel abziehen, nichts Niedriges und niemanden dicht"
+        echo "um ihn (der Laser sieht nur etwa 75 cm über dem Boden), 1 m Abstand halten."
+    fi
 fi
 
 # Fassung: ausdrücklich gewählt (der Auftrag nennt sie); geprüft wie bei
@@ -299,6 +678,31 @@ VOR_START=(--vor-start --start-pid "$$")
 if [ "$ANTRIEB" = "true" ]; then
     VOR_START+=(--antrieb)
 fi
+# Paket Wiederfinden: dieselbe Stufe an die Vorprüfung (nur mit der Option)
+if [ -n "$WIEDERFINDEN" ]; then
+    VOR_START+=(--wiederfinden "$WIEDERFINDEN")
+fi
+if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+    VOR_START+=(--bewegung-scharf)
+fi
+if [ "$HECK_BESTAETIGT" = "true" ]; then
+    VOR_START+=(--heck-bestaetigt)
+fi
+if [ "$FREIKOMMEN" = "true" ]; then
+    VOR_START+=(--freikommen)
+fi
+if [ "$EINPARKEN" = "true" ]; then
+    VOR_START+=(--einparken)
+fi
+if [ "$ANNAEHERUNG" = "true" ]; then
+    VOR_START+=(--annaeherung)
+fi
+if [ "$SENSORHEILUNG" = "true" ]; then
+    VOR_START+=(--sensorheilung)
+fi
+if [ "$WEITERFAHREN" = "true" ]; then
+    VOR_START+=(--weiterfahren)
+fi
 set +e
 VOR_START_AUSGABE="$(python3 "$PRUEFEN" "${VOR_START[@]}")"
 RC=$?
@@ -326,14 +730,75 @@ fi
 if [ -n "$LOG" ]; then
     echo "Protokoll: $LOG"
 fi
+if [ -n "$WIEDERFINDEN" ]; then
+    echo "Wiederfinden: Stufe $WIEDERFINDEN (wiederfinden:=$WIEDERFINDEN)"
+    ZUSTAND="$ZUSTAND --wiederfinden $WIEDERFINDEN"
+fi
+if [ "$BEWEGUNG_SCHARF" = "true" ]; then
+    echo "Wiederfinden: Zusatz bewegung_scharf (wiederfinden_bewegung_scharf:=true) – Bewegung"
+    echo "ohne Fahrbefehl entzieht die Standortfreigabe; gerades Schieben ohne Drehung bemerkt"
+    echo "der Wächter nicht."
+    ZUSTAND="$ZUSTAND --bewegung-scharf"
+fi
+if [ "$HECK_BESTAETIGT" = "true" ]; then
+    echo "Wiederfinden: Zusatz heck_bestaetigt (wiederfinden_heck_bestaetigt:=true) – Beim"
+    echo "Umsehen dreht Amadeus von selbst auf der Stelle; nach dem Absetzen nicht direkt"
+    echo "hinter ihm stehen bleiben (KONZEPT 10.18). Den Bereich direkt hinter ihm sieht der"
+    echo "Laser nicht."
+    ZUSTAND="$ZUSTAND --heck-bestaetigt"
+fi
+if [ "$FREIKOMMEN" = "true" ] && [ "$ANNAEHERUNG" = "true" ]; then
+    echo "Freikommen (freikommen:=true) mit Annäherung – klemmt Amadeus an einer engen Tür,"
+    echo "setzt er selbst gerade zurück (höchstens 0,24 m, 2 cm/s, nur wo sein Gehäuse eben"
+    echo "war) und setzt versetzt neu an; an anderen Stellen nicht. Steht etwas Neues in der"
+    echo "Tür, etwa eine Person, wartet er. Nach hinten sieht er nichts: nicht hinter ihm"
+    echo "stehen, hinter ihm nichts abstellen."
+    ZUSTAND="$ZUSTAND --freikommen"
+elif [ "$FREIKOMMEN" = "true" ]; then
+    echo "Freikommen (freikommen:=true) – an einer Engstelle setzt Amadeus selbst kurz zurück"
+    echo "(gerade, höchstens 0,40 m, nur auf der eben gefahrenen Spur). Nach hinten sieht er"
+    echo "nichts: hinter ihm nichts abstellen, solange er an einer Engstelle steht."
+    ZUSTAND="$ZUSTAND --freikommen"
+fi
+if [ "$EINPARKEN" = "true" ]; then
+    echo "Einparken (einparken:=true) – vor engen Türen der gespeicherten Karte hält Amadeus"
+    echo "auf der Türachse, dreht zur Tür und fährt gerade hindurch (sonst der Weg des Planers)."
+    ZUSTAND="$ZUSTAND --einparken"
+fi
+if [ "$ANNAEHERUNG" = "true" ]; then
+    echo "Annäherung (annaeherung:=true) – der Kollisionsmonitor bremst vor Hindernissen an der"
+    echo "gepolsterten Kontur statt 12 cm davor anzuhalten; Drehen und Zurückweichen bleiben"
+    echo "möglich. Liegt etwas näher als etwa 2 cm am Gehäuse, hält er jede Bewegung an."
+    echo "Angelernte Durchfahrten bleiben dabei ungenutzt."
+    ZUSTAND="$ZUSTAND --annaeherung"
+fi
+if [ "$SENSORHEILUNG" = "true" ]; then
+    echo "Selbstheilung der Sensoren (sensorheilung:=true) – setzen Kreisel oder Radsensoren"
+    echo "aus, hält Amadeus an und fährt von selbst weiter, sobald sie wieder gesund sind."
+    ZUSTAND="$ZUSTAND --sensorheilung"
+fi
+if [ "$WEITERFAHREN" = "true" ]; then
+    echo "Von selbst weiterfahren (weiterfahren:=true) – hält ihn eine Person oder ein Hindernis"
+    echo "an, wartet Amadeus und fährt dieselbe Raumfahrt weiter, sobald es geht; NOT-AUS und"
+    echo "„Fahrt abbrechen“ beenden sie endgültig."
+    ZUSTAND="$ZUSTAND --weiterfahren"
+fi
 echo "Amadeus nicht bewegen, bis 'python3 tools/kartierung/raumfahrt_pruefen.py $ZUSTAND'"
 echo "BEREIT meldet."
 # Wer den Start überwacht, wartet auf diese Zeile (danach ist diese PID ros2 launch).
 echo "PID $$ (ros2 launch)."
 # Anfahrzeit 100 ms immer (Kopf: „Anfahrzeit des Antriebs“, AT-1b/AT-2).
+# wiederfinden:= nur mit --wiederfinden (sonst kein Argument, wie vor dem Paket),
+# wiederfinden_bewegung_scharf:=true nur mit --bewegung-scharf,
+# wiederfinden_heck_bestaetigt:=true nur mit --heck-bestaetigt,
+# freikommen:=true nur mit --freikommen, einparken:=true nur mit --einparken,
+# annaeherung:=true nur mit --annaeherung (und --einparken),
+# sensorheilung:=true nur mit --sensorheilung,
+# weiterfahren:=true nur mit --weiterfahren (und --sensorheilung).
 if [ -n "$LOG" ]; then
     exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" \
-        stillstand_bestaetigt:=true hwt601_accel_ms:=100 > "$LOG" 2>&1
+        stillstand_bestaetigt:=true hwt601_accel_ms:=100 \
+        ${WIEDERFINDEN_ARG[@]+"${WIEDERFINDEN_ARG[@]}"} > "$LOG" 2>&1
 fi
 exec ros2 launch "$START" karte:="$KARTE" antrieb:="$ANTRIEB" stillstand_bestaetigt:=true \
-    hwt601_accel_ms:=100
+    hwt601_accel_ms:=100 ${WIEDERFINDEN_ARG[@]+"${WIEDERFINDEN_ARG[@]}"}
