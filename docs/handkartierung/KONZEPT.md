@@ -3869,6 +3869,14 @@ Umsetzung (Agent):
 - **Nicht gebaut:** die Welt der Simulation aus einem Raster (bisher baut
   sie Welten nur aus erfundenen Grundrissen).
 
+**Nachtrag 24.12.2026: Weitergabe an die HomeMY-Simulation.** Christopher
+(wörtlich): „Kannst du dem Agenten in der folgenden Session die Karte meiner
+Testwohnung schicken? Dann kann er mit dem neuen Roboter Projekt HomeMY dort auch
+üben.“ Karte, Raumnamen und Fahrziele gingen als Nachricht direkt an die Session
+„HomeMY Roboter Fahrsimulation“, dazu dieselben Regeln (nichts ins Repository,
+kein Overfitting) und die Warnung, dass Küchen- und Badtür auf der Karte schmaler
+sind als gemessen. Für alle anderen gilt 10.36 unverändert.
+
 ### 10.37 Entscheidung: Richtung „Durchfahrt anlernen“ (19.12.2026)
 
 **Anlass:** Nach dem Prüfbericht Laborwohnung (2.40) gehen Küche und Bad mit
