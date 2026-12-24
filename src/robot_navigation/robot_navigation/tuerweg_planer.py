@@ -367,9 +367,12 @@ class TuerwegPlaner(Node):
                          'nachgefuehrt': 0, 'etappen_gerade': 0, 'linie_laser': 0,
                          'linie_gemerkt': 0, 'linie_karte': 0, 'linie_geradeaus': 0,
                          'linie_nachgefuehrt': 0, 'gewartet': 0, 'ab_hier': 0, 'klemmen': 0,
-                         'planer_zweiter': 0}
+                         'planer_zweiter': 0, 'nachgesehen': 0}
         # Paket Annäherung: der letzte Plan wartet vor einer engen Tür (kein Weg)
         self._wartet = False
+        # Paket Annäherung: Weg des Planers, weil das Einparken nur von dort aus nicht ging:
+        # (Mitte der Tür, Lage beim letzten Nachsehen), sonst None (einparken.nachsehen)
+        self._nachsehen = None
         fest = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(OccupancyGrid, KARTE_THEMA, self._karte_neu, fest,
@@ -1275,6 +1278,29 @@ class TuerwegPlaner(Node):
     def _etappe_setzen(self, etappe):
         with self._schloss:
             self._etappe = etappe
+            self._nachsehen = None
+
+    def _nachsehen_merken(self, befund, lage_jetzt):
+        """Paket Annäherung: Weg des Planers. Ging das Einparken vor einer Tür nur von hier
+        aus nicht, unterwegs wieder nachsehen (_nachsehen_faellig)."""
+        tuer = einparken.spaeter_einparken(befund) if self.annaeherung else None
+        with self._schloss:
+            self._nachsehen = None if tuer is None else (tuer, tuple(lage_jetzt[:2]))
+
+    def _nachsehen_faellig(self, rahmen) -> bool:
+        """Ist er weit genug gefahren, um neu zu prüfen, ob er vor der Tür einparken kann?"""
+        with self._schloss:
+            stand = self._nachsehen
+        if stand is None:
+            return False
+        lage_jetzt = self._roboterlage(rahmen)
+        if lage_jetzt is None or not einparken.nachsehen(*stand, tuple(lage_jetzt[:2])):
+            return False
+        with self._schloss:
+            # erst nach dem nächsten Stück Weg wieder, auch wenn der Plan scheitert
+            self._nachsehen = (stand[0], tuple(lage_jetzt[:2]))
+        self._zaehlen('nachgesehen')
+        return True
 
     def _warten(self, grund, befund=()):
         """Paket Annäherung: vor einer engen Tür kein Weg (None, Befund). Die Etappe bleibt,
@@ -1381,6 +1407,7 @@ class TuerwegPlaner(Node):
                 return None, {'ergebnis': 'planer', 'grund': GRUND_REGEL}
             if teile is None:
                 self._etappe_setzen(None)
+                self._nachsehen_merken(befund, lage_jetzt)
                 self.get_logger().info(f'Einparken: Weg des Planers ({befund_text(befund)}).')
                 return None, {'ergebnis': 'planer', 'grund': GRUND_KEINE, 'engstellen': befund}
             punkte = self._zusammensetzen(teile, weg[0], anfrage, start_vorgabe, auftrag,
@@ -1430,6 +1457,7 @@ class TuerwegPlaner(Node):
             ausschliessen.append(park['mitte'])
             if len(ausschliessen) >= AUSSCHLUSS_MAX:
                 self._etappe_setzen(None)
+                self._nachsehen_merken(befund, lage_jetzt)
                 self.get_logger().warn(f'Einparken: Weg des Planers ({GRUND_ANKUNFT}).')
                 return None, {'ergebnis': 'planer', 'grund': GRUND_ANKUNFT,
                               'engstellen': befund}
@@ -1589,6 +1617,10 @@ class TuerwegPlaner(Node):
                             self._zaehlen('nachgefuehrt')
                             antwort.is_valid = False
                     return antwort
+        elif self._nachsehen_faellig(anfrage.path.header.frame_id):
+            # Paket Annäherung: jetzt neu planen; vielleicht kann er vor der Tür einparken
+            antwort.is_valid = False
+            return antwort
         if not self._pruefer.wait_for_service(timeout_sec=PRUEF_FRIST_S):
             antwort.is_valid = False
             return antwort

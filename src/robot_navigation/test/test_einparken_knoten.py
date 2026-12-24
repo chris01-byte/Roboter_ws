@@ -1412,6 +1412,71 @@ def test_ohne_annaeherung_kein_zweiter_rechenweg(anlage):
     assert anlage.planer.kennungen == ['GridBased']
 
 
+# --- Unterwegs neu nachsehen (KONZEPT 10.48) ------------------------------------------------
+
+def _einparken_geht_erst_ab(monkeypatch, x_ab):
+    """Die Regel lehnt die Tür ab, bis Amadeus bei x_ab ist (Ankunft nicht frei)."""
+    echt = ep.einparken_plan
+
+    def plan(karte, kosten, weg, start, *rest, **mehr):
+        teile, befund, park = echt(karte, kosten, weg, start, *rest, **mehr)
+        if start[0] >= x_ab or park is None:
+            return teile, befund, park
+        zu = [{k: v for k, v in e.items() if k not in ('park', 'hinter')} for e in befund]
+        zu[-1]['bleibt'] = ep.GRUND_AUSGESCHLOSSEN
+        return None, zu, None
+    monkeypatch.setattr(tp.einparken, 'einparken_plan', plan)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}], indirect=True)
+def test_unterwegs_neu_nachsehen_bis_er_einparken_kann(anlage, monkeypatch):
+    """Vom Start aus ist die Ankunft vor der Tür nicht frei: Weg des Planers. Früher blieb es
+    dabei, bis er dicht davor stand und sich nicht mehr bewegen konnte (bis zu 3 min). Jetzt
+    gilt der Weg nach jedem Stück als ungültig, der Baum plant neu, und sobald es geht,
+    parkt er ein."""
+    _einparken_geht_erst_ab(monkeypatch, 1.2)
+    anlage.planer.um_die_ecke = lambda von: weg_um_die_ecke(start=von, flur_mitte=von[1])
+    anlage.karten(flur())
+    anlage.lage(*START, 0.0)
+    antwort = anlage.plane()
+    assert antwort.status == GoalStatus.STATUS_SUCCEEDED and anlage.knoten._etappe is None
+    pfad = antwort.result.path
+    assert anlage.gueltig(pfad)                        # noch nicht weitergefahren
+    anlage.lage(START[0] + ep.NACHSEHEN_WEG_M - 0.05, START[1], 0.0)
+    assert anlage.gueltig(pfad)
+    anlage.lage(START[0] + ep.NACHSEHEN_WEG_M + 0.05, START[1], 0.0)
+    assert not anlage.gueltig(pfad)                    # neu planen
+    assert anlage.gueltig(pfad)                        # aber nur einmal je Stück Weg
+    assert anlage.knoten._zaehler['nachgesehen'] == 1
+    antwort = anlage.plane()                           # von hier geht es noch nicht
+    assert anlage.knoten._etappe is None
+    anlage.lage(1.25, START[1], 0.0)
+    assert not anlage.gueltig(antwort.result.path)
+    antwort = anlage.plane()                           # jetzt schon
+    etappe = anlage.knoten._etappe
+    assert etappe is not None and etappe['park'] is not None
+    assert anlage.knoten._nachsehen is None
+    assert anlage.gueltig(antwort.result.path)
+
+
+@pytest.mark.parametrize('anlage', [{'annaeherung': True}, {}], indirect=True)
+def test_nachsehen_nicht_dicht_vor_der_tuer_und_nur_mit_annaeherung(anlage, monkeypatch):
+    _einparken_geht_erst_ab(monkeypatch, 99.0)
+    anlage.karten(flur())
+    anlage.lage(*START, 0.0)
+    pfad = anlage.plane().result.path
+    nah = (TUER_X - ep.NACHSEHEN_AB_M + 0.15, 2.0)
+    anlage.lage(*nah, 0.0)
+    assert anlage.gueltig(pfad)
+    if anlage.knoten.annaeherung:
+        assert anlage.knoten._nachsehen is not None
+    else:
+        assert anlage.knoten._nachsehen is None
+        anlage.lage(START[0] + 1.0, START[1], 0.0)
+        assert anlage.gueltig(pfad)
+    assert anlage.knoten._zaehler['nachgesehen'] == 0
+
+
 # --- Klemme: zurücksetzen und versetzt neu ansetzen (KONZEPT 10.44) -------------------------
 
 def test_zuruecksetzen_vorgabe_aus_und_nur_mit_annaeherung():

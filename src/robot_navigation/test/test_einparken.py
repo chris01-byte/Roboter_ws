@@ -1363,3 +1363,30 @@ def test_gemessene_breite_steht_nicht_im_stand():
             'klemme': (0.1, -0.02), 'messung': ''}
     assert 'lichte' not in ep.als_liste(park)
     json.dumps(ep.als_liste(park))
+
+
+# --- Unterwegs neu nachsehen (KONZEPT 10.48) ------------------------------------------------
+
+def test_spaeter_einparken_nur_gruende_die_sich_unterwegs_aendern():
+    def e(bleibt=None, **mehr):
+        return {'breite_m': 0.74, 'mitte': [3.0, 2.1], 'achse': [0.0, 1.0],
+                **({} if bleibt is None else {'bleibt': bleibt}), **mehr}
+    breit = {**e(ep.GRUND_BREIT), 'breite_m': 0.88, 'mitte': [1.0, 1.0]}
+    for grund in (ep.GRUND_AUSGESCHLOSSEN, ep.GRUND_KEIN_PARKPUNKT):
+        assert ep.spaeter_einparken([breit, e(grund)]) == (3.0, 2.1)
+    # Breite, zwei Türen dicht hintereinander, Ziel gleich dahinter: daran ändert Fahren nichts
+    for grund in (ep.GRUND_BREIT, ep.GRUND_DICHT, ep.GRUND_NAH, None):
+        assert ep.spaeter_einparken([breit, e(grund)]) is None
+    # die Tür liegt schon hinter ihm
+    assert ep.spaeter_einparken([e(ep.GRUND_AUSGESCHLOSSEN, durch=True)]) is None
+    assert ep.spaeter_einparken([]) is None and ep.spaeter_einparken(None) is None
+
+
+def test_nachsehen_erst_nach_einem_stueck_weg_und_nicht_mehr_dicht_davor():
+    tuer = (3.0, 2.1)
+    assert not ep.nachsehen(tuer, (0.0, 2.1), (ep.NACHSEHEN_WEG_M - 0.01, 2.1))
+    assert ep.nachsehen(tuer, (0.0, 2.1), (ep.NACHSEHEN_WEG_M + 0.01, 2.1))
+    nah = 3.0 - ep.NACHSEHEN_AB_M
+    assert ep.nachsehen(tuer, (0.0, 2.1), (nah - 0.01, 2.1))
+    assert not ep.nachsehen(tuer, (0.0, 2.1), (nah + 0.01, 2.1))
+    assert not ep.nachsehen(None, (0.0, 2.1), (1.0, 2.1))

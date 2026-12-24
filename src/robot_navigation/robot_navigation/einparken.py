@@ -270,6 +270,13 @@ GRUND_DAHINTER = 'kein freier Punkt dahinter'
 GRUND_KARTE = tuerweg.GRUND_KARTE
 GRUND_BELEGT = tuerweg.GRUND_BELEGT
 GRUND_AUSGESCHLOSSEN = 'Ankunft am Parkpunkt nicht frei'
+# Unterwegs neu nachsehen (KONZEPT 10.48): Ging das Einparken vor einer Tuer nur von der
+# Stelle aus nicht, an der der Weg entstand, prueft der Knoten waehrend der Fahrt wieder.
+# Sonst faehrt der normale Regler bis dicht vor die Tuer und steht dort fest (in der
+# Simulation bis zu drei Minuten).
+NACHSEHEN_GRUENDE = (GRUND_AUSGESCHLOSSEN, GRUND_KEIN_PARKPUNKT)
+NACHSEHEN_WEG_M = 0.30          # so weit gefahren seit dem letzten Plan
+NACHSEHEN_AB_M = 1.0            # naeher an der Tuer nicht mehr: dort muesste er zurueck
 
 
 def platz_bei(karte: Gitter, neu: Gitter, punkt: Punkt) -> float:
@@ -1187,6 +1194,22 @@ def einparken_plan(karte: Gitter, kosten: Gitter, weg: Sequence[Punkt], start: P
         return None, befund, None
     teile.append(('planer', von, None))
     return teile, befund, None
+
+
+def spaeter_einparken(befund: Sequence[Dict]) -> Optional[Punkt]:
+    """Mitte der ersten Engstelle, an der das Einparken nur von hier aus nicht ging
+    (NACHSEHEN_GRUENDE) und die noch vor ihm liegt, sonst None."""
+    for eintrag in befund or ():
+        if not eintrag.get('durch') and eintrag.get('bleibt') in NACHSEHEN_GRUENDE:
+            return tuple(eintrag['mitte'])
+    return None
+
+
+def nachsehen(tuer: Optional[Punkt], ab: Punkt, jetzt: Punkt) -> bool:
+    """Neu planen, weil das Einparken an ``tuer`` jetzt gelingen kann? Erst wieder nach
+    NACHSEHEN_WEG_M Fahrt seit ``ab`` und nur, solange die Tuer NACHSEHEN_AB_M weg ist."""
+    return (tuer is not None and math.dist(ab, jetzt) >= NACHSEHEN_WEG_M
+            and math.dist(tuer, jetzt) >= NACHSEHEN_AB_M)
 
 
 def gier_der_achse(achse: Punkt) -> float:
