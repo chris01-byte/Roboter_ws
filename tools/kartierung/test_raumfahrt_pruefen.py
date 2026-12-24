@@ -6694,6 +6694,71 @@ class HeckBestaetigtTest(unittest.TestCase):
                 vor.assert_not_called()
 
 
+class NebenprogrammeTest(unittest.TestCase):
+    """Hinweis vor dem Start: Was schon Rechenzeit braucht (KONZEPT 10.48). Sperrt nie."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.proc = Path(self.tmp.name)
+        self.takt = os.sysconf('SC_CLK_TCK')
+        self.eltern = {}
+
+    def prozess(self, pid, name, prozent_vorher, eltern=1):
+        (self.proc / str(pid)).mkdir(exist_ok=True)
+        self.eltern[pid] = (name, eltern)
+        self.zeit(pid, prozent_vorher)
+
+    def zeit(self, pid, ticks):
+        name, eltern = self.eltern[pid]
+        (self.proc / str(pid) / 'stat').write_text(
+            f'{pid} ({name}) S {eltern} 0 0 0 -1 0 0 0 0 0 {int(ticks)} 0 0 0 20 0 1 0 5\n')
+
+    def messen(self, prozent, eigene_pid=900):
+        """prozent: {pid: % eines Kerns} während der Messung"""
+        stand = {pid: 1000 for pid in self.eltern}
+
+        def warten(dauer):
+            for pid, anteil in prozent.items():
+                self.zeit(pid, stand[pid] + anteil / 100.0 * self.takt * dauer)
+        for pid in self.eltern:
+            self.zeit(pid, 1000)
+        return rp.nebenprogramme(self.proc, eigene_pid, warten)
+
+    def test_groesste_zuerst_je_name_zusammen_und_kleine_fehlen(self):
+        for pid, name in ((10, 'rustdesk'), (11, 'claude-desktop'), (12, 'claude-desktop'),
+                          (13, 'gnome-shell'), (14, 'a (b) c')):
+            self.prozess(pid, name, 0)
+        funde = self.messen({10: 40, 11: 12, 12: 10, 13: 5, 14: 30})
+        self.assertEqual([n for n, _p in funde], ['rustdesk', 'a (b) c', 'claude-desktop'])
+        self.assertAlmostEqual(dict(funde)['claude-desktop'], 22.0, delta=2.0)
+        zeile = rp.nebenprogramme_zeile(funde)
+        self.assertIn('rustdesk 40 %, a (b) c 30 %, claude-desktop 22 % eines Kerns', zeile)
+
+    def test_hoechstens_fuenf_und_ohne_den_eigenen_prozess(self):
+        for pid in range(20, 28):
+            self.prozess(pid, f'p{pid}', 0)
+        self.prozess(900, 'python3', 0, eltern=20)
+        with mock.patch.object(rp, 'eigene_pids', return_value={'900', '20'}):
+            funde = self.messen({pid: 50 for pid in self.eltern})
+        self.assertEqual([n for n, _p in funde], ['p21', 'p22', 'p23', 'p24', 'p25'])
+
+    def test_ohne_lesbare_prozesse_wird_nicht_gewartet(self):
+        (self.proc / '77').mkdir()
+        self.assertEqual(rp.nebenprogramme(
+            self.proc, 1, lambda _s: self.fail('nichts zu messen')), [])
+        self.assertEqual(rp.nebenprogramme(self.proc / 'fehlt', 1), [])
+
+    def test_hinweis_sperrt_nie(self):
+        ohne = {'pakete_fehlen': [], 'pakete_anzahl': 3}
+        frei, zeilen = rp.bewerte_vor_start(ohne, False)
+        self.assertFalse([z for z in zeilen if 'Nebenprogramme' in z])
+        for funde in ([], [('rustdesk', 40.0)]):
+            jetzt, mehr = rp.bewerte_vor_start(dict(ohne, nebenprogramme=funde), False)
+            self.assertEqual((jetzt, mehr[-1]), (frei, zeilen[-1]))
+            self.assertEqual(mehr[-2], rp.nebenprogramme_zeile(funde))
+
+
 # Überschrift eines Auftrags, dessen Fahrt erst vor Ort freigegeben wird (seit K-6x): Sie
 # sperrt den Antrieb, bis der Agent am Jetson nach der Antwort das Datum einträgt.
 VOR_ORT = '(mit Antrieb, Freigabe folgt vor Ort)'

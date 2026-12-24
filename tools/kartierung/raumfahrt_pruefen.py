@@ -25,7 +25,9 @@ Betriebsarten:
     geöffnet ist (Laser, Kreisel, RS485 – auch ohne Antrieb, dort liest der
     Leser der Radsensoren) oder ein Paket fehlt, oder wenn Fahrtor oder
     Missionsdienst in der geladenen Umgebung anders gebaut sind als in dem
-    Stand, aus dem dieses Werkzeug läuft. Mit ``--start-pid``
+    Stand, aus dem dieses Werkzeug läuft. Dazu ein Hinweis, der nie sperrt:
+    Programme, die schon mehr als 10 % eines Kerns brauchen (etwa rustdesk;
+    KONZEPT 10.48). Mit ``--start-pid``
     (start_raumfahrt.sh gibt sie immer) auch ohne Antrieb: NICHT FREI, wenn der
     Start SIGINT ignoriert (geerbt, etwa von „nohup … &“ aus einem Skript):
     Dann wirkte das eine SIGINT zum Beenden nicht. Mit ``--antrieb``
@@ -1655,6 +1657,59 @@ def fremde_starts(proc: Path = Path('/proc'), pid: Optional[int] = None) -> list
     return funde
 
 
+# Nebenprogramme (KONZEPT 10.48): Was vor dem Start schon so viel eines Kerns braucht, fehlt
+# der Raumfahrt. In K-6x liefen rustdesk (40 %) und claude-desktop (22 %) mit, bei einer Last
+# von 13 bis 18 auf sechs Kernen. Nur ein Hinweis, nie ein Grund; beendet wird nichts.
+NEBENPROGRAMM_AB = 10.0         # % eines Kerns
+NEBENPROGRAMM_MESSEN_S = 1.0
+NEBENPROGRAMME_HOECHSTENS = 5
+
+
+def rechenzeiten(proc: Path = Path('/proc')) -> dict:
+    """{PID: (Name, verbrauchte Rechenzeit in Ticks)} aus /proc/PID/stat; Unlesbares fehlt."""
+    zeiten = {}
+    try:
+        nummern = [e.name for e in proc.iterdir() if e.name.isdigit()]
+    except OSError:
+        return zeiten
+    for nummer in nummern:
+        try:
+            text = (proc / nummer / 'stat').read_text(encoding='utf-8', errors='replace')
+            name, rest = text[text.index('(') + 1:].rsplit(')', 1)   # Name darf Klammern haben
+            felder = rest.split()
+            zeiten[nummer] = (name, int(felder[11]) + int(felder[12]))
+        except (OSError, ValueError, IndexError):
+            continue
+    return zeiten
+
+
+def nebenprogramme(proc: Path = Path('/proc'), pid: Optional[int] = None,
+                   warten: Callable[[float], None] = time.sleep) -> list[tuple[str, float]]:
+    """Programme ab NEBENPROGRAMM_AB Prozent eines Kerns: [(Name, Prozent)], je Name
+    zusammengezählt, die größten zuerst. Der eigene Prozess und seine Vorfahren zählen nicht."""
+    vorher = rechenzeiten(proc)
+    if not vorher:
+        return []
+    warten(NEBENPROGRAMM_MESSEN_S)
+    eigen = eigene_pids(proc, os.getpid() if pid is None else pid)
+    summe: dict = {}
+    for nummer, (name, ticks) in rechenzeiten(proc).items():
+        if nummer in vorher and nummer not in eigen and vorher[nummer][0] == name:
+            summe[name] = summe.get(name, 0) + max(0, ticks - vorher[nummer][1])
+    je = 100.0 / (os.sysconf('SC_CLK_TCK') * NEBENPROGRAMM_MESSEN_S)
+    funde = [(name, ticks * je) for name, ticks in summe.items()
+             if ticks * je >= NEBENPROGRAMM_AB]
+    return sorted(funde, key=lambda f: (-f[1], f[0]))[:NEBENPROGRAMME_HOECHSTENS]
+
+
+def nebenprogramme_zeile(funde: Sequence[tuple[str, float]]) -> str:
+    if not funde:
+        return f'Nebenprogramme: keins braucht mehr als {NEBENPROGRAMM_AB:.0f} % eines Kerns'
+    return ('Nebenprogramme (Hinweis): ' + ', '.join(f'{n} {p:.0f} %' for n, p in funde)
+            + ' eines Kerns; sie nehmen der Raumfahrt Rechenzeit. Vor der Fahrt schließen, was '
+              'gerade nicht gebraucht wird')
+
+
 def fehlende_pakete(pakete: Sequence[str] = PAKETE,
                     finder: Optional[Callable[[str], Optional[str]]] = None
                     ) -> tuple[list[str], Optional[str]]:
@@ -2184,6 +2239,8 @@ def bewerte_vor_start(befund: dict, antrieb: bool) -> tuple[bool, list[str]]:
 
     zeilen.extend(befund.get('vergleiche') or [])
     gruende.extend(befund.get('vergleich_gruende') or [])
+    if befund.get('nebenprogramme') is not None:
+        zeilen.append(nebenprogramme_zeile(befund['nebenprogramme']))
     zeilen.append('VOR DEM START: frei' if not gruende else
                   'VOR DEM START: NICHT FREI – ' + '; '.join(gruende))
     return not gruende, zeilen
@@ -2215,6 +2272,7 @@ def vor_start(antrieb: bool, *, proc: Path = Path('/proc'), pid: Optional[int] =
     befund['pakete_fehlen'], befund['pakete_fehler'] = fehlende_pakete(PAKETE, finder)
     befund['geraete'] = geraete_befund(geraete, proc)
     befund['prozesse'] = fremde_starts(proc, pid)
+    befund['nebenprogramme'] = nebenprogramme(proc, pid)
     if start_pid is not None:
         # Auch ohne Antrieb: ein Start, der SIGINT ignoriert, endet nicht.
         befund['signal_geprueft'] = True
