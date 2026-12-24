@@ -3456,3 +3456,11 @@ auffällige Zahlen (hier: mehr Rutschen trotz Gummi) sind ein Grund, sie zu stel
 nicht zu Amadeus.** Radabstand und Radgröße passten auch zu Amadeus, und so
 gerieten fremde Maße in eine Empfehlung. Was der Projektinhaber am Roboter misst, geht vor;
 passt eine Datei nicht dazu, zuerst fragen, zu welchem Roboter sie gehört.
+
+**Entscheidung 24.12.2026 – Raumfahrt-Software eingefroren** (Handkartierung, KONZEPT
+10.47). Christopher: „An der Hardware baue ich erst mal nichts und die Software können
+wir auf diesem guten Stand erst einmal einfrieren.“ Grund: Die Software fährt bis zur
+Küchenschwelle zuverlässig, der Rest ist mechanisch (5-mm-Rollen, 3,5-mm-Schwelle).
+Eingefroren ist `src/` und `tools/` von `45d8e82`; am Jetson das Release
+`k6x-20261224_1111`. Weiter geht es erst mit einer neuen Entscheidung, dann zuerst
+mit der Schwelle.

@@ -101,7 +101,11 @@ Paket Annäherung nicht gebaut war. Dagegen ist das **Türpaket** gebaut (KONZEP
 10.44, 2.50). Mit K-6x lief es am 24.12.2026 erstmals am Roboter: acht
 Durchfahrten, bis zur Schwelle allein und auf der gemessenen Linie; über die
 Schwelle hob Christopher ihn jedes Mal an, weil die Stützräder mit dem Gummi nicht
-darüber kommen (2.52). Die Reihe ruht, bis das mechanisch gelöst ist (10.46).
+darüber kommen (2.52).
+**Seit 24.12.2026 ist auch diese Software eingefroren (Nutzerentscheidung, KONZEPT
+10.47): kein Auftrag, keine Weiterentwicklung, alles bleibt erhalten.** Nichts bauen,
+starten, fahren oder am Code ändern, solange `docs/handkartierung/AUFTRAG.md` keinen
+Auftrag nennt; archivierte Aufträge nicht fortsetzen.
 **Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von
 selbst bis zu 24 cm zurück; nach hinten sieht er nichts.** Wer das startet,
 sagt es vorher jedem im Raum und lässt niemanden hinter ihm stehen.
@@ -320,6 +324,9 @@ Fahrbefehl an den Antrieb ist von LAB-1 nicht gedeckt, auch nicht im
 Laborraum; sie braucht ab der ersten Fahrt eine eigene, festgehaltene
 Freigabe mit Bereich und Bedingungen. Die Handkartierung ersetzt das
 Produktziel aus MASTERPLAN §1 nicht und begründet keine WE-Abnahme.
+**Seit 24.12.2026 (Nutzerentscheidung):** Handkartierung und Raumfahrt sind
+eingefroren wie die beiden anderen Linien (KONZEPT 10.47, MASTERPLAN §11). Damit hat
+derzeit keine Linie einen Auftrag.
 Aktueller Zugang, Grenzen und tatsächliche Nachweise stehen ausschließlich im STATUS;
 fehlender Zugang sperrt nur die davon abhängige Arbeit.
 Der Plan erhält einen schlanken metrischen

@@ -4485,13 +4485,14 @@ abgebrochenes Zurücksetzen hätte nicht mitgezählt. Seither kennt der Auftrag 
 zwei Ausgänge, „Neuer Start“ und „Ende der Sitzung“; der zweite schließt die
 Sperre immer.
 
-### 10.46 Offen: Stützräder und Schwelle (24.12.2026)
+### 10.46 Stützräder und Schwelle: vorerst nichts bauen (24.12.2026)
 
 **Christopher** (wörtlich, nach K-6x): „Wenn ich jetzt größere Stützräder verbauen
 würde, würde der Roboter sich neigen. Und dann würde der Leiter auch geneigt sein
 und nicht mehr zu unserer Software passen. Entweder nehmen wir das hin oder wir
 bauen größere Stützräder dran und müssen dann den Leiter neu einstellen.“ (Mit
-„Leiter“ ist der Lidar gemeint.) **Entschieden ist noch nichts.**
+„Leiter“ ist der Lidar gemeint.) **Entschieden am 24.12.2026: vorerst nichts bauen
+(10.47).** Das Folgende gilt für später.
 
 **Einschätzung (Agent), gerechnet, nicht gemessen:**
 - **Nicht das größere Rad neigt ihn, sondern die größere Bauhöhe.** Bleibt der
@@ -4552,10 +4553,47 @@ seine Bodenfreiheit und die Lage der Rollen gibt es hier keine Maße.
   passen, ohne dass er sich neigt, entscheidet der Abstand vom Boden zur
   Bodenplatte; der ist nicht gemessen.
 
-**Empfehlung (Agent, noch nicht entschieden):** zuerst der Keil vor und hinter der
+**Empfehlung (Agent) für später:** zuerst der Keil vor und hinter der
 Schwelle, über die ganze Türbreite; die Tür muss noch darüber gehen. Prüfung:
 ausgeschaltet zehnmal in jede Richtung darüber schieben, ohne Hängenbleiben. Danach
 beginnt die Reihe K-6x neu bei null. Der Keil hilft nur an dieser Tür.
+
+### 10.47 Entscheidung: Software eingefroren, Hardware unverändert (24.12.2026)
+
+**Entscheidung des Projektinhabers** (wörtlich): „An der Hardware baue ich erst mal
+nichts und die Software können wir auf diesem guten Stand erst einmal einfrieren.“
+
+**Was eingefroren heißt** (wie Hauptlinie und KI-Erkundung): kein Auftrag, keine
+Weiterentwicklung, alles bleibt erhalten. `src/` und `tools/` ändern sich für diese
+Linie erst wieder nach einer neuen Entscheidung von Christopher. Ohne Auftrag lehnt
+das Startskript jede Raumfahrt mit Antrieb ab.
+
+**Der eingefrorene Stand:** `src/` und `tools/` wie in `45d8e82` (Zweig
+`claude/blissful-pasteur-s1eivj`; spätere Commits ändern nur Unterlagen), am Jetson
+das Release `k6x-20261224_1111` mit `k6x.env`. `main` ist älter (20.11.2026) und
+enthält ihn nicht.
+
+| Was er kann | Nachweis am Roboter |
+|---|---|
+| Wohnung mit der Fernbedienung kartieren, Räume in der App benennen | K-3: ganze Wohnung, sechs Räume |
+| Raum antippen, Amadeus fährt selbst hin (Labor, Wohnzimmer, Flur, Küche) | K-6w: 9 von 15; K-6x: 8 von 8 angekommen, an der Küchenschwelle jedes Mal angehoben |
+| enge Türen mit dem Laser vermessen und gerade anfahren | K-6x: 8 von 8 bis zur Schwelle, ohne Klemme |
+| nach Sensoraussetzern und Halten selbst weiterfahren, den Standort selbst wiederfinden | K-6w und K-6x: 7 von 7 Sensorhalten geheilt, Standort 3-mal wiedergefunden |
+| an engen Türen selbst zurücksetzen | nur Simulation; in K-6x nie gebraucht |
+
+**Bekannte Grenzen:** Küchenschwelle mit Gummi nur mit Anheben (5-mm-Rollen, 10.46);
+Küche aus dem Wohnzimmer mit diesem Stand nie gefahren, aus dem Labor einmal;
+Schlafzimmer (10.24) und Bad außen vor; er sieht nur in 75 cm Höhe und nach hinten
+nichts.
+
+**Wenn es weitergeht, in dieser Reihenfolge:**
+1. Schwelle lösen (Keil oder größere Rollen, 10.46), ausgeschaltet von Hand prüfen.
+2. K-6x neu bei null, archivierter Auftrag als Vorlage. Der Agent fragt nach jeder
+   Durchfahrt, ob jemand geholfen hat, und achtet auf die Reihenfolge der Räume.
+3. Erst danach Software, je Änderung einzeln: vor dem Zurücksetzen auf ruhige Räder
+   warten („anlauf“, 2.51); Türen von 0,72 bis 0,80 m ohne freien Parkpunkt (2.50);
+   Simulation: Schreibtakt 60 ms und flinkerer Antrieb (2.51); Rechenlast durch
+   `rustdesk` und `claude-desktop` (2.52).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

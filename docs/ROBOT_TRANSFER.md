@@ -555,8 +555,9 @@ Raumfahrten, alle angekommen, keine Rückfahrt, keine Berührung gemeldet; an de
 Küchenschwelle hob Christopher Amadeus jedes Mal an (KONZEPT 2.52). Neu am
 Jetson: das Release (darin `pruefung/k6x/` mit einer Aufzeichnung, 1,1 GB),
 `k6x.env`, der Bericht `~/handkartierung_bericht_k6x.md`. Die Überschrift des
-Auftrags ist wieder gesperrt. Rückfall: mit `k6w.env` und dem Stand `23f4cd8`
-starten, oder diese Dateien löschen.
+Auftrags ist wieder gesperrt. **Dieser Stand ist seit 24.12.2026 eingefroren**
+(KONZEPT 10.47): Release und `k6x.env` liegen lassen, am Jetson ist nichts zu tun.
+Rückfall: mit `k6w.env` und dem Stand `23f4cd8` starten, oder diese Dateien löschen.
 
 Nachtrag 22./23.12.2026, Handkartierung **K-6w** (21:34 bis etwa 00:20, **mit
 Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `d399d1d` auf

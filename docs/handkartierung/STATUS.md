@@ -1,5 +1,17 @@
 # Handkartierung in der App – aktueller Status
 
+**24.12.2026 (abends): Software eingefroren, Hardware unverändert (KONZEPT 10.47). Es
+gibt keinen Auftrag.**
+- **Entscheidung** (Christopher): „An der Hardware baue ich erst mal nichts und die
+  Software können wir auf diesem guten Stand erst einmal einfrieren.“
+- **Eingefroren:** `src/` und `tools/` wie in `45d8e82`; am Jetson Release
+  `k6x-20261224_1111` mit `k6x.env`. Dort ist nichts zu tun.
+- **K-6x** ist nach 8 von 30 Durchfahrten beendet und
+  [archiviert](archiv/20261224-k6x-tuerpaket-kuechentuer/).
+- **Was er kann, was nicht, und wie es weitergeht:** Tabelle und Liste in 10.47.
+- **Nächster Schritt:** keiner, bis Christopher neu entscheidet. Dann zuerst die
+  Küchenschwelle (10.46).
+
 **24.12.2026: K-6x, Sitzung 1 am Roboter: Bis zur Küchenschwelle fährt er allein und
 gerade, darüber kam er nur mit Anheben. Die Reihe ruht (KONZEPT 2.52, 10.46). Der
 Antrieb ist gesperrt.**
