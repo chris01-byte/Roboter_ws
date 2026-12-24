@@ -4,6 +4,13 @@ Für den lokalen KI-Agenten auf dem KI-Rechner. Festgehalten am 21.12.2026,
 nach Christophers Auftrag „S-2 bauen“. Hintergrund: [KONZEPT.md](KONZEPT.md),
 Abschnitte 5, 8 und 9. Ablauf von S-1 zum Vergleich: [AUFTRAG.md](AUFTRAG.md).
 
+**Freigabe (Kamera auf dem Jetson, ohne Antrieb): steht noch aus.** Solange
+hier kein Ja von Christopher mit Datum steht, nicht beginnen.
+
+Seit dem 24.12.2026 gilt diese Fassung auf dem Zweig
+`claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst. Den Bericht
+bekommt die Session „OAK – Gegenstände finden und anfahren“.
+
 ## Was erreicht werden soll
 
 1. Die Neigung der Mastkamera ist aus dem Boden gemessen, und die Kamera
@@ -13,6 +20,8 @@ Abschnitte 5, 8 und 9. Ablauf von S-1 zum Vergleich: [AUFTRAG.md](AUFTRAG.md).
    was es schon gibt.
 3. An 4 Standplätzen mit je 3 Tassen ist der Ort gegen das Maßband geprüft
    (Kriterium B3). Der Bericht steht im Chat.
+4. Drei Höhen sind notiert (Tischplatte oben und unten, Laser), für das
+   spätere Heranfahren.
 
 Christopher stellt die Tasse hin, schiebt Amadeus grob von Standplatz zu
 Standplatz, nimmt dort je ein Maß und tippt auf seinem Handy. Alles andere
@@ -52,14 +61,17 @@ machst du.
 1. Arbeitskopie auf den Stand von S-2 bringen:
 
    ```bash
-   cd ~/roboter_ws && git fetch origin claude/ki-sehen-s2
+   cd ~/roboter_ws && git fetch origin claude/oak-gegenstaende:refs/remotes/origin/claude/oak-gegenstaende
    git -C ~/roboter_ws_sehen status --short
-   git -C ~/roboter_ws_sehen checkout --detach origin/claude/ki-sehen-s2
+   git -C ~/roboter_ws_sehen checkout --detach origin/claude/oak-gegenstaende
    ```
 
    Das Auschecken nur, wenn `status --short` leer ist. Gibt es
    `~/roboter_ws_sehen` nicht, stattdessen
-   `git worktree add --detach ~/roboter_ws_sehen origin/claude/ki-sehen-s2`.
+   `git worktree add --detach ~/roboter_ws_sehen origin/claude/oak-gegenstaende`.
+   Hast du die Punkte 2 bis 5 schon mit `claude/ki-sehen-s2` (`61cbfad`)
+   erledigt, reichen das Auschecken und Punkt 3: Die beiden gebauten Pakete
+   sind gleich geblieben, geändert ist nur die Auswertung.
 2. Server-Umgebung laden wie in S-1 (Pixi, RoboStack Humble, Python 3.12;
    `src/robot_bringup/README.md`, Abschnitt „Aktueller Ubuntu-26.04-Server
    ueber Pixi“). Bei `pixi run` oder `pixi shell` die Optionen setzen, die
@@ -185,17 +197,7 @@ nicht gebraucht und nicht berührt.
 
 ## Schritt 5: Ort prüfen
 
-Zuerst die Arbeitskopie auf den neuesten Stand bringen: Der Ablauf dieses
-Schritts wurde am 21.12.2026 vereinfacht (Ausrichten ist nicht mehr nötig).
-Der Knoten ist unverändert, ein neuer Bau ist nicht nötig.
-
-```bash
-cd ~/roboter_ws && git fetch origin claude/ki-sehen-s2
-git -C ~/roboter_ws_sehen status --short
-git -C ~/roboter_ws_sehen checkout --detach origin/claude/ki-sehen-s2
-```
-
-Wie in Schritt 1 nur bei leerem `status --short`. Dann die Seite starten:
+Im Ordner `~/roboter_ws_sehen` die Seite starten:
 
 ```bash
 nohup python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0 \
@@ -231,6 +233,9 @@ Sag Christopher, wie es geht:
   nach drei Marken der nächste Standplatz.
 - Wird Amadeus zwischendurch verschoben: „Standplatz neu beginnen“. Eine
   einzelne falsche Messung lässt sich verwerfen.
+- **Drei Höhen, einmal,** über dem Boden und auf einen halben Zentimeter:
+  Oberkante der Tischplatte, Unterkante der Tischplatte, Mitte der
+  Sichtscheibe des Lasers. Einfach in den Chat schreiben.
 - Am Ende „fertig“ in den Chat schreiben.
 
 Danach wartest du. Fragt Christopher nach dem Stand:
@@ -252,7 +257,11 @@ python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht
    Nummer: Seite (`s2_ort.pid`), Sucher (`s2_sucher.pid`), Kamera
    (`~/amadeus_kamera_s2/oak.pid`).
 3. Christopher kurz berichten:
-   - beide Berichte als Text, unverändert;
+   - beide Berichte als Text, unverändert, dazu den Inhalt von
+     `~/amadeus_bilder/s2_neigung.json` und `~/amadeus_bilder/s2_ort.json`
+     (nur Zahlen, gemessen vom Roboter aus);
+   - die drei Höhen. Beim Laser gibt es zwei alte Maße, 0,75 m (11.08.2026)
+     und 0,705 m (10.11.2026). Davon hängt ab, ob er eine Tischplatte sieht;
    - welcher `cam_pitch` galt;
    - was nicht lief oder auffiel (Neustarts, verworfene Messungen,
      Fehlermeldungen aus `s2_sucher.log`, nur Textzeilen);

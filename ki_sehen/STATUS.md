@@ -1,10 +1,18 @@
 # ki_sehen – Stand
 
-Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.1).
+Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.2).
+Seit 24.12.2026 führt sie die Session „OAK – Gegenstände finden und anfahren“
+auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**S-2 ist gebaut, aber noch nicht am Roboter gelaufen.** Der lokale Agent
+**S-2 ist gebaut, aber noch nicht am Roboter gelaufen.** Christopher bereitet
+den Aufbau vor (24.12.2026). Es fehlt sein Ja, dass dafür die Kamera auf dem
+Jetson laufen darf, ohne Antrieb: `AGENTS.md` nennt seit dem 24.12. für diese
+Linie noch keinen Auftrag am Roboter. Erst danach bekommt der lokale Agent
+seinen Prompt.
+
+Der lokale Agent
 richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
 Instanz des Suchers starten, mit Christopher an 4 Standplätzen je 3 Tassen
 B3 messen (Ausrichten nicht nötig). Erst
@@ -12,6 +20,34 @@ wenn B3 erfüllt ist: die gemessene Neigung als eigener Sensor-Schritt in
 `oak.launch.py` eintragen und den Dienst `amadeus-ki` auf llmdet umstellen.
 Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
 KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
+
+## 24.12.2026: Auch für HomeMY, Aufteilung geklärt, Auswertung S-2 berichtigt
+
+- **Zwei Roboter (E-S10):** Finden und Anfahren soll auch für HomeMY gelten.
+  Was gemeinsam ist und was je Roboter eigen bleibt: KONZEPT 14.
+- **Aufteilung:** mit der Session „KI-Integration“ abgesprochen, samt
+  Schnittstelle „suche“: KONZEPT 15. Dort liegt nichts Angefangenes. Ob der
+  Agent am KI-Rechner Teile von S-2 begonnen hat, ist nicht bekannt.
+- **Fehler in der Auswertung von S-2 behoben** (`sehen/ort.py`), bevor der
+  Test läuft. Der Bericht hätte bei falsch angegebener Neigung „Lage der
+  Gehäusefront“ genannt und bei falschem Maßstab der Tiefe „falsche Neigung“.
+  Nachgerechnet: Eine falsche Neigung verschiebt eine Tasse auf Tischhöhe
+  waagerecht nur um etwa 1 cm je Grad, überall gleich; ihre Höhe ändert sich
+  dagegen mit dem Abstand (1,7 cm je Grad und Meter). Der Bericht nennt jetzt
+  die Höhe je Standplatz und ab etwa 1,7° die Neigung als Ursache, mit
+  ungefährer Größe und Richtung. Die Grenzen von B3 sind unverändert.
+- **Folge:** B3 allein belegt die Neigung nicht. Sogar 5° Fehler nach einer
+  Seite hielten in der Rechnung alle Grenzen ein. Für das Hinfahren ist das
+  unkritisch, für die Höhe eines Gegenstands nicht.
+- **Auftrag S-2:** holt jetzt diesen Zweig und fragt zusätzlich nach drei
+  Höhen (Tischplatte oben und unten, Laser). Neu gebaut werden muss nichts,
+  die beiden Pakete sind gleich wie auf `claude/ki-sehen-s2`.
+- **Geprüft:** alle Tests in `ki_sehen/tests`, darunter vier neue zur Neigung;
+  dazu eine Rechnung mit einer nachgestellten Tasse im Bild 640 × 360: Bei
+  richtiger Neigung und fehlerfreier Tiefe liegt der Ort auf 1,5 bis 3 m
+  unter 0,5 cm daneben, die Grenzen von B3 sind also erreichbar.
+- **Nicht geprüft:** weiter kein Lauf mit echtem ROS, echter Kamera oder
+  Grafikkarte. Am Roboter ist nichts geändert.
 
 ## 21.12.2026: S-2 gebaut – Sucher im Knoten, Neigung, Ort gegen Maßband
 
@@ -349,6 +385,10 @@ bestätigt („Grenzen gelten“; KONZEPT 10, E-S8).
   Kamera in S-3 nutzt, hängt an der Last auf dem Jetson und ist offen.
   Befund vom 18.12.2026 beim Schreiben der Fotoanleitung.
 - E-S7: Nahsensor für selbst gewählte Standplätze (KONZEPT 7).
+- Höhe der Laserebene: 0,75 m (11.08.2026, so rechnet die Fahrsoftware) oder
+  0,705 m (10.11.2026)? S-2 misst nach. Vorher keine Planung von S-4.
+- Seitlicher Drehfehler der Kamera: B3 erkennt ihn nicht. Vor S-4 braucht es
+  dafür eine eigene Prüfung.
 - Ob das Tiefenbild der OAK für S-4b die freie Fläche vor dem Tisch prüfen
   darf (berührt die Entscheidung vom 04.11.2026).
 - Widerspruch bei der Kameraneigung: `AGENTS.md` nennt waagerecht,

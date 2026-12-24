@@ -1,6 +1,7 @@
 # Sehen, anfahren, greifen – Konzept
 
-Entwurf 0.1, Stand 17.12.2026. Eigene Linie `ki_sehen/`, Fortsetzung von
+Entwurf 0.2, Stand 24.12.2026 (neu: Abschnitte 14 und 15; der Grundstock ist
+vom 17.12.2026). Eigene Linie `ki_sehen/`, Fortsetzung von
 `ki_auftraege/` (dort Stufen P-4 „Gegenstand suchen“ und P-5 „Greifen“).
 Stand der Linie: [STATUS.md](STATUS.md). Bedienung: [README.md](README.md).
 
@@ -99,11 +100,13 @@ Folgerungen:
 - **Heute passen Kamera und Software nicht zusammen.** Laut `AGENTS.md`
   steht die Kamera waagerecht (gemessen 3 bis 5° nach unten),
   `oak.launch.py` veröffentlicht ohne Angabe 18,94°. Das verschiebt einen
-  berechneten Ort auf 2 m um etwa einen halben Meter.
+  berechneten Ort auf 2 m um etwa einen halben Meter, vor allem in der Höhe;
+  waagerecht sind es etwa 20 cm.
 - **Ein Antrieb ist nicht nötig.** Er brächte nur den waagerechten Blick
   für Türen zurück (geparkte KI-Erkundung). Über 1,4 m reicht der Arm
   nicht, den Greifraum sieht die Armkamera. Er kostet Genauigkeit: 1°
-  Winkelfehler sind 3,5 cm auf 2 m.
+  Winkelfehler sind auf 2 m 3,5 cm in der Höhe, waagerecht auf Tischhöhe
+  aber nur etwa 1 cm (nachgerechnet am 24.12.2026).
 - **Für die Navigation bringt die Neigung nichts.** Die Raumfahrt startet
   die Kamera nicht, und sie ist seit dem 04.11.2026 nicht für Hindernisse
   vorgesehen.
@@ -155,7 +158,9 @@ halben Meter:
 
 - Der Laser misst auf 0,705 m. Er läuft knapp unter einer 75 cm hohen
   Tischplatte durch und sieht darunter nichts: keine Stühle, Hocker,
-  Couchtische.
+  Couchtische. (Christophers Maß vom 10.11.2026. Am 11.08.2026 waren es
+  0,75 m, und damit rechnet die Fahrsoftware bis heute. S-2 misst nach;
+  vorher keine Aussage, ob er eine Tischplatte sieht.)
 - In Armhöhe überwacht vorn nichts (Arm-Konzept: Arbeitsplatten,
   Fensterbänke und Regalböden träfen zuerst den Arm).
 - Die VL53 sind seit dem 07.12.2026 für Raumfahrten aus. Am 15.11.2026
@@ -239,14 +244,22 @@ zählt als nah).
 
 Grenzen dieser Prüfung: Ein fester seitlicher Drehfehler der Kamera sieht aus
 wie schräges Hinstellen und bleibt unentdeckt. Ein seitlicher Fehler einer
-einzelnen Tasse verteilt sich zum Teil auf die anderen zwei. Wächst der
-Entfernungsfehler mit dem Abstand, spricht das für eine falsche Neigung; ein
-fester Fehler für die Lage von Gehäusefront oder Kamera; falsche Abstände der
-Tassen für den Bildwinkel. Der Bericht nennt das als Hinweis.
+einzelnen Tasse verteilt sich zum Teil auf die anderen zwei. Der Bericht
+nennt als Hinweis, was eine Abweichung nahelegt (berichtigt am 24.12.2026):
+
+- Die Tasse erscheint mit dem Abstand höher oder tiefer: falsche Neigung
+  (1,7 cm je Grad und Meter).
+- Der Entfernungsfehler wächst mit dem Abstand: Maßstab der Tiefe.
+- Die Entfernung ist überall gleich falsch: Lage von Gehäusefront oder
+  Kamera, dazu etwa 1 cm je Grad falscher Neigung.
+- Die Abstände der Tassen stimmen nicht: Bildwinkel.
+
+B3 prüft nur den Ort in der Ebene. Eine um einige Grad falsche Neigung kann
+B3 bestehen; darum zählt der Hinweis zur Höhe auch bei „erfüllt“.
 
 ## 10. Entscheidungen des Projektinhabers
 
-Alle im Gespräch vom 17.12.2026.
+Im Gespräch vom 17.12.2026, spätere mit Datum.
 
 | Nr. | Frage | Entscheidung | Wortlaut |
 |---|---|---|---|
@@ -259,6 +272,7 @@ Alle im Gespräch vom 17.12.2026.
 | E-S7 | Welcher Nahsensor für selbst gewählte Plätze? | offen | Vorschlag des Projektinhabers: „Vielleicht hilft auch dieser Sensor der Nova 20.“ Ein Testwerkzeug dafür ist nicht gewünscht („Nein, kein Testwerkzeug.“). |
 | E-S8 | Gelten die Grenzen B1 bis B5 aus Abschnitt 9? | ja | „Grenzen gelten“ |
 | E-S9 | Zählt ein Glas, das als Tasse erkannt wird, als Fehler? | nein: Glas ist Grauklasse (`--grau Glas`) | „Glas ist kein Fehler“ (21.12.2026). Jeder Fund wird mit Bild in der App bestätigt (E-S4); ein Glas lehnt Christopher dort ab. |
+| E-S10 | Gelten Finden und Anfahren auch für HomeMY? | ja; der gemeinsame Teil wird einmal für beide gebaut (Abschnitt 14) | „Mit der OAK Gegenstände finden und anfahren wird nicht nur das Ziel von dem Roboter Amadeus sein, sondern gleichzeitig auch von dem zweiten Roboterprojekt HomeMY. […] Aber das Gegenstände finden und anfahren bleibt gleich, nur dass halt die Fahrsoftware dann bei Homie anders ist.“ (24.12.2026) |
 
 Folge von E-S4: `AGENTS.md` sagt heute „Kamerabilder der Wohnung bleiben
 auf Jetson und KI-Rechner“. Der Satz wird mit Stufe S-3 um die Anzeige in
@@ -300,3 +314,67 @@ werden von Hand gelöscht.
 - OAK-D S2: <https://docs.luxonis.com/hardware/products/OAK-D%20S2>
 - Orbbec Gemini 305: <https://store.orbbec.com/products/gemini-305>
 - Benewake Nova 20: Datenblatt V2.2 und Handbuch V1.0 (26.09.2026), vom Projektinhaber übergeben, nicht im Repository
+
+## 14. Zwei Roboter, ein gemeinsamer Teil
+
+Seit E-S10 (24.12.2026) gilt das Finden und Anfahren für Amadeus und HomeMY.
+HomeMY bekommt laut Christopher dieselbe Kamera, eine andere Fahrgeometrie,
+eine eigene Fahrsoftware und einen deutlich stärkeren Linux-Rechner.
+
+| Teil | gemeinsam, einmal gebaut | je Roboter eigen |
+|---|---|---|
+| Erkennen | Modell, Wortliste, Schwelle (`semantic_perception`) | kurze Probe aus der eigenen Kamerahöhe |
+| Ort berechnen | Bildpunkt und Tiefe → Punkt | Höhe, Neigung und Lage der Kamera, gemessen mit S-2 |
+| Merken (S-3) | Gegenstand, Ort auf der Karte, Raum, Zeit | Karte und Lokalisierung |
+| Auftrag und Ergebnis | „Suche X, vielleicht in Raum Y“ (Abschnitt 15) | – |
+| Anfahren (S-4) | Übergabe: Gegenstand, Ort auf der Karte, Alter | Standplatz, Abstand zum Möbel, Weg, Schutzkette |
+| Rechenlast | Modelle auf dem KI-Rechner (E-S1) | Amadeus: Kamera und Fahrt zusammen messen, bevor S-3 fährt. HomeMY: vermutlich unkritisch, ungemessen |
+
+Regeln:
+
+- Der gemeinsame Teil meldet Orte, er berechnet keinen Weg und sendet keinen
+  Fahrbefehl.
+- Maße eines Roboters stehen nie fest im gemeinsamen Teil. Der Knoten hält das
+  ein (er nimmt die Lage der Kamera aus TF). In den Werkzeugen stehen noch
+  vier Werte von Amadeus: `FRONT_X_M` und `BASE_LINK_HOEHE_M` in
+  `sehen/ort.py`, `KAMERAHOEHE_M` und `CAM_PITCH_EINGETRAGEN` in
+  `sehen/neigung.py`; die beiden wichtigen lassen sich mit `--front-x` und
+  `--kamerahoehe` ändern. Der Rest wird getrennt, wenn HomeMY an der Reihe ist.
+- Karten, Fotos und Maße wandern nie von einem Roboter zum anderen.
+- Zuerst Amadeus. HomeMY übernimmt, was dort geprüft ist, mit einem Eintrag in
+  seinem Repository (`integration/roboter_ws/TRANSFER_MANIFEST.md`; Angabe der
+  Session „KI-Integration“, hier nicht nachgesehen).
+
+Offen für HomeMY: Kamerahöhe und Neigung, ROS-Fassung (Amadeus: Humble) und
+wie seine Fahrsoftware ein Ziel annimmt.
+
+## 15. Aufteilung und Schnittstelle mit `ki_auftraege/`
+
+Am 24.12.2026 auf Christophers Bitte zwischen den Sessions „OAK“ und
+„KI-Integration“ abgesprochen („… wer was macht, damit es keine Doppelungen
+gibt“):
+
+| Wer | Was |
+|---|---|
+| OAK (`claude/oak-gegenstaende`) | `ki_sehen/` und `src/semantic_perception/` ganz: S-2 mit Auswertung, S-3, S-4, S-4b. Nach bestandenem B3 und mit Christophers Ja: Neigung in `oak.launch.py`, Dienst `amadeus-ki` auf llmdet samt Netzwerkprofil. In der App nur Anzeige und Bestätigung eines Fundes |
+| KI-Integration (`claude/ki-auftraege`) | `ki_auftraege/` ganz: P-1 bis P-3b, dazu Aufträge in Worten in der App. Von P-4 nur die Auswahl im Planer und die Fälle dazu |
+| keine von beiden | Arm und Greifen (S-5, S-6, P-5), eingefrorene Fahrsoftware |
+
+- `claude/ki-sehen-s2` ist abgelöst, dort schreibt niemand mehr.
+- Die Kopie von `ki_auftraege/` in diesem Zweig wird hier nicht geändert.
+- Wer im Reiter „Karte“ der App Dateien ändern will, die beide brauchen, sagt
+  es dem anderen vorher.
+- `amadeus-ki` startet neben dem Sucher auch den `llm_planner`; beim Umstellen
+  beachten. Für alle Modelle zusammen gilt B5.
+
+**Schnittstelle „suche“ (P-4), im Grundsatz abgesprochen.** Maßgeblich wird
+`ki_auftraege/auftrag/vertrag.py`; gebaut wird sie erst, wenn S-3 so weit ist.
+
+- Anfrage: neues Feld `gegenstaende` mit `id` und `name`, gebaut wie `raeume`.
+  Die App liefert die Liste; der Auftragsdienst fragt weder Roboter noch Sucher.
+- Entscheidung: neue Art `suche` mit Gegenstand und `raum_id`. Nur hier darf
+  `raum_id` leer sein (Raum unbekannt).
+- Ergebnis: `gefunden` (erst nach Christophers Bestätigung), `fund_abgelehnt`
+  (etwa ein Glas), `nicht_gefunden`, `fehlgeschlagen`, `beendet`, `abgelehnt`
+  (schon den Vorschlag abgelehnt), dazu `raum_id` und ein Meldungstext.
+- Keine Koordinaten und keine Bilder an den Planer.

@@ -3477,3 +3477,14 @@ nicht (Abstand, Zustand, Türbreite genau auf der Grenze). (3) **Ein Befund aus 
 falschen Modell kann selbst falsch sein.** Das minutenlange Stehen vor mittelbreiten Türen
 trat mit dem richtigen Antrieb nicht mehr auf; die Änderung blieb als Absicherung, ihr
 Nutzen ist aber kleiner als angekündigt, und so wurde es berichtet.
+
+**Nachtrag 24.12.2026 – Gegenstände finden für zwei Roboter** (`ki_sehen/KONZEPT.md` 14
+und 15). Christopher: Finden und Anfahren mit der OAK soll auch für HomeMY gelten, mit
+derselben Kamera, aber eigener Fahrsoftware. Der Teil, der Gegenstände findet und ihren
+Ort meldet, wird einmal gebaut und zuerst bei Amadeus geprüft; Maße, Karten und Fahren
+bleiben je Roboter getrennt. `ki_sehen/` führt jetzt die Session „OAK“, Aufträge in
+Worten bleiben bei „KI-Integration“ (`ki_auftraege/`). Lehre: **Die Auswertung eines
+Tests vorher mit absichtlich falschen Werten füttern.** Der Bericht zu S-2 hätte bei
+falscher Kameraneigung die Gehäusefront verdächtigt; das fiel in einer Rechnung auf,
+bevor jemand mit dem Maßband loslief. Offen: Der Laser misst auf 0,75 m (Maß vom
+11.08.2026, so rechnet die Fahrsoftware) oder auf 0,705 m (10.11.2026); S-2 misst nach.
