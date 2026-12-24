@@ -47,6 +47,7 @@ import json
 import os
 import secrets
 import signal
+import socket
 import sys
 import threading
 import time
@@ -296,6 +297,35 @@ def baue_bearbeiter(dienst: Dienst, gespraechig: bool = False):
 
 # -------------------------------------------------------------------- Start
 
+def adresse_im_haus() -> Optional[str]:
+    """IPv4-Adresse dieses Rechners im WLAN oder LAN, für die Einstellung in der App.
+
+    Der UDP-Anschluss wählt nur den Weg ins Netz; gesendet wird dabei nichts.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as anschluss:
+        try:
+            anschluss.connect(('10.255.255.255', 1))
+            adresse = anschluss.getsockname()[0]
+        except OSError:
+            return None
+    return None if adresse.startswith(('127.', '0.')) else adresse
+
+
+def app_hinweis(horcht_auf: str, port: int, code: str, im_haus: Optional[str]) -> str:
+    """Was in der App unter „Auftrag in Worten“ einzutragen ist."""
+    if horcht_auf in ('127.0.0.1', 'localhost', '::1'):
+        return (f'Kopplungscode: {code}\n'
+                'Nur auf diesem Rechner erreichbar. Für das iPhone mit --adresse 0.0.0.0 starten.')
+    adresse = im_haus if horcht_auf in ('0.0.0.0', '::') else horcht_auf
+    if adresse is None:
+        adresse = '(IP-Adresse dieses Rechners)'
+    if port != STANDARD_PORT:
+        adresse = f'{adresse}:{port}'
+    return ('In der App eintragen (Reiter „Karte“, ganz unten „Auftrag in Worten“):\n'
+            f'    Adresse:       {adresse}\n'
+            f'    Kopplungscode: {code}')
+
+
 def _denken(wert: str) -> Optional[bool]:
     return {'an': True, 'aus': False, 'vorgabe': None}[wert]
 
@@ -347,9 +377,7 @@ def main(argv=None) -> int:
           f'(bereit: {"ja" if modell.bereit() else "NEIN"})')
     if modell.art == 'claude':
         print('Achtung: Auftrag, Raumnamen und Meldungen gehen als Text an die Claude-API.')
-    if args.adresse not in ('127.0.0.1', 'localhost', '::1'):
-        print('Im Netz erreichbar; jede Anfrage braucht den Kopplungscode.')
-    print(f'Kopplungscode: {code}   (in der App eintragen)')
+    print(app_hinweis(args.adresse, server.server_address[1], code, adresse_im_haus()))
     print('Protokoll: ' + ('aus' if args.ohne_protokoll else str(args.protokoll.expanduser())))
     print('Beenden mit Strg+C.', flush=True)
     try:

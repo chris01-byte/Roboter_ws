@@ -141,6 +141,25 @@ class CodeUndStartTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             Dienst(Einfach(), CODE, protokoll=auftragsdienst.REPOSITORY / 'protokoll.jsonl')
 
+    def test_hinweis_fuer_die_app(self):
+        """Beim Start steht genau das da, was in die App gehört."""
+        code = 'ABCD-EFGH-JKMN'
+        offen = auftragsdienst.app_hinweis('0.0.0.0', 8765, code, '192.168.178.40')
+        self.assertIn('Adresse:       192.168.178.40\n', offen)
+        self.assertIn('Kopplungscode: ' + code, offen)
+        self.assertIn('192.168.178.40:9000',
+                      auftragsdienst.app_hinweis('0.0.0.0', 9000, code, '192.168.178.40'))
+        self.assertIn('Adresse:       10.0.0.7\n',
+                      auftragsdienst.app_hinweis('10.0.0.7', 8765, code, '192.168.178.40'))
+        self.assertIn('(IP-Adresse dieses Rechners)',
+                      auftragsdienst.app_hinweis('0.0.0.0', 8765, code, None))
+        nur_hier = auftragsdienst.app_hinweis('127.0.0.1', 8765, code, '192.168.178.40')
+        self.assertIn('--adresse 0.0.0.0', nur_hier)
+        self.assertNotIn('192.168.178.40', nur_hier)
+        adresse = auftragsdienst.adresse_im_haus()
+        if adresse is not None:
+            self.assertEqual(len(adresse.split('.')), 4)
+
     def test_modellangaben(self):
         self.assertIsInstance(modell_aus_angabe('einfach'), Einfach)
         lokal = modell_aus_angabe('lokal:qwen3.5:9b', denken=False)
