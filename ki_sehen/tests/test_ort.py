@@ -41,6 +41,19 @@ def messungen(platz, punkte):
     return [Messung(platz, m, x, y, 0.75, 5, 0.6) for m, (x, y) in punkte.items()]
 
 
+def mit_neigungsfehler(abstaende, grad, kamera=(0.15, 0.0, 1.25), z=0.71):
+    """Was der Sucher meldet, wenn cam_pitch um ``grad`` zu groß angegeben ist:
+    Alle Orte sind um die Kamera (oak.launch.py) gedreht."""
+    c, s = math.cos(math.radians(grad)), math.sin(math.radians(grad))
+    alles = []
+    for platz, abstand in enumerate(abstaende):
+        for marke, (x, y) in aufstellung(abstand).items():
+            dx, dz = x - kamera[0], z - kamera[2]
+            alles.append(Messung(platz, marke, kamera[0] + dx * c + dz * s, y,
+                                 kamera[2] + dz * c - dx * s, 5, 0.6))
+    return alles
+
+
 class Aufstellung(unittest.TestCase):
 
     def test_schraeg_stehen_kostet_nichts(self):
@@ -141,8 +154,8 @@ class Auswertung(unittest.TestCase):
         self.assertFalse(ort.auswerten([1.5, 2.5], alles)['b3'])
         self.assertIsNone(ort.auswerten([1.5, None], alles)['b3'])            # Maß fehlt
 
-    def test_hinweis_auf_neigung_bei_wachsender_abweichung(self):
-        # Je Meter 6 cm zu weit: das Muster einer falschen Neigung.
+    def test_wachsende_entfernung_heisst_massstab_der_tiefe(self):
+        # Je Meter 6 cm zu weit, Höhe überall gleich: das macht keine falsche Neigung.
         abstaende = [1.5, 2.0, 2.5, 3.0]
         alles = [m for i, d in enumerate(abstaende)
                  for m in messungen(i, weiter(aufstellung(d, 2, 7), 0.06 * (d - 1.0)))]
@@ -150,7 +163,33 @@ class Auswertung(unittest.TestCase):
         self.assertAlmostEqual(a['steigung_entfernung'], 0.06, places=6)
         texte = ort.hinweise(a)
         self.assertEqual(len(texte), 1)
-        self.assertIn('Neigung', texte[0])
+        self.assertIn('Maßstabsfehler der Tiefe', texte[0])
+        self.assertNotIn('neigung_messen.py', texte[0])
+
+    def test_falsche_neigung_zeigt_sich_in_der_hoehe(self):
+        abstaende = [1.5, 2.0, 2.5, 3.0]
+        for grad, richtung, wort in ((3, 'tiefer', 'flacher'), (-3, 'höher', 'steiler')):
+            with self.subTest(grad=grad):
+                a = ort.auswerten(abstaende, mit_neigungsfehler(abstaende, grad))
+                self.assertAlmostEqual(a['steigung_hoehe'], -math.tan(math.radians(grad)), delta=0.002)
+                self.assertLess(abs(a['steigung_entfernung']), 0.005)     # waagerecht fast überall gleich
+                texte = ort.hinweise(a)
+                self.assertIn(richtung, texte[0])
+                self.assertIn(f'etwa 3° {wort} als mit cam_pitch', texte[0])
+                self.assertFalse(any('Das spricht für einen festen Versatz' in t for t in texte))
+
+    def test_kleiner_neigungsfehler_bleibt_ohne_hinweis(self):
+        abstaende = [1.5, 2.0, 2.5, 3.0]
+        a = ort.auswerten(abstaende, mit_neigungsfehler(abstaende, 1))
+        self.assertTrue(a['b3'])
+        self.assertAlmostEqual(a['mittel_entfernung'], -0.01, delta=0.003)   # etwa 1 cm je Grad
+        self.assertEqual(ort.hinweise(a), [])
+
+    def test_hoehe_zaehlt_erst_bei_genug_abstand_der_plaetze(self):
+        nah = [1.5, 2.0, None]
+        self.assertIsNone(ort.auswerten(nah, mit_neigungsfehler([1.5, 2.0], 5))['steigung_hoehe'])
+        self.assertIsNone(ort.auswerten([None, None], [])['steigung_hoehe'])
+        self.assertIsNotNone(ort.auswerten([1.5, 2.4], mit_neigungsfehler([1.5, 2.4], 5))['steigung_hoehe'])
 
     def test_hinweis_auf_festen_versatz_und_marken(self):
         abstaende = [1.5, 2.5]
@@ -178,7 +217,7 @@ class Auswertung(unittest.TestCase):
         self.assertIn('Standplatz 2 (etwa 3,0 m): Maß fehlt', text)
         self.assertIn('noch nicht gemessen', text)
         self.assertIn('B3: offen, 2 von 6', text)
-        self.assertIn('0,84 m', text)                 # Höhe über dem Boden: 0,75 + 0,09
+        self.assertIn('je Standplatz: 1: 0,84 m\n', text)     # 0,75 + 0,09; Platz 2 fehlt noch
         self.assertIn('Nicht geprüft', text)
 
 

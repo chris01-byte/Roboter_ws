@@ -2,6 +2,8 @@
 import unittest
 from pathlib import Path
 
+import hilfe  # noqa: F401  (setzt den Suchpfad, auch wenn diese Datei allein läuft)
+
 from sehen.bildsatz import Bild, Bildsatz, Klasse, Objekt
 from sehen.treffer import (Grenzen, Treffer, b1_eingehalten, b2_belegt, b2_eingehalten, bestaetigen,
                            eine_klasse_je_ort, grau_entfernen, iou, paar_suchen, raster, schwelle_suchen,

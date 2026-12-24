@@ -43,6 +43,7 @@ GRENZE_NAH_M = 0.05
 GRENZE_FERN_M = 0.10
 MIN_PROBEN = 3
 ABSTAND_MARKEN_M = 0.30
+MIN_SPANNE_M = 0.9          # so weit liegen die Standplätze mindestens auseinander, bevor die Höhe zählt
 STANDARD_PLAETZE = (1.5, 2.0, 2.5, 3.0)
 MARKEN = (1, 0, -1)          # links, Mitte, rechts (von Amadeus aus gesehen)
 MIN_ABSTAND_M, MAX_ABSTAND_M = 0.5, 6.0
@@ -242,6 +243,13 @@ def steigung(punkte: Sequence[Tuple[float, float]]) -> Optional[float]:
     return zaehler / nenner
 
 
+def hoehen_je_platz(abstaende: Sequence[Optional[float]],
+                    messungen: Sequence[Messung]) -> List[Optional[float]]:
+    """Mittlere Höhe der Tassen je Standplatz in base_link; ohne Messung None."""
+    je = [[m.z for m in messungen if m.platz == i] for i in range(len(abstaende))]
+    return [statistics.mean(z) if z else None for z in je]
+
+
 def auswerten(abstaende: Sequence[Optional[float]], messungen: Sequence[Messung],
               front_x: float = FRONT_X_M, abstand_marken: float = ABSTAND_MARKEN_M) -> dict:
     """Alle Standplätze; ``abstaende[i]`` ist das Maß von Standplatz i (oder None)."""
@@ -249,6 +257,9 @@ def auswerten(abstaende: Sequence[Optional[float]], messungen: Sequence[Messung]
     for i, abstand in enumerate(abstaende):
         punkte = {m.marke: (m.x, m.y) for m in messungen if m.platz == i}
         plaetze.append(platz_auswerten(abstand, punkte, front_x, abstand_marken))
+    hoehen = hoehen_je_platz(abstaende, messungen)
+    weit_genug = [(a, z) for a, z in zip(abstaende, hoehen) if a is not None and z is not None]
+    spanne = max((a for a, _ in weit_genug), default=0.0) - min((a for a, _ in weit_genug), default=0.0)
     noetig = len(abstaende) * len(MARKEN)
     gemessen = sum(1 for m in messungen if 0 <= m.platz < len(abstaende))
     bewertet = [w for p in plaetze if p for w in p['marken'].values()]
@@ -261,22 +272,38 @@ def auswerten(abstaende: Sequence[Optional[float]], messungen: Sequence[Messung]
         'b3': (in_grenze == noetig) if len(bewertet) == noetig else None,
         'mittel_entfernung': statistics.mean(e for _, e in entf) if entf else None,
         'steigung_entfernung': steigung(entf),
+        'steigung_hoehe': steigung(weit_genug) if spanne >= MIN_SPANNE_M - 1e-9 else None,
         'mittel_abstand_marken': statistics.mean(seiten) if seiten else None,
         'groesste': max((w['abweichung'] for w in bewertet), default=None),
     }
 
 
 def hinweise(a: dict) -> List[str]:
-    """Was eine wiederkehrende Abweichung nahelegt."""
+    """Was eine wiederkehrende Abweichung nahelegt.
+
+    Eine falsche Neigung dreht alle Punkte um die Kamera. Das verschiebt eine
+    Tasse auf Tischhöhe waagerecht nur um etwa 1 cm je Grad, überall gleich;
+    die gemessene Höhe dagegen steigt oder fällt mit dem Abstand (1,7 cm je
+    Grad und Meter). Wächst die Entfernung selbst, liegt es an der Tiefe.
+    """
     texte = []
-    st, mittel = a['steigung_entfernung'], a['mittel_entfernung']
+    st, mittel, hoehe = a['steigung_entfernung'], a['mittel_entfernung'], a['steigung_hoehe']
+    neigung_falsch = hoehe is not None and abs(hoehe) >= 0.03
+    if neigung_falsch:
+        grad = de(math.degrees(math.atan(abs(hoehe))), 0)
+        texte.append(f'Die Tasse erscheint mit wachsendem Abstand {"höher" if hoehe > 0 else "tiefer"} '
+                     f'(um {de(abs(hoehe) * 100, 0)} cm je Meter). Das spricht für eine falsche Neigung: Die '
+                     f'Kamera steht etwa {grad}° {"steiler" if hoehe > 0 else "flacher"} als mit cam_pitch '
+                     'angegeben. neigung_messen.py wiederholen.')
     if st is not None and abs(st) >= 0.03:
         texte.append(f'Die Entfernung ist mit wachsendem Abstand {"zu groß" if st > 0 else "zu klein"} '
-                     f'(um {de(abs(st) * 100, 0)} cm je Meter). Das spricht für eine falsche Neigung der '
-                     'Kamera oder einen Maßstabsfehler der Tiefe: neigung_messen.py wiederholen.')
+                     f'(um {de(abs(st) * 100, 0)} cm je Meter). Das spricht für einen Maßstabsfehler der '
+                     'Tiefe, nicht für die Neigung.')
     elif mittel is not None and abs(mittel) >= 0.03:
+        grund = ('Davon kommt etwa 1 cm je Grad aus der falschen Neigung; der Rest wäre ein fester Versatz, '
+                 if neigung_falsch else 'Das spricht für einen festen Versatz, ')
         texte.append(f'Die Entfernung ist überall um etwa {de(abs(mittel) * 100, 0)} cm '
-                     f'{"zu groß" if mittel > 0 else "zu klein"}. Das spricht für einen festen Versatz, '
+                     f'{"zu groß" if mittel > 0 else "zu klein"}. {grund}'
                      'etwa die Lage der Gehäusefront (--front-x) oder der Kamera.')
     seite = a['mittel_abstand_marken']
     if seite is not None and abs(seite) >= 0.03:
@@ -320,8 +347,9 @@ def bericht(abstaende: Sequence[Optional[float]], messungen: Sequence[Messung],
         zeilen.append(f'  Entfernung im Mittel {de(abs(e) * 100, 1)} cm {"zu groß" if e >= 0 else "zu klein"}; '
                       f'größte Abweichung {de(a["groesste"] * 100, 1)} cm')
     if messungen:
-        zeilen.append('  Höhe der Tasse über dem Boden: '
-                      + ', '.join(sorted({de(m.z + BASE_LINK_HOEHE_M) + ' m' for m in messungen})))
+        zeilen.append('  Höhe der Tasse über dem Boden je Standplatz: '
+                      + ', '.join(f'{i + 1}: {de(z + BASE_LINK_HOEHE_M)} m'
+                                  for i, z in enumerate(hoehen_je_platz(abstaende, messungen)) if z is not None))
     if a['b3'] is None:
         zeilen.append(f'  B3: offen, {a["gemessen"]} von {a["noetig"]} Tassen gemessen '
                       f'({a["in_grenze"]} von {a["bewertet"]} bewerteten in der Grenze)')
