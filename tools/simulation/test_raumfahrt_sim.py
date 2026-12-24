@@ -702,7 +702,12 @@ def test_manifest_antrieb_wie_am_roboter(manifest):
     # das Rechenmodell (antriebsmodell.py) behalten 400 ms
     assert a['brems_ms'] == rp.BREMSEN_HOECHSTENS_MS == 100
     assert am.BREMSEN_MS == basis['decel_ms'] == 400
-    assert a['schreibtakt_s'] == am.SCHREIBTAKT_S == basis['modbus_write_period_s']
+    # K-7: so oft, wie base_hardware in K-6n bis K-6x wirklich schrieb (41 bis 45 Durchgänge
+    # je Sekunde, erst der dritte nach der Sperre von 0,05 s)
+    assert am.SCHREIBTAKT_S == basis['modbus_write_period_s'] == 0.05
+    for schleife_hz in (41.0, 45.5):
+        assert abs(a['schreibtakt_s'] - am.wirklicher_schreibtakt(schleife_hz)) <= 0.005
+    assert am.wirklicher_schreibtakt(basis['update_rate_hz']) == pytest.approx(0.06)
     assert a['laufzeit_s'] == am.LAUFZEIT_S
     # K-6i (11.12.2026): Bremsrate beim Richtungswechsel abgeschätzt (0,015 bis
     # 0,04 rad/s², nicht direkt gemessen); die Annahme aus K-6c (Anteil 1,0)

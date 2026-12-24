@@ -904,7 +904,8 @@ class Ess23Antrieb:
     Sollwertfunktion in 1-ms-Schritten, hier für die Anlage mit den Schritten
     ihres Takts), mit dessen Größen, bis auf die Bremsregel:
 
-    - base_hardware schreibt alle ``schreibtakt_s`` (0,05 s, modbus_write_period_s)
+    - base_hardware schreibt alle ``schreibtakt_s`` (Raumfahrten 0,07 s, gemessen;
+      antriebsmodell.wirklicher_schreibtakt; Sperre modbus_write_period_s 0,05 s)
       je Rad die ganzzahlige Motordrehzahl (``antriebsmodell.motor_rpm``,
       gerundet wie ``_quantize_motor_rpm``; Rad = v ∓ w·Radabstand/2);
     - ein Befehl wirkt ``laufzeit_s`` (0,13 s, aus AT-1b Phase A angepasst)

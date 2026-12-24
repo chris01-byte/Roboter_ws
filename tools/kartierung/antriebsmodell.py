@@ -26,7 +26,7 @@ import sys
 
 RADUMFANG_M = 2*math.pi*0.0624
 GETRIEBE = 10.0
-SCHREIBTAKT_S = 0.05          # base_hardware: modbus_write_period_s
+SCHREIBTAKT_S = 0.05          # base_hardware: modbus_write_period_s (Sperre nach jedem Schreiben)
 LAUFZEIT_S = 0.13             # Befehl bis Motor, aus AT-1b Phase A
 BREMSEN_MS = 400
 MPS_JE_RPM = RADUMFANG_M/60.0/GETRIEBE
@@ -36,6 +36,13 @@ RADPS_JE_RPM = 0.25/73.9      # 0,25 rad/s entsprechen 73,9 U/min am Motor
 def motor_rpm(v_mps):
     """Motordrehzahl zu einer Fahrgeschwindigkeit, ganzzahlig wie im Treiber."""
     return round(v_mps/MPS_JE_RPM)
+
+
+def wirklicher_schreibtakt(schleife_hz, sperre_s=SCHREIBTAKT_S):
+    """So oft schreibt base_hardware wirklich: beim ersten Durchgang seiner Schleife nach der
+    Sperre. Gedacht sind 50 Durchgänge je Sekunde (60 ms); in den Fahrten K-6n bis K-6x waren
+    es 41 bis 45 (/base_hardware/state_json), also 66 bis 73 ms (KONZEPT 10.48)."""
+    return math.ceil(sperre_s*schleife_hz - 1e-9)/schleife_hz
 
 
 def simuliere(sollwert_rpm, dauer_s, accel_ms, decel_ms=BREMSEN_MS,
