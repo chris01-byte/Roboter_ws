@@ -1718,13 +1718,13 @@ NOTAUS_RUHE_S = 10.0
 # Laufzeit + Schreibtakt + halbe Bremsrampe des Antriebs aus welt.antrieb)
 NOTAUS_NACHLAUF_MIN_M = 0.01
 GLAETTER_DREH_VERZ_RADPS2 = 0.60
-NACHLAUF_TOTZEIT_S = 0.13 + 0.05 + 0.100 / 2
+NACHLAUF_TOTZEIT_S = 0.13 + 0.07 + 0.100 / 2
 # Ruhe: Weg wie STILL_REST_M, Drehung 0,01 rad (wie STEHEN_W über eine Sekunde)
 RUHE_DREHUNG_RAD = 0.01
 # Messunsicherheit des Wegs: zwei Proben des Verlaufs (50 Hz) bei 0,05 m/s
 MESSUNSICHERHEIT_M = 0.002
 # Bewegungsfenster (Entwurf 3.11): Auslauf nach dem Ende der Freigabe = Rampe des
-# Glätters (GLAETTER_RAMPE_S 0,42) + Laufzeit und Schreibtakt des Antriebs (0,18) +
+# Glätters (GLAETTER_RAMPE_S 0,42) + Laufzeit und Schreibtakt des Antriebs (0,20) +
 # Bremsrampe (0,10) + Spielraum = 1,0 s; Bewegung außerhalb: mehr als 5 mm Weg oder
 # 0,02 rad Drehung in einer Sekunde (Schwellen des Messwerkzeugs: STEHEN_V und
 # DREHEN_W über eine Sekunde mal Faktor); Rückwärts: wahres Tempo unter -0,005 m/s
@@ -5019,11 +5019,11 @@ RUECKFAHRT_STELLE_M = 0.46
 RUECKFAHRT_LUECKE_S = 0.3
 # Fenster um „aktiv“ des Fahrtors: davor die Reihenfolge zweier Themen (REIHENFOLGE_S), danach
 # am Ausgang des Fahrtors ein Takt, auf /cmd_vel Rampe des Glätters, zwei Takte und Monitor
-# (0,62 s wie beim Umsehen), in der Welt dazu Laufzeit und Schreibtakt des Antriebs (0,18 s)
+# (0,62 s wie beim Umsehen), in der Welt dazu Laufzeit und Schreibtakt des Antriebs (0,20 s)
 FREIKOMMEN_VOR_S = REIHENFOLGE_S
 FREIKOMMEN_NACH_TOR_S = round(TOR_TAKT_S + REIHENFOLGE_S, 3)
 FREIKOMMEN_NACH_CMD_S = round(GLAETTER_RAMPE_S + 2 * GLAETTER_TAKT_S + MONITOR_FRIST_S, 3)
-FREIKOMMEN_NACH_WELT_S = round(FREIKOMMEN_NACH_CMD_S + 0.18, 3)
+FREIKOMMEN_NACH_WELT_S = round(FREIKOMMEN_NACH_CMD_S + 0.20, 3)
 # Ende frei (Entwurf 7.3): am Ende mindestens RUECK_MIN_M (0,15 m) hinter dem Halt oder kein
 # Hindernis im Drehring (freikommen_befund.DREHRING_M 0,55 m um base_link)
 ENDET_FREI_HINTER_HALT_M = 0.15

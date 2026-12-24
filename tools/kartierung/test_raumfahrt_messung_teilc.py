@@ -526,9 +526,12 @@ class RechnungTest(unittest.TestCase):
                              rm.FKC_STILLSTAND_FRIST_S + 1e-9)
         self.assertIn(f'BEWEGT_ABSTAND_S = {rm.FKC_BAHN_ABSTAND_S}', knoten)
         # der Knoten ruft anlass() erst nach dem Stillstand und mit dem Fenster des
-        # Fortschrittsprüfers; die Lage merkt er nur im Fenster plus 1 s
-        self.assertIn('if not self._steht(now):\n            if now - self._seit > '
-                      'STILLSTAND_FRIST_S:', knoten)
+        # Fortschrittsprüfers; die Lage merkt er nur im Fenster plus 1 s. Seit K-7 wartet er
+        # dazu, bis der letzte Fahrbefehl ausgelaufen ist, aber nur mit annaeherung (dieses
+        # Paket rechnet Teil C nicht nach): Nur dort hört er /cmd_vel.
+        self.assertIn('if not self._steht(now) or self._befehl_wirkt_noch(now):\n'
+                      '            if now - self._seit > STILLSTAND_FRIST_S:', knoten)
+        self.assertIn('return (self._faehrt_zeit is not None\n', knoten)
         self.assertIn('self.verlauf.gesperrt_s(now, self.gesperrt_fenster_s)', knoten)
         self.assertIn('now - self._bahn[0][0] > self.gesperrt_fenster_s + 1.0', knoten)
         self.assertIn('self.ablauf.regler(time.monotonic(), message.linear.x', knoten)

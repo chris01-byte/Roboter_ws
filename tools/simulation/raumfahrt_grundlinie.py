@@ -40,7 +40,8 @@ verglichen wird:
    Wert; Summen exakt gerundet mit math.fsum) und drei Scans vollständig
    (erster, mittlerer, letzter). Alle 293 Scans vollständig wären etwa 5 MB.
    Die Toleranz des Fingerabdrucks ist die auf ihn fortgepflanzte Toleranz
-   von 1e-9 je Strahl.
+   von 1e-9 je Strahl. Gerechnet wird mit dem Schreibtakt der Referenz (0,05 s,
+   PROFIL_SCHREIBTAKT_S), nicht mit dem der Fahrten (0,07 s seit K-7).
 
 3. Abzug des Produkts bei „aus“ (seit S4, Entwurf 3.13). Ein Lauf von
    ``gleicher_raum`` mit ``raumfahrt_sim.py --abzug`` schreibt nach „bereit“
@@ -88,6 +89,9 @@ PROFIL_SZENARIO = 'gleicher_raum'
 PROFIL_SCHRITT_S = 0.01
 PROFIL_SCAN_JEDER = 10
 PROFIL_SAAT = 7
+# So schrieb der Antrieb, als die Referenz entstand. K-7 hat nur den Takt der Fahrten
+# geändert (0,07 s, gemessen); das Profil prüft die Rechnung und behält deshalb den alten.
+PROFIL_SCHREIBTAKT_S = 0.05
 TOLERANZ = 1e-9
 BAHN_SPALTEN = ('t_s', 'x', 'y', 'gier', 'v', 'w', 'weg_m', 'koerper_m',
                 'odom_x', 'odom_y', 'odom_gier', 'odom_v', 'odom_w')
@@ -192,6 +196,7 @@ def befehlsprofil_rechnen(rs=None, odometrie=None) -> dict:
     rs = rs or _sim()
     odometrie = odometrie or rs.odometrie_werte
     manifest = rs.lade_manifest()
+    manifest['welt']['antrieb']['schreibtakt_s'] = PROFIL_SCHREIBTAKT_S
     szenario = rs.szenario_holen(manifest, PROFIL_SZENARIO)
     sensor = manifest['sensor']
     welt = rs.welt_bauen(manifest, szenario['start'], szenario)

@@ -901,7 +901,8 @@ def test_nachlauf_grenzen():
     assert g['formel_rad'] == pytest.approx(0.14 ** 2 / 1.2 + 0.14 * mg.NACHLAUF_TOTZEIT_S, abs=1e-4)
     assert mg.nachlauf_grenzen(0.12, 0.0)['nachlauf_m'] == 0.06       # Halteweg des Entwurfs
     assert mg.nachlauf_grenzen(0.0, 0.15)['formel_m'] == 0.01
-    assert mg.nachlauf_grenzen(0.0, 0.15)['formel_rad'] == pytest.approx(0.0533, abs=2e-4)
+    # 0,01875 + 0,15 · Totzeit 0,25 s (Schreibtakt 0,07 s seit K-7)
+    assert mg.nachlauf_grenzen(0.0, 0.15)['formel_rad'] == pytest.approx(0.0563, abs=2e-4)
 
 
 def _notaus_gebaut(nach_flanke=(), ruhe_bewegt=False):
