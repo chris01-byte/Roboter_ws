@@ -42,7 +42,8 @@ KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
 - **Auftrag S-2:** holt jetzt diesen Zweig und fragt zusätzlich nach drei
   Höhen (Tischplatte oben und unten, Laser). Neu gebaut werden muss nichts,
   die beiden Pakete sind gleich wie auf `claude/ki-sehen-s2`.
-- **Geprüft:** alle Tests in `ki_sehen/tests`, darunter vier neue zur Neigung;
+- **Geprüft:** alle 178 Tests in `ki_sehen/tests`, darunter drei neue zur
+  Neigung, und die 26 Tests der S-2-Teile des Knotens (ROS nachgebaut);
   dazu eine Rechnung mit einer nachgestellten Tasse im Bild 640 × 360: Bei
   richtiger Neigung und fehlerfreier Tiefe liegt der Ort auf 1,5 bis 3 m
   unter 0,5 cm daneben, die Grenzen von B3 sind also erreichbar.
