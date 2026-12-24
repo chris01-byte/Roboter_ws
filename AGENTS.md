@@ -98,9 +98,10 @@ Roboter: 9 von 15 Fahrten angekommen, keine Sperre der Radsensoren. Offen ist
 die Küchentür (KONZEPT 2.49): Dreimal hing er vor oder in ihr und kam nicht
 frei, weil die Messung der Mittellinie ausfiel und das Zurücksetzen mit dem
 Paket Annäherung nicht gebaut war. Dagegen ist das **Türpaket** gebaut (KONZEPT
-10.44, 2.50). Mit K-6x lief es am 24.12.2026 erstmals am Roboter: 8 von 8
-Durchfahrten durch die Küchentür, ohne Zurücksetzen (2.52). Die Reihe ist auf 30
-angelegt und nicht abgeschlossen; aus Labor und Wohnzimmer fehlt der Nachweis.
+10.44, 2.50). Mit K-6x lief es am 24.12.2026 erstmals am Roboter: acht
+Durchfahrten, bis zur Schwelle allein und auf der gemessenen Linie; über die
+Schwelle hob Christopher ihn jedes Mal an, weil die Stützräder mit dem Gummi nicht
+darüber kommen (2.52). Die Reihe ruht, bis das mechanisch gelöst ist (10.46).
 **Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von
 selbst bis zu 24 cm zurück; nach hinten sieht er nichts.** Wer das startet,
 sagt es vorher jedem im Raum und lässt niemanden hinter ihm stehen.

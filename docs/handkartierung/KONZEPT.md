@@ -2214,65 +2214,48 @@ vorher festgelegte Grenze von 0,5 s. Mit 100 ms wären es rechnerisch 0,35 s. De
 aufgebockte Versuch entfällt. Zugleich ist das Antriebsmodell der Simulation zu
 träge (es erwartete 0,8 s): Dort pendelt er mehr als in Wirklichkeit.
 
-### 2.52 Zwischenergebnis K-6x, Sitzung 1 (Jetson, 24.12.2026, mit Antrieb): 8 von 8 durch die Küchentür
+### 2.52 Zwischenergebnis K-6x, Sitzung 1 (Jetson, 24.12.2026, mit Antrieb): Bis zur Schwelle allein, darüber nur mit Anheben
 
 Neuer Build mit dem Türpaket, ein Start mit Antrieb, dann acht Durchfahrten in
-25 Minuten. Danach beendete Christopher die Sitzung (Heiligabend). Die Reihe
-steht bei 8 von 30 und geht mit Nr. 9 weiter.
+25 Minuten (vier hinein, vier hinaus). Danach beendete Christopher die Sitzung.
 
-**Alle acht geschafft, ohne Hilfe, ohne Zurücksetzen, ohne Klemme, keine
-Berührung gemeldet.** In K-6v und K-6w kamen an derselben Tür 6 von 10 Anfahrten
-hindurch. Mit der alten Quote wären acht von acht unwahrscheinlich (1,7 %). Acht
-Fahrten belegen für sich aber erst eine Quote von mindestens 69 %
-(95-%-Sicherheit).
+**Berichtigt am 24.12.2026 (nachmittags).** Der Bericht und die erste Fassung
+dieses Abschnitts zählten „8 von 8 geschafft, ohne Hilfe“. Auf die Frage nach dem
+Gummi schrieb Christopher (wörtlich): „Ja, der Gummi klebte schon an der
+Türschwelle und ich habe auch weniger Drift gesehen. Das Problem ist nur, dass
+jetzt mit Gummi die Leiste so hoch ist, dass die winzigen Stützräder nicht mehr
+darüber kommen und ich ihn bei jeder Fahrt ein Stückchen anheben musste. Dann hat
+es geklappt. Bedeutet, es ist ein reiner konstruktiver Mangel. […] Aber von der
+Software her sah das schon mal top aus.“ Nach der Zählregel (10.45, „ohne dass ihm
+jemand geholfen hat“) zählt damit **keine der acht Durchfahrten als geschafft**.
+Die Reihe ruht.
 
-| Richtung | gezählt | geschafft |
-|---|---|---|
-| aus dem Labor in die Küche | 1 | 1 |
-| aus dem Wohnzimmer in die Küche | 0 | – |
-| aus dem Flur in die Küche | 3 | 3 |
-| aus der Küche in den Flur | 4 | 4 |
+**Belegt ist der Teil bis zur Schwelle:**
+- Alle acht Anfahrten parkten ein und fuhren gerade an die Tür, 89 von 90 geraden
+  Etappen auf der mit dem Laser gemessenen Linie. Keine Klemme, kein Zurücksetzen.
+  In K-6w hing er zweimal genau dort, 65 cm vor der Türmitte.
+- Der kleinste Abstand des Gehäuses war in der Tür 4 bis 7 cm.
+- Die Messung trägt an der echten Tür: 98 % der Scans, auch an den Aufzeichnungen
+  von K-6v und K-6w (dort maß die Regel von K-6w 36 %). „Dort steht etwas“ meldete
+  sie an der leeren Tür nie.
+- Dreimal setzten die Radsensoren kurz aus, dreimal ging dieselbe Fahrt weiter.
+  In Fahrt 4 lag die Ortung nach 61 s auf der Schwelle (Räder 67 cm zu viel) 29 cm
+  daneben; er hielt an, fand sich nach 8 s wieder und fuhr weiter.
 
-**Noch kaum geprüft ist, woran K-6w scheiterte:** die Anfahrten aus Labor und
-Wohnzimmer. Christopher tippte dreimal Flur statt des Raums der Liste und einmal
-Küche ohne die Zwischenfahrt.
-
-**Die Messung trägt an der echten Tür:** An den alten Aufzeichnungen misst die
-neue Regel die Mittellinie bei 98 % der Scans (die von K-6w 36 %), in den acht
-Fahrten ebenso. 89 von 90 geraden Etappen fuhr er auf der Linie des Lasers.
-„Dort steht etwas“ meldete sie an der leeren Tür nie.
-
-**Hinaus ist schwerer als hinein** (Median; Abstand am Gehäuse):
-
-| | hinein | hinaus | Simulation hinein / hinaus |
-|---|---|---|---|
-| gerade Etappe | 47 s | 76 s | 50 / 58 s |
-| neue Pläne je Tür | 7 | 13 | 15 / 8 |
-| kleinster Abstand | 7 cm | 4 cm | 4 / 4 cm |
-
-Die Simulation zeigt den Unterschied kaum. Vermutlich liegt er an der Schwelle;
-gemessen ist das nicht.
-
-**Schwelle:** Seitlich rutschte er 2 bis 9 cm, im Median 4,9 cm (K-6v und K-6w: 1
-bis 12 cm, Median 2,2 cm; der Unterschied kann Zufall sein, p = 0,13). In einer
-von acht Durchfahrten drehten die Räder durch: 61 s auf der Schwelle, 67 cm Weg
-zu viel. Weniger Rutschen als früher ist also nicht zu sehen. **Offen:** Klebte das
-Gummi? Nachricht A fragte danach, Christopher antwortete „Freigegeben, bereit“,
-ohne es zu nennen.
-
-**Was ihn dabei rettete, waren die Schalter aus K-6w** (Fahrt 4, Küche → Flur):
-Durch das Durchdrehen lag die Ortung 29 cm daneben. Der Wächter bemerkte es und
-entzog die Freigabe, Amadeus hielt an, fand seinen Standort im Stand nach etwa 8 s
-wieder und fuhr von selbst weiter. Dreimal setzten die Radsensoren kurz aus
-(`wheel_missing_stale_or_invalid`), dreimal ging dieselbe Fahrt weiter.
+**Nicht belegt:**
+- eine Durchfahrt ohne Hilfe;
+- die Anfahrten, an denen K-6w scheiterte: aus dem Labor erst eine, aus dem
+  Wohnzimmer keine (dreimal war Flur statt des Raums der Liste getippt);
+- **alles, was die Auswertung an der Schwelle misst.** Das Anheben steckt in den
+  Zahlen: seitlich 2 bis 9 cm (Median 4,9 cm, früher 2,2 cm), gerade Etappe hinaus
+  76 s gegen hinein 47 s. Daraus folgt nichts über das Gummi oder die Richtung.
+  Christopher sah weniger Drift als ohne Gummi.
 
 **Rechenlast:** im Stand laufen neben dem Roboter `rustdesk` (40 % eines Kerns)
 und `claude-desktop` (22 %); die Last lag in den Fahrten meist bei 13 bis 18, bei
 sechs Kernen. Geschadet hat es hier nicht sichtbar.
 
-**Weiter:** Reihe unverändert fortsetzen, kein Eingriff in die Software (sonst
-beginnt die Zählung neu). Wichtig ist jetzt die Reihenfolge der Liste, damit
-Labor und Wohnzimmer drankommen.
+**Weiter:** Stützräder und Schwelle, 10.46. An der Software ändert sich nichts.
 
 ## 3. Was fehlt
 
@@ -4501,6 +4484,47 @@ hinten frei bleiben müssen auch die Türen von Labor und Wohnzimmer. Und ein
 abgebrochenes Zurücksetzen hätte nicht mitgezählt. Seither kennt der Auftrag nur
 zwei Ausgänge, „Neuer Start“ und „Ende der Sitzung“; der zweite schließt die
 Sperre immer.
+
+### 10.46 Offen: Stützräder und Schwelle (24.12.2026)
+
+**Christopher** (wörtlich, nach K-6x): „Wenn ich jetzt größere Stützräder verbauen
+würde, würde der Roboter sich neigen. Und dann würde der Leiter auch geneigt sein
+und nicht mehr zu unserer Software passen. Entweder nehmen wir das hin oder wir
+bauen größere Stützräder dran und müssen dann den Leiter neu einstellen.“ (Mit
+„Leiter“ ist der Lidar gemeint.) **Entschieden ist noch nichts.**
+
+**Einschätzung (Agent), gerechnet, nicht gemessen:**
+- **Nicht das größere Rad neigt ihn, sondern die größere Bauhöhe.** Bleibt der
+  Abstand vom Boden bis zur Anschraubfläche gleich, steht er wie heute, und Lidar,
+  Karte und Software bleiben unverändert. Das neue Rad muss also um so viel höher
+  sitzen, wie es höher baut.
+  Sitzen auch hinten Stützräder, gilt für sie dasselbe; sonst heben sie die
+  Antriebsräder an.
+- **Wie genau?** Die Antriebsachse liegt 11 cm vor dem Heck und 31 cm hinter dem
+  Bug. Je 5 mm Unterschied neigt er sich um rund 1 Grad; der Laserstrahl liegt dann
+  in 5 m Entfernung etwa 10 cm höher. Bis 1 Grad ist das für Wände belanglos
+  (Entfernungsfehler unter 1 mm). Bei 20 mm wären es 4 bis 5 Grad und rund 40 cm:
+  Er sähe über Küchenzeile und Kommoden hinweg, die auf der Karte stehen.
+- **Den Lidar gerade stellen statt der Räder** löst nur die halbe Aufgabe: Mast und
+  Schwerpunkt kippen nach hinten, und dort sitzt die Achse nah am Heck.
+- **Wie groß?** Ein Rad mit Halbmesser r kommt langsam über eine Kante von
+  r·(1 − 1/√(1+f²)), f = Schubkraft durch Last auf dem Rad. Grob: Durchmesser fünf-
+  bis siebenmal so groß wie die Kante hoch; bei 10 mm also 50 bis 70 mm. Lenkrollen
+  mit kurzem Nachlauf wählen: Beim Zurücksetzen klappen sie um und schieben ihn zur
+  Seite.
+- **Hinnehmen** heißt, dass an dieser Tür immer jemand dabei sein muss.
+- **Zwischenlösung:** eine flache Rampe vor und hinter der Schwelle. Schnell, hilft
+  aber nur hier; andere Wohnungen haben auch Schwellen. Dasselbe gilt für HomeMY.
+
+**Vorschlag:** größere Stützräder, um den Höhenunterschied höher angeschraubt. Dafür
+fehlen: Durchmesser der Stützräder heute, Höhe der Schwelle mit Gummi, Platz über
+den Stützrädern. Danach, bevor etwas fährt: Wasserwaage an der Lidarplatte (höchstens
+1 Grad), ausgeschaltet zehnmal über die Schwelle schieben, dann im Stand den Laser
+gegen die Karte prüfen (in K-6x 3,2 bis 3,4 cm). Erst dann beginnt die Reihe K-6x neu
+bei null, und der Agent fragt nach jeder Durchfahrt, ob jemand geholfen hat.
+
+**Bis dahin Amadeus nicht anheben, während er fährt:** Die Räder drehen dabei, und er
+fährt von selbst weiter.
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

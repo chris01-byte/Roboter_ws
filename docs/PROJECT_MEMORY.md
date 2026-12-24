@@ -3447,5 +3447,8 @@ alle 100 ms“ stand vorher fest, ab welchem Wert er sich lohnt; so genügte ein
 Zeile im ohnehin fälligen Bericht, und der Versuch auf dem Bock entfiel. (2)
 **Schutz gegen Folgefehler zahlt sich an anderer Stelle aus.** Die Schwelle ließ
 die Räder durchdrehen und verschob die Ortung um 29 cm; durchgekommen ist er, weil
-Halten, Suchen und Weiterfahren schon da waren. (3) **Eine Voraussetzung einzeln
-bestätigen lassen.** „Freigegeben, bereit“ sagt nicht, ob das Gummi klebte.
+Halten, Suchen und Weiterfahren schon da waren. (3) **Was kein Protokoll zeigt,
+ausdrücklich fragen.** Bericht und Auswertung meldeten „8 von 8 ohne Hilfe“; erst
+eine Rückfrage zum Gummi ergab, dass Christopher Amadeus jedes Mal angehoben hatte.
+Eine Zählung „ohne Hilfe“ braucht nach jeder Durchfahrt die Frage danach, und
+auffällige Zahlen (hier: mehr Rutschen trotz Gummi) sind ein Grund, sie zu stellen.

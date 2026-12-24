@@ -551,7 +551,8 @@ und 1353 bestanden). Darin zum ersten Mal am Roboter: das Türpaket (Mittellinie
 auch bei breiterer Tür, Gegenlenken ab 1 cm, enge Türen nur gerade, zweiter
 Planer `GridBasedVoll`, Zurücksetzen unter Annäherung; wirksam nur mit den
 Schaltern). Ein Start ohne Antrieb, einer mit; keine Fehlerzeile. Acht
-Raumfahrten, alle angekommen, keine Rückfahrt, keine Berührung gemeldet. Neu am
+Raumfahrten, alle angekommen, keine Rückfahrt, keine Berührung gemeldet; an der
+Küchenschwelle hob Christopher Amadeus jedes Mal an (KONZEPT 2.52). Neu am
 Jetson: das Release (darin `pruefung/k6x/` mit einer Aufzeichnung, 1,1 GB),
 `k6x.env`, der Bericht `~/handkartierung_bericht_k6x.md`. Die Überschrift des
 Auftrags ist wieder gesperrt. Rückfall: mit `k6w.env` und dem Stand `23f4cd8`

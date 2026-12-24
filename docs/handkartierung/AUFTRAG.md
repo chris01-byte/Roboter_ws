@@ -1,5 +1,12 @@
 # Aktueller Auftrag der Handkartierung: K-6x – Türpaket an der Küchentür: neuer Build, Prüfung im Stand, dann 30 Durchfahrten (mit Antrieb, Freigabe folgt vor Ort)
 
+> **PAUSIERT seit 24.12.2026. Nichts fortsetzen: keinen Schritt, keinen Start, auch
+> nicht nach „Fortsetzung“.** Nach Sitzung 1 (acht Durchfahrten) kam heraus, dass
+> Christopher Amadeus an der Küchenschwelle jedes Mal anheben musste: Die kleinen
+> Stützräder kommen mit dem Gummi nicht darüber (KONZEPT 2.52, 10.46). Die Reihe
+> beginnt nach der mechanischen Lösung neu; dafür kommt ein neuer Auftrag. Wer
+> diesen Text als Auftrag bekommt, meldet Christopher genau das und hört auf.
+
 **Diese Überschrift hält den Antrieb gesperrt.** Das Startskript lehnt jeden
 Start mit Antrieb ab, solange an ihrem Ende kein Datum einer Freigabe steht.
 Der Agent trägt es ein, sobald Christopher vor Ort „Fahrt freigegeben“
