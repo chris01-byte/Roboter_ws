@@ -54,6 +54,10 @@ jobs:
           geraete.sort(key=lambda g: (not g["name"].startswith("iPhone 1"), len(g["name"]), g["name"]))
           print(sorted(passend)[-1], geraete[0]["name"], file=sys.stderr)
           print("IPHONE=" + geraete[0]["udid"])' >> "$GITHUB_ENV"
+      - name: Gegenstellen pruefen (rosbridge-Simulator, Beispiele des Vertrags)
+        run: |
+          python3 -m unittest discover -s ios/Robotersteuerung/Tools -p 'test_mock_rosbridge.py'
+          python3 -m unittest discover -s ki_auftraege/tests -p 'test_app_beispiele.py'
       - name: Regeln und App gegen den echten Auftragsdienst (macOS)
         run: $MIT_DIENST -- swift test --package-path ios/Robotersteuerung
       - name: Alle App-Tests im Simulator
