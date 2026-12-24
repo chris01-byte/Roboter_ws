@@ -2207,6 +2207,73 @@ das ließe sich aus den Aufzeichnungen von K-6x ablesen.
 **Für die Simulation:** Der Schreibtakt steht dort auf 50 ms; am Roboter sind es
 60 ms. Nach K-6x anpassen.
 
+**Entschieden am 24.12.2026: erledigt, nicht weiterverfolgen.** In K-6x brauchte
+das Rad für den Richtungswechsel im Median **0,45 s** (16 Werte aus acht Fahrten,
+0,35 bis 0,97 s; nach Anzahl gewichtet 0,40 s, 182 Wechsel), also weniger als die
+vorher festgelegte Grenze von 0,5 s. Mit 100 ms wären es rechnerisch 0,35 s. Der
+aufgebockte Versuch entfällt. Zugleich ist das Antriebsmodell der Simulation zu
+träge (es erwartete 0,8 s): Dort pendelt er mehr als in Wirklichkeit.
+
+### 2.52 Zwischenergebnis K-6x, Sitzung 1 (Jetson, 24.12.2026, mit Antrieb): 8 von 8 durch die Küchentür
+
+Neuer Build mit dem Türpaket, ein Start mit Antrieb, dann acht Durchfahrten in
+25 Minuten. Danach beendete Christopher die Sitzung (Heiligabend). Die Reihe
+steht bei 8 von 30 und geht mit Nr. 9 weiter.
+
+**Alle acht geschafft, ohne Hilfe, ohne Zurücksetzen, ohne Klemme, keine
+Berührung gemeldet.** In K-6v und K-6w kamen an derselben Tür 6 von 10 Anfahrten
+hindurch. Mit der alten Quote wären acht von acht unwahrscheinlich (1,7 %). Acht
+Fahrten belegen für sich aber erst eine Quote von mindestens 69 %
+(95-%-Sicherheit).
+
+| Richtung | gezählt | geschafft |
+|---|---|---|
+| aus dem Labor in die Küche | 1 | 1 |
+| aus dem Wohnzimmer in die Küche | 0 | – |
+| aus dem Flur in die Küche | 3 | 3 |
+| aus der Küche in den Flur | 4 | 4 |
+
+**Noch kaum geprüft ist, woran K-6w scheiterte:** die Anfahrten aus Labor und
+Wohnzimmer. Christopher tippte dreimal Flur statt des Raums der Liste und einmal
+Küche ohne die Zwischenfahrt.
+
+**Die Messung trägt an der echten Tür:** An den alten Aufzeichnungen misst die
+neue Regel die Mittellinie bei 98 % der Scans (die von K-6w 36 %), in den acht
+Fahrten ebenso. 89 von 90 geraden Etappen fuhr er auf der Linie des Lasers.
+„Dort steht etwas“ meldete sie an der leeren Tür nie.
+
+**Hinaus ist schwerer als hinein** (Median; Abstand am Gehäuse):
+
+| | hinein | hinaus | Simulation hinein / hinaus |
+|---|---|---|---|
+| gerade Etappe | 47 s | 76 s | 50 / 58 s |
+| neue Pläne je Tür | 7 | 13 | 15 / 8 |
+| kleinster Abstand | 7 cm | 4 cm | 4 / 4 cm |
+
+Die Simulation zeigt den Unterschied kaum. Vermutlich liegt er an der Schwelle;
+gemessen ist das nicht.
+
+**Schwelle:** Seitlich rutschte er 2 bis 9 cm, im Median 4,9 cm (K-6v und K-6w: 1
+bis 12 cm, Median 2,2 cm; der Unterschied kann Zufall sein, p = 0,13). In einer
+von acht Durchfahrten drehten die Räder durch: 61 s auf der Schwelle, 67 cm Weg
+zu viel. Weniger Rutschen als früher ist also nicht zu sehen. **Offen:** Klebte das
+Gummi? Nachricht A fragte danach, Christopher antwortete „Freigegeben, bereit“,
+ohne es zu nennen.
+
+**Was ihn dabei rettete, waren die Schalter aus K-6w** (Fahrt 4, Küche → Flur):
+Durch das Durchdrehen lag die Ortung 29 cm daneben. Der Wächter bemerkte es und
+entzog die Freigabe, Amadeus hielt an, fand seinen Standort im Stand nach etwa 8 s
+wieder und fuhr von selbst weiter. Dreimal setzten die Radsensoren kurz aus
+(`wheel_missing_stale_or_invalid`), dreimal ging dieselbe Fahrt weiter.
+
+**Rechenlast:** im Stand laufen neben dem Roboter `rustdesk` (40 % eines Kerns)
+und `claude-desktop` (22 %); die Last lag in den Fahrten meist bei 13 bis 18, bei
+sechs Kernen. Geschadet hat es hier nicht sichtbar.
+
+**Weiter:** Reihe unverändert fortsetzen, kein Eingriff in die Software (sonst
+beginnt die Zählung neu). Wichtig ist jetzt die Reihenfolge der Liste, damit
+Labor und Wohnzimmer drankommen.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat

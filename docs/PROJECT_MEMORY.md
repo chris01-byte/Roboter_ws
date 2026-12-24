@@ -3440,3 +3440,12 @@ zitternden Befehlen traf es. (2) **Eine eingestellte Zeit ist nicht die
 wirkliche:** `modbus_write_period_s` 0,05 ergibt in einer 20-ms-Schleife 60 ms.
 (3) **Eine Kennzahl kann blind sein:** Der „Verzug“ der Räder blieb bei zitternden
 Befehlen gleich klein, obwohl ein Richtungswechsel doppelt so lange dauerte.
+
+**Nachtrag 24.12.2026 – Lehren aus K-6x, Sitzung 1** (Handkartierung, KONZEPT
+2.52). (1) **Die Grenze vor der Messung festlegen.** Für den Vorschlag „Antrieb nur
+alle 100 ms“ stand vorher fest, ab welchem Wert er sich lohnt; so genügte eine
+Zeile im ohnehin fälligen Bericht, und der Versuch auf dem Bock entfiel. (2)
+**Schutz gegen Folgefehler zahlt sich an anderer Stelle aus.** Die Schwelle ließ
+die Räder durchdrehen und verschob die Ortung um 29 cm; durchgekommen ist er, weil
+Halten, Suchen und Weiterfahren schon da waren. (3) **Eine Voraussetzung einzeln
+bestätigen lassen.** „Freigegeben, bereit“ sagt nicht, ob das Gummi klebte.

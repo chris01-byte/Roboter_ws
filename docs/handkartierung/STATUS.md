@@ -1,5 +1,21 @@
 # Handkartierung in der App – aktueller Status
 
+**24.12.2026: K-6x, Sitzung 1 am Roboter: 8 von 8 Durchfahrten durch die
+Küchentür geschafft (KONZEPT 2.52). Die Reihe steht bei 8 von 30 und geht mit
+Nr. 9 weiter. Der Antrieb ist wieder gesperrt.**
+- **Ergebnis:** alle acht ohne Hilfe, ohne Zurücksetzen, ohne Klemme, keine
+  Berührung gemeldet (K-6v und K-6w: 6 von 10 Anfahrten). Vier hinein, vier hinaus.
+- **Noch kaum geprüft:** Anfahrten aus dem Labor (1) und dem Wohnzimmer (0), also
+  die Fälle, in denen er in K-6w hing. Getippt wurde dreimal Flur statt des Raums
+  der Liste.
+- **Schwelle:** Er rutscht dort weiter, einmal drehten die Räder 61 s lang durch.
+  Die Ortung lag danach 29 cm daneben; er fand sich selbst wieder und kam an.
+- **Offen:** ob das Gummi schon klebte (Rückfrage an Christopher).
+- **Vorschlag „Antrieb nur alle 100 ms“ erledigt** (2.51): Der Richtungswechsel am
+  Rad dauert 0,45 s, die vorher festgelegte Grenze war 0,5 s.
+- **Nächster Schritt:** K-6x fortsetzen, Software unverändert, Nr. 9 bis 30 in der
+  Reihenfolge der Liste, mit neuer Freigabe vor Ort.
+
 **23.12.2026 (spät): Vorschlag „Antrieb nur alle 100 ms ansteuern“ in der
 Simulation geprüft (KONZEPT 2.51). An der Software, am Roboter und am Auftrag
 K-6x ist nichts geändert.**

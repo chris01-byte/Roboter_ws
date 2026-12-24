@@ -543,6 +543,20 @@ Beim ersten Build zu prüfen: Start ohne Antrieb mit beiden Schaltern und
 `/kollisionsmonitor_sicht` zum Fahrtor, StopKontur am Gehäuse). Rückfall: ohne
 `--freikommen` und `--annaeherung` starten oder `k6w.env` verwenden.
 
+Nachtrag 24.12.2026, Handkartierung **K-6x, Sitzung 1** (ab 11:11, letzte
+Fahrt gegen 12:25, **mit Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `23f4cd8`
+auf `45d8e82`; neues Release `~/.local/share/amadeus/releases/k6x-20261224_1111`
+mit `~/roboter_worktrees/k6x.env` (Build rc=0, 184 s, 14 Pakete; Tests 1157, 494
+und 1353 bestanden). Darin zum ersten Mal am Roboter: das Türpaket (Mittellinie
+auch bei breiterer Tür, Gegenlenken ab 1 cm, enge Türen nur gerade, zweiter
+Planer `GridBasedVoll`, Zurücksetzen unter Annäherung; wirksam nur mit den
+Schaltern). Ein Start ohne Antrieb, einer mit; keine Fehlerzeile. Acht
+Raumfahrten, alle angekommen, keine Rückfahrt, keine Berührung gemeldet. Neu am
+Jetson: das Release (darin `pruefung/k6x/` mit einer Aufzeichnung, 1,1 GB),
+`k6x.env`, der Bericht `~/handkartierung_bericht_k6x.md`. Die Überschrift des
+Auftrags ist wieder gesperrt. Rückfall: mit `k6w.env` und dem Stand `23f4cd8`
+starten, oder diese Dateien löschen.
+
 Nachtrag 22./23.12.2026, Handkartierung **K-6w** (21:34 bis etwa 00:20, **mit
 Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `d399d1d` auf
 `23f4cd8`; neues Release `~/.local/share/amadeus/releases/k6w-20261222_2139`
