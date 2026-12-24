@@ -31,9 +31,10 @@ wird beim Start angezeigt. Das Protokoll der Entscheidungen (nur Text) liegt
 auf dem KI-Rechner (Vorgabe ``~/.local/share/amadeus_ki_auftraege/``), nie im
 Repository; Code-Datei und Protokoll im Repository werden abgelehnt.
 
-Grenzen: eine Entscheidung zur Zeit (sonst 503), höchstens
-``--anfragen-je-minute`` Anfragen (sonst 429), Anfrage höchstens 32 KiB
-(sonst 413). HTTP ohne Verschlüsselung: Der Kopplungscode ist im WLAN
+Grenzen: eine Entscheidung zur Zeit; eine zweite Frage wartet bis zu 20 s
+(danach 503). Hat die App ihre Frage inzwischen aufgegeben, fragt der Dienst
+das Modell nicht mehr. Höchstens ``--anfragen-je-minute`` Anfragen (sonst
+429), Anfrage höchstens 32 KiB (sonst 413). HTTP ohne Verschlüsselung: Der Kopplungscode ist im WLAN
 mitlesbar. Er schützt vor versehentlichen und fremden Anfragen, nicht vor
 jemandem, der das WLAN abhört (ki_auftraege/README.md).
 """
@@ -46,6 +47,7 @@ import hmac
 import json
 import os
 import secrets
+import select
 import signal
 import socket
 import sys
@@ -53,7 +55,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -69,6 +71,9 @@ STANDARD_PORT = 8765
 STANDARD_CODE_DATEI = Path('~/.config/amadeus_ki_auftraege/kopplungscode')
 STANDARD_PROTOKOLL = Path('~/.local/share/amadeus_ki_auftraege/protokoll.jsonl')
 PROTOKOLL_MAX_BYTES = 5 * 1024 * 1024
+# So lange wartet eine Frage, während das Modell noch an einer früheren
+# arbeitet (typisch: in der App beendet und gleich neu gefragt).
+WARTEN_S = 20.0
 CODE_KOPF = 'X-Kopplungscode'
 # Ohne leicht verwechselbare Zeichen (0/O, 1/I/L), gut am iPhone zu tippen.
 CODE_ZEICHEN = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
@@ -153,8 +158,10 @@ class Dienst:
     def __init__(self, modell: Modell, code: str,
                  max_schritte: int = STANDARD_MAX_SCHRITTE,
                  max_fragen: int = STANDARD_MAX_FRAGEN,
-                 protokoll: Optional[Path] = None, anfragen_je_minute: int = 30):
+                 protokoll: Optional[Path] = None, anfragen_je_minute: int = 30,
+                 warten_s: float = WARTEN_S):
         self.modell = modell
+        self.warten_s = warten_s
         self._code = code_normal(code).encode('ascii')
         self.max_schritte, self.max_fragen = max_schritte, max_fragen
         self.protokoll = None if protokoll is None else protokoll.expanduser()
@@ -188,15 +195,28 @@ class Dienst:
             'laeuft_seit_s': round(time.monotonic() - self.gestartet, 1),
         }
 
-    def entscheiden(self, roh: bytes) -> Tuple[int, dict]:
+    def entscheiden(self, roh: bytes, noch_gefragt: Callable[[], bool] = lambda: True
+                    ) -> Tuple[int, dict]:
+        """Eine Frage beantworten: HTTP-Status und Inhalt.
+
+        ``noch_gefragt`` sagt, ob die Gegenseite noch auf die Antwort wartet.
+        Tut sie das nicht mehr, bleibt das Modell in Ruhe (Status 0, nichts zu
+        senden).
+        """
         try:
             anfrage = anfrage_aus_bytes(roh)
         except VertragsFehler as fehler:
             return 400, {'fehler': 'anfrage_ungueltig', 'feld': fehler.feld,
                          'grund': fehler.grund}
-        if not self._arbeit.acquire(blocking=False):
-            return 503, {'fehler': 'beschaeftigt'}
+        ende = time.monotonic() + self.warten_s
+        while not self._arbeit.acquire(timeout=min(0.2, max(0.0, self.warten_s))):
+            if not noch_gefragt():
+                return 0, {}
+            if time.monotonic() >= ende:
+                return 503, {'fehler': 'beschaeftigt'}
         try:
+            if not noch_gefragt():
+                return 0, {}
             entscheidung = entscheide(anfrage, self.modell, self.max_schritte,
                                       self.max_fragen)
             self.entscheidungen += 1
@@ -288,9 +308,20 @@ def baue_bearbeiter(dienst: Dienst, gespraechig: bool = False):
                 roh = self.rfile.read(laenge)
             except OSError:
                 return
-            status, inhalt = dienst.entscheiden(roh)
+            status, inhalt = dienst.entscheiden(roh, self._noch_gefragt)
+            if status == 0:
+                self.close_connection = True
+                return
             kopf = {'Retry-After': '2'} if status == 503 else None
             self._sende(status, inhalt, kopf)
+
+        def _noch_gefragt(self) -> bool:
+            """Wartet die App noch? Hat sie die Verbindung beendet, ist die Frage erledigt."""
+            try:
+                lesbar, _, _ = select.select([self.connection], [], [], 0)
+                return not lesbar or bool(self.connection.recv(1, socket.MSG_PEEK))
+            except (OSError, ValueError):
+                return False
 
     return Bearbeiter
 

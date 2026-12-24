@@ -3,6 +3,7 @@
     "Gemeinsame Beispiele für den Vertrag zwischen App und Auftragsdienst (erfundene Räume).",
     "ablauf: ein ganzer Auftrag. Die App muss genau diese Anfragen senden und diese Antworten verstehen (ios/Robotersteuerung/RobotersteuerungTests/TextOrderTests.swift); der Dienst muss diese Anfragen annehmen und bei dieser Modellantwort genau so antworten (ki_auftraege/tests/test_app_beispiele.py).",
     "saeubern: beide Seiten kürzen und säubern Texte gleich.",
+    "rueckfall: Das Modell antwortet Unsinn. Die App zeigt das als Problem des Dienstes, nicht als Urteil der KI über den Auftrag (quelle „rueckfall“).",
     "Wer den Vertrag ändert, ändert vertrag.py, diese Datei und die App zusammen."
   ],
   "ablauf": [
@@ -293,6 +294,48 @@
       }
     }
   ],
+  "rueckfall": {
+    "anfrage": {
+      "schema_version": 1,
+      "auftrag_id": "app-beispiel-2",
+      "schritt": 1,
+      "auftrag": "Fahr erst ins Bad, dann in die Küche",
+      "raeume": [
+        {
+          "id": "bad-oben",
+          "name": "Bad oben"
+        },
+        {
+          "id": "bad-unten",
+          "name": "Bad unten"
+        },
+        {
+          "id": "kueche",
+          "name": "Küche"
+        }
+      ],
+      "standort": {
+        "raum_id": null,
+        "bestaetigt": false
+      },
+      "verlauf": []
+    },
+    "modell": "kein JSON",
+    "antwort": {
+      "schema_version": 1,
+      "auftrag_id": "app-beispiel-2",
+      "schritt": 1,
+      "art": "geht_nicht",
+      "text": "Kein gültiger Vorschlag der KI.",
+      "quelle": "rueckfall",
+      "modell": "skript",
+      "versuche": 2,
+      "fehler": [
+        "modell: kein JSON",
+        "modell: kein JSON"
+      ]
+    }
+  },
   "saeubern": [
     {
       "text": "  Fahr \t ins\nBad  ",

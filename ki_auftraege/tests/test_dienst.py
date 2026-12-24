@@ -1,6 +1,7 @@
 """HTTP-Dienst: Kopplungscode, Grenzen, Entscheidung, Protokoll."""
 import json
 import os
+import socket
 import stat
 import tempfile
 import threading
@@ -105,7 +106,7 @@ class DienstTest(unittest.TestCase):
             freigabe.wait(5)
             return {'art': 'fertig', 'raum': '', 'text': ''}
 
-        dienst = Dienst(Skript(langsam), CODE, protokoll=None)
+        dienst = Dienst(Skript(langsam), CODE, protokoll=None, warten_s=0.3)
         with Laufend(dienst) as laufend:
             ergebnis = {}
             faden = threading.Thread(target=lambda: ergebnis.update(
@@ -120,6 +121,44 @@ class DienstTest(unittest.TestCase):
             faden.join(5)
         self.assertEqual(zweite, (503, {'fehler': 'beschaeftigt'}))
         self.assertEqual(ergebnis['erste'][0], 200)
+
+    def test_aufgegebene_frage_und_gleich_neu_gefragt(self):
+        """In der App „Auftrag beenden“ und gleich neu fragen: Die neue Frage wartet
+        kurz und wird beantwortet; eine aufgegebene, die noch wartet, kostet das
+        Modell nichts."""
+        freigabe = threading.Event()
+        fertig = {'art': 'fertig', 'raum': '', 'text': 'ok'}
+
+        def langsam(anfrage, anweisung):
+            freigabe.wait(5)
+            return fertig
+
+        def aufgeben(url, auftrag_id):
+            """Frage senden und die Verbindung ohne Antwort beenden."""
+            rechner, port = url.removeprefix('http://').split(':')
+            inhalt = json.dumps(beispiel(auftrag_id=auftrag_id)).encode('utf-8')
+            with socket.create_connection((rechner, int(port)), 5) as leitung:
+                leitung.sendall((f'POST /v1/entscheidung HTTP/1.1\r\nHost: x\r\n{CODE_KOPF}: {CODE}'
+                                 f'\r\nContent-Length: {len(inhalt)}\r\n\r\n').encode() + inhalt)
+                time.sleep(0.3)
+
+        modell = Skript(langsam, fertig, fertig)
+        dienst = Dienst(modell, CODE, protokoll=None)
+        with Laufend(dienst) as laufend:
+            aufgeben(laufend.url, 'erste')      # läuft schon im Modell
+            aufgeben(laufend.url, 'zweite')     # wartet noch
+            ergebnis = {}
+            faden = threading.Thread(target=lambda: ergebnis.update(
+                dritte=laufend.frage('/v1/entscheidung', beispiel(auftrag_id='dritte'))))
+            faden.start()
+            time.sleep(0.5)
+            self.assertEqual(ergebnis, {}, 'Die dritte Frage wartet, statt abgewiesen zu werden')
+            freigabe.set()
+            faden.join(5)
+        self.assertEqual(ergebnis['dritte'][0], 200)
+        self.assertEqual(ergebnis['dritte'][1]['auftrag_id'], 'dritte')
+        self.assertEqual(ergebnis['dritte'][1]['art'], 'fertig')
+        self.assertEqual(len(modell.anweisungen), 2, 'Die zweite Frage kam nie beim Modell an')
 
 
 class CodeUndStartTest(unittest.TestCase):
