@@ -110,6 +110,21 @@ class GenanntTest(unittest.TestCase):
         self.assertEqual(probe(BETRIEB, 'Fahr ins Bad', 'Bad oben',
                                [frage('Oben oder unten?', 'unten')]), 'Meinst du „Bad unten“?')
 
+    def test_die_antwort_gilt_nicht_die_auswahl_in_der_frage(self):
+        for text in ('Welches Bad, oben oder unten?',
+                     'Welchen Raum meinst du: „Bad oben“ oder „Bad unten“?'):
+            verlauf = [frage(text, 'unten')]
+            with self.subTest(frage=text):
+                self.assertEqual(probe(BETRIEB, 'Fahr ins Bad', 'Bad unten', verlauf), 'genannt')
+                self.assertEqual(probe(BETRIEB, 'Fahr ins Bad', 'Bad oben', verlauf),
+                                 'Meinst du „Bad unten“?')
+        wahl = [frage('Welchen Raum meinst du: „Büro 1“ oder „Büro 2“?', '2')]
+        self.assertEqual(probe(BETRIEB, 'Fahr ins Büro', 'Büro 2', wahl), 'genannt')
+        self.assertEqual(probe(BETRIEB, 'Fahr ins Büro', 'Büro 1', wahl), 'Meinst du „Büro 2“?')
+        # „das zweite“ nennt keinen Raum; der Vorschlag steht ja noch zur Bestätigung.
+        wahl = [frage('Welchen Raum meinst du: „Büro 1“ oder „Büro 2“?', 'das zweite')]
+        self.assertEqual(probe(BETRIEB, 'Fahr ins Büro', 'Büro 2', wahl), 'genannt')
+
     def test_worte_und_tippfehler(self):
         self.assertEqual(worte('Gäste-WC, Büro 2 & Straße'),
                          ['gaeste', 'wc', 'buero', '2', 'strasse'])

@@ -13,7 +13,8 @@ Als genannt gilt ein Raum, wenn
 - ein Teil davon, den kein anderer Raum trägt („WC“ für „Gäste-WC“, „Mias
   Zimmer“ für „Kinderzimmer Mia“), oder
 - der Auftrag alle Räume meint („einmal in jeden Raum“), oder
-- eine beantwortete Rückfrage ihn beim Namen nannte.
+- eine Rückfrage ihn beim Namen nannte und die Antwort weder Nein sagt noch
+  selbst einen Raum nennt („ja“, „genau“).
 
 Kleine Tippfehler, „ue“ für „ü“ und „Badezimmer“ für „Bad“ sind erlaubt.
 Zahlen müssen stimmen: „Büro 3“ ist weder „Büro 1“ noch „Büro 2“.
@@ -111,9 +112,13 @@ def zur_wahl(anfrage: Anfrage, raum_id: str) -> Optional[List[Raum]]:
         return None
     verneint = False
     for s in beantwortet:
-        if _zusammenhaengend(worte(s.frage), raum.name):
-            verneint = worte(s.antwort)[:1] and worte(s.antwort)[0] in _NEIN
-            if not verneint:
+        antwort = worte(s.antwort)
+        if antwort and _zusammenhaengend(worte(s.frage), raum.name):
+            verneint = antwort[0] in _NEIN
+            # „Oben oder unten?“ – „unten“: Nennt die Antwort selbst einen
+            # Raum, gilt sie und nicht, was in der Frage zur Wahl stand.
+            nennt_selbst = any(_fundstellen(antwort, r.name)[0] for r in anfrage.raeume)
+            if not verneint and not nennt_selbst:
                 return None
 
     funde: Dict[str, Tuple[FrozenSet[int], bool]] = {
