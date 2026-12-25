@@ -6,18 +6,77 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.3).
 
 Zwei Dinge, unabhängig voneinander, beide ohne Roboter:
 
-1. **Neue App aufs iPhone** (Branch `claude/ki-auftraege`) und
+1. **P-1 am KI-Rechner:** Der lokale Agent arbeitet [AUFTRAG.md](AUFTRAG.md)
+   ab. Christopher gibt den Bericht in die Cloud-Sitzung und entscheidet mit
+   Zahlen, welches Modell die App berät.
+2. **Neue App-Version aufs iPhone** (Branch `claude/ki-auftraege`) und
    ausprobieren. Ohne Roboter geht das mit dem Mac als Gegenstelle:
    [README der App](../ios/Robotersteuerung/README.md), Abschnitt
    „Raumfahrt und „Auftrag in Worten“ ohne Roboter“.
-2. **P-1 am KI-Rechner:** `ollama list` und `nvidia-smi` ansehen, dann den
-   Fallsatz mit den vorhandenen lokalen Modellen auswerten (Befehle in der
-   [README](README.md), Abschnitt „Auf dem KI-Rechner“). Danach entscheidet
-   Christopher mit Zahlen, ob ein lokales Modell reicht oder Claude (nur
-   Text) dazukommt.
 
 Danach **P-2, Teil 2**: dieselbe Kette am Roboter ohne Antrieb (KONZEPT 9).
 Das braucht einen eigenen Auftrag; am Roboter läuft immer nur einer.
+
+## 25.12.2026: P-1 vorbereitet – ein Befehl misst alle Modelle, die KI rät nicht mehr
+
+Christophers „ja“ auf die Frage, ob der Modellvergleich als Auftrag für den
+lokalen Agenten vorbereitet werden soll.
+
+**Gebaut:**
+
+- [AUFTRAG.md](AUFTRAG.md) führt den lokalen Agenten durch;
+  `werkzeuge/modelle_vergleichen.py` misst mit einem Befehl alle passenden
+  Modelle in Ollama und schreibt einen Bericht mit Empfehlung.
+- **Namensprobe** im Auftragsdienst (KONZEPT 6.1): Schlägt die KI einen Raum
+  vor, den der Auftrag nicht nennt, fragt der Dienst nach. Vertrag und App
+  sind unverändert.
+- Messlatte vor der Messung geschärft (KONZEPT 8): 141 Fälle, davon 80 Sätze
+  von zwei Schreibern ohne Kenntnis des Codes; neues Kriterium K6 (Raum fehlt
+  oder ist unklar: nie ein Fahrvorschlag); eine unbrauchbare Antwort zählt nie
+  als richtig.
+
+**Vorab gemessen** in der Cloud mit echtem Ollama 0.32.15, nur auf dem
+Prozessor, Nachdenken aus. Es zählt nur, was richtig war, nicht die Zeit:
+
+| Modell | Fälle | ohne Namensprobe | mit Namensprobe |
+|---|---|---|---|
+| `qwen3.5:9b` | erste 59 | 50 richtig, 8-mal falscher Raum | 58 richtig, nie falscher Raum |
+| `qwen3.5:9b` | erste 61, Raumliste umgedreht | – | 60 richtig, nie falscher Raum |
+| `qwen3.5:9b` | 40 klare Sätze der fremden Schreiber | – | 29 richtig, 11-mal unnötig nachgefragt, nie falscher Raum |
+| `qwen3.5:9b` | 40 fremde Sätze, Raum fehlt oder ist unklar | – | 40 richtig; 11-mal wollte es raten, jedes Mal abgefangen |
+| `qwen2.5:7b` | erste 59 | 45 richtig | 50 richtig, fährt bei „Hol mir …“ los |
+
+`qwen3.5:9b` liegt schon auf dem KI-Rechner. Fehlt der Raum in der Liste, riet
+es in 8 von 10 Fällen („Fahr ins Gästezimmer“ → „Gäste-WC“); das fängt jetzt
+die Namensprobe ab. Bei verschachtelten Sätzen fragt es öfter unnötig nach
+(„Soll ich zuerst in den Hobbyraum fahren?“); ein „ja“ darauf wirkte in 8 von
+8 Fällen.
+
+Über alle 141 Fälle sind das 129 richtige (91 %), knapp über der Grenze von
+90 %. Ob es sie am KI-Rechner in beiden Runden hält, ist offen; sonst nennt
+Schritt 4 des Auftrags zwei größere Modelle.
+
+**Geprüft:**
+
+- Namensprobe ohne Modell an 40 vorher nie angesehenen Sätzen: 2 Fehler, beide
+  behoben (die erste Fassung machte dort 10). 153 übliche Raumnamen
+  gegeneinander: keiner für den anderen gehalten. 24 000 zufällige Tippfehler:
+  89 % erkannt, sonst eine Rückfrage; der falsche Raum ging in 0,2 % durch,
+  nur bei fast gleichen Namen.
+- 90 Tests des Dienstes. App und Dienst prüfen den neuen Weg an gemeinsamen
+  Beispielen; die App selbst ist unverändert (GitHub-Lauf 51767300895,
+  Stand `339e9eba`: 215 App-Tests mit iOS 26.5 und iOS 18.5, vier
+  Bedienabläufe mit iOS 26.5).
+- Schritt 1 des Auftrags in einem frischen Klon; das Werkzeug mit echtem
+  Ollama und zwei Modellen an fünf Fällen.
+
+**Nicht geprüft:** der KI-Rechner selbst und damit die Antwortzeiten; die
+beiden Modelle aus Schritt 4 des Auftrags; noch hat kein Mensch dem Dienst
+einen Auftrag gegeben.
+
+**Am Roboter:** nichts geändert, nichts gestartet.
+
+**Rückfall:** Dienst beenden; die App arbeitet dann wie ohne KI.
 
 ## 25.12.2026: Entscheidung – Räume beschriftet immer ein Mensch
 
