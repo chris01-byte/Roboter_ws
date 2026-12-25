@@ -3,6 +3,8 @@ import unittest
 
 from hilfe import Skript
 
+from fallsatz_auswerten import RAUM_UNKLAR, fallsatz_laden
+
 from auftrag.entscheider import entscheide
 from auftrag.namensprobe import abstand, bestaetigt, rueckfrage, worte, zur_wahl
 from auftrag.vertrag import MAX_TEXT_ZEICHEN, anfrage_lesen
@@ -13,6 +15,9 @@ BETRIEB = ['Werkstatt', 'Lager', 'Büro 1', 'Büro 2', 'Bad oben', 'Bad unten']
 KLEIN = ['Wohnküche', 'Schlafraum', 'Bad']
 EIGEN = ['Zimmer 1', 'Zimmer 2', 'Zimmer 3', 'Oma', 'Kabuff', 'Flur']
 VERSCHACHTELT = ['Büro', 'Büro 2', 'Bad', 'Bad oben', 'Gäste']
+ETAGEN = ['WC EG', 'Bad DG', 'Gäste/Büro', 'Kinderzimmer 1', 'Wohn-/Esszimmer', 'HWR', 'Roter Salon']
+KAMMERN = ['Küche', 'Waschküche', 'Speisekammer', 'Rumpelkammer', 'Esszimmer', 'Elternschlafzimmer',
+           'Zimmer Marie', 'Bad oben', 'Garten']
 
 
 def frage(text, antwort, schritt=1):
@@ -58,7 +63,23 @@ class GenanntTest(unittest.TestCase):
                 (VERSCHACHTELT, 'Fahr erst ins Büro, dann ins Büro 2', 'Büro'),
                 (VERSCHACHTELT, 'Fahr ins Büro 2', 'Büro 2'),
                 (VERSCHACHTELT, 'Fahr ins Bad', 'Bad'),
-                (VERSCHACHTELT, 'Ab ins Gästezimmer', 'Gäste')):
+                (VERSCHACHTELT, 'Ab ins Gästezimmer', 'Gäste'),
+                # Beugung, Zusammenschreibung, Zahlworte, Gleichbedeutendes
+                (KAMMERN, 'Fahr mal bitte in die Wasch Küche', 'Waschküche'),
+                (KAMMERN, 'Ich brauch dich im Schlafzimmer von den Eltern', 'Elternschlafzimmer'),
+                (KAMMERN, 'Fahr ins obere Badezimmer', 'Bad oben'),
+                (KAMMERN, 'Düs mal hoch in Maries Zimmer', 'Zimmer Marie'),
+                (KAMMERN, 'fahr in den gartn', 'Garten'),
+                (FAMILIE, 'Fahr zum Gästeklo', 'Gäste-WC'),
+                (FAMILIE, 'Fahr in beide Kinderzimmer', 'Kinderzimmer Ben'),
+                (BETRIEB, 'fahr ins zweite buero', 'Büro 2'),
+                (ETAGEN, 'Runter zum Klo im Erdgeschoss', 'WC EG'),
+                (ETAGEN, 'Fahr in den Hauswirtschaftsraum', 'HWR'),
+                (ETAGEN, 'Fahr ins Wohnzimmer', 'Wohn-/Esszimmer'),
+                (ETAGEN, 'ab ins buero mit dir', 'Gäste/Büro'),
+                (ETAGEN, 'Fahr nach unten ins Büro', 'Gäste/Büro'),
+                (ETAGEN, 'Fahr ins Büro, in die Küche und zurück', 'Gäste/Büro'),
+                (ETAGEN, 'Fahr in den roten Salon', 'Roter Salon')):
             with self.subTest(auftrag=auftrag, raum=raum):
                 self.assertEqual(probe(raeume, auftrag, raum), 'genannt')
 
@@ -71,7 +92,25 @@ class GenanntTest(unittest.TestCase):
                 (KLEIN, 'Fahr ins Arbeitszimmer', 'Schlafraum'),
                 (FAMILIE, 'Fahr ins Gästezimmer', 'Gäste-WC'),
                 (FAMILIE, 'Fahr zu Toms Zimmer', 'Kinderzimmer Mia'),
-                (EIGEN, 'Fahr ins Schlafzimmer', 'Oma')):
+                (EIGEN, 'Fahr ins Schlafzimmer', 'Oma'),
+                # Klingt ähnlich, ist es aber nicht
+                (KAMMERN, 'Kannst du mal eben kommen', 'Bad oben'),
+                (KAMMERN, 'Es ist spät, fahr mal los', 'Esszimmer'),
+                (KAMMERN, 'Fahr schon mal vor, wir essen gleich', 'Esszimmer'),
+                (KAMMERN, 'Fahr ins Lesezimmer', 'Esszimmer'),
+                (KAMMERN, 'Fahr ins Speisezimmer', 'Speisekammer'),
+                (KAMMERN, 'Ich will nicht warten, fahr los', 'Garten'),
+                (KAMMERN, 'Fahr nach oben', 'Bad oben'),
+                (HAUS, 'Ich will baden, fahr schon mal vor', 'Bad'),
+                # Ein Zusatz, den der Name nicht kennt
+                (ETAGEN, 'Fahr ins Bad im Keller', 'Bad DG'),
+                (ETAGEN, 'Fahr ins Bad unten', 'Bad DG'),
+                (ETAGEN, 'Fahr in den blauen Salon', 'Roter Salon'),
+                (ETAGEN, 'Fahr ins Kinderzimmer drei', 'Kinderzimmer 1'),
+                (ETAGEN, 'Fahr in Toms Kinderzimmer', 'Kinderzimmer 1'),
+                (ETAGEN, 'Fahr ins Gäste-WC', 'Gäste/Büro'),
+                (KAMMERN, 'Fahr ins Zimmer Lena', 'Zimmer Marie'),
+                (KAMMERN, 'Fahr in den Raum neben der Küche', 'Küche')):
             with self.subTest(auftrag=auftrag, raum=raum):
                 self.assertEqual(probe(raeume, auftrag, raum),
                                  f'Meinst du „{raum}“? Dieser Name steht nicht in deinem Auftrag.')
@@ -84,11 +123,20 @@ class GenanntTest(unittest.TestCase):
                          'Welchen Raum meinst du: „Bad oben“ oder „Bad unten“?')
         # Auch wenn das Modell ganz woanders hinwollte.
         self.assertEqual(probe(BETRIEB, 'Fahr ins Büro', 'Lager'), beide)
+        # Die Zahl gehört nicht zum Büro.
+        self.assertEqual(probe(BETRIEB, 'Fahr als erstes ins Büro', 'Büro 1'), beide)
+        self.assertEqual(probe(KAMMERN, 'Fahr in die Kammer', 'Küche'),
+                         'Welchen Raum meinst du: „Speisekammer“ oder „Rumpelkammer“?')
+        self.assertEqual(probe(['Waschkeller', 'Hobbyraum Keller'], 'Ab in den Keller',
+                               'Hobbyraum Keller'),
+                         'Welchen Raum meinst du: „Waschkeller“ oder „Hobbyraum Keller“?')
 
     def test_ein_anderer_raum_steht_genau_da(self):
         self.assertEqual(probe(HAUS, 'Fahr in die Küche', 'Bad'), 'Meinst du „Küche“?')
         self.assertEqual(probe(VERSCHACHTELT, 'Fahr ins Büro 2', 'Büro'), 'Meinst du „Büro 2“?')
         self.assertEqual(probe(VERSCHACHTELT, 'Fahr ins Bad', 'Bad oben'), 'Meinst du „Bad“?')
+        self.assertEqual(probe(KAMMERN, 'Fahr in die Wasch Küche', 'Küche'),
+                         'Meinst du „Waschküche“?')
         # Im Bad war er schon; nach der Garage zu fragen, führt nicht zurück.
         war_im_bad = [{'schritt': 1, 'art': 'fahre', 'raum_id': 'r2', 'ergebnis': 'angekommen',
                        'meldung': ''}]
@@ -137,6 +185,7 @@ class GenanntTest(unittest.TestCase):
                 (FAMILIE, einer, 'ja', 'Gäste-WC'),
                 (FAMILIE, einer, 'Ja, bitte.', 'Gäste-WC'),
                 (FAMILIE, einer, 'genau, ins WC', 'Gäste-WC'),
+                (BETRIEB, 'Meinst du „Bad oben“?', 'ja, das Bad', 'Bad oben'),
                 (FAMILIE, kinder, 'das von Ben', 'Kinderzimmer Ben'),
                 (FAMILIE, kinder, 'Mia', 'Kinderzimmer Mia'),
                 (BETRIEB, buero, '2', 'Büro 2'),
@@ -162,8 +211,10 @@ class GenanntTest(unittest.TestCase):
         self.assertIsNone(bestaetigt(anfrage(FAMILIE, 'Fahr ins Gäste-WC')))
 
     def test_worte_und_tippfehler(self):
-        self.assertEqual(worte('Gäste-WC, Büro 2 & Straße'),
+        self.assertEqual(worte('Gäste-WC, Büro2 & Straße'),
                          ['gaeste', 'wc', 'buero', '2', 'strasse'])
+        self.assertEqual(worte('Wohn- und Esszimmer, Gästetoilette, drittes OG'),
+                         ['wohnzimmer', 'esszimmer', 'gaeste', 'wc', '3', 'og'])
         self.assertEqual([abstand('kueche', x) for x in ('kueche', 'kuehce', 'kuche', 'kuechen')],
                          [0, 1, 1, 1])
         self.assertEqual(abstand('', 'abc'), 3)
@@ -173,6 +224,22 @@ class GenanntTest(unittest.TestCase):
         text = probe(lang, 'Fahr ins Zimmer', lang[0])
         self.assertLessEqual(len(text), MAX_TEXT_ZEICHEN)
         self.assertIn(f'„{lang[1]}“', text)
+
+
+class FremdeSaetzeTest(unittest.TestCase):
+    """Sätze im Fallsatz, die jemand ohne Kenntnis dieses Codes geschrieben hat."""
+
+    def test_was_genannt_ist_geht_durch_und_geraten_wird_nie(self):
+        unnoetig, durchgelassen = [], []
+        for fall in fallsatz_laden():
+            a = fall.anfrage
+            if fall.kategorie == 'umgangssprache':
+                unnoetig += [fall.id for r in fall.erlaubte_raeume if zur_wahl(a, r) is not None]
+            elif fall.kategorie in RAUM_UNKLAR and 'fahre' not in fall.erlaubte_arten:
+                durchgelassen += [(fall.id, r.name) for r in a.raeume if zur_wahl(a, r.id) is None]
+        # „radlkeller“ für „Fahrradkeller“: Diese Mundart kennt die Probe nicht.
+        self.assertEqual(unnoetig, ['f74'])
+        self.assertEqual(durchgelassen, [])
 
 
 class ImDienstTest(unittest.TestCase):
