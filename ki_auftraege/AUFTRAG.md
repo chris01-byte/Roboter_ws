@@ -61,24 +61,34 @@ nvidia-smi
 - **Liegt nur etwas im Speicher, ohne zu rechnen**, ist das in Ordnung,
   solange etwa 12 GB frei sind. Sind es weniger, nenne Christopher das
   Programm und frage, ob er es selbst beenden möchte.
+- Reicht der Platz nicht, legt Ollama ein ungenutztes Modell selbst aus dem
+  Speicher ab und lädt es beim nächsten Gebrauch wieder. Das ist kein Fehler.
 - Antwortet Ollama nicht, anhalten und berichten.
 
 ## Schritt 3: Messen, was schon da ist
 
+Das kann länger dauern, als du einen einzelnen Befehl laufen lassen darfst.
+Deshalb im Hintergrund und mit Protokoll:
+
 ```bash
-cd ~/roboter_ws_auftraege
-python3 ki_auftraege/werkzeuge/modelle_vergleichen.py
+mkdir -p ~/ki_auftraege_p1 && cd ~/roboter_ws_auftraege
+nohup python3 -u ki_auftraege/werkzeuge/modelle_vergleichen.py > ~/ki_auftraege_p1/lauf.log 2>&1 &
+```
+
+Sieh alle paar Minuten nach, ohne etwas anderes zu starten:
+
+```bash
+tail -n 3 ~/ki_auftraege_p1/lauf.log; pgrep -f '[m]odelle_vergleichen.py' || echo fertig
 ```
 
 Das Werkzeug misst nacheinander alle Sprachmodelle, die in Ollama liegen und
-auf die Grafikkarte passen, und zeigt den Fortschritt. Was es selbst geladen
-hat, entlädt es danach wieder. Bricht es ab, starte denselben Befehl noch
-einmal; fertige Runden bleiben. Scheitert ein einzelnes Modell oder ist es
-viel zu langsam, geht es mit dem nächsten weiter; das steht dann im Bericht.
+auf die Grafikkarte passen. Was es selbst geladen hat, entlädt es danach
+wieder. Bricht es ab, starte denselben Befehl noch einmal; fertige Runden
+bleiben. Scheitert ein einzelnes Modell oder ist es viel zu langsam, geht es
+mit dem nächsten weiter; das steht dann im Bericht.
 
-Am Ende steht `Empfehlung: …` oder `Kein Modell erfüllt alle Kriterien.` Der
-Rückgabewert 1 heißt nur, dass keines alles erfüllt. Das ist ein Ergebnis,
-kein Fehler.
+Am Ende von `lauf.log` steht `Empfehlung: …` oder `Kein Modell erfüllt alle
+Kriterien.` Auch das Zweite ist ein Ergebnis und kein Fehler.
 
 ## Schritt 4: Nur wenn keines alles erfüllt
 
