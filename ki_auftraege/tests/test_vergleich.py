@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -167,10 +168,21 @@ class VergleichTest(unittest.TestCase):
         self.assertIn('- defekt: http_500: zu wenig Speicher', text)
         self.assertIn('| 50 % |', text)
 
+    KARTE = {'name': 'Prüfkarte', 'gesamt_gb': 24.0, 'belegt_gb': 1.0}
+
+    def test_warnung_nur_wenn_die_karte_nicht_gereicht_hat(self):
+        for anteil, gewarnt in ((0.92, False), (0.6, True)):
+            with self.subTest(anteil=anteil), OllamaAttrappe(modelle=('eins',)) as ollama, \
+                    mock.patch.object(mv, 'grafikkarte', lambda: self.KARTE):
+                ollama.auf_karte = anteil
+                ollama.antworte = Allwissend(self.faelle)
+                self.lauf(ollama, '--runden', '1')
+                self.assertEqual('**Achtung:**' in self.bericht(), gewarnt)
+            shutil.rmtree(self.ablage)
+
     def test_viel_zu_langsam_auf_der_karte_bricht_ab(self):
-        karte = {'name': 'Prüfkarte', 'gesamt_gb': 24.0, 'belegt_gb': 1.0}
         with OllamaAttrappe(modelle=('lahm',)) as ollama, \
-                mock.patch.object(mv, 'grafikkarte', lambda: karte), \
+                mock.patch.object(mv, 'grafikkarte', lambda: self.KARTE), \
                 mock.patch.object(mv, 'ZU_LANGSAM_S', 0.0):
             ollama.antworte = Allwissend(self.faelle)
             ausgang, ausgabe = self.lauf(ollama)

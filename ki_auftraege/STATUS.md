@@ -63,7 +63,7 @@ Schritt 4 des Auftrags zwei größere Modelle.
   gegeneinander: keiner für den anderen gehalten. 24 000 zufällige Tippfehler:
   89 % erkannt, sonst eine Rückfrage; der falsche Raum ging in 0,2 % durch,
   nur bei fast gleichen Namen.
-- 90 Tests des Dienstes. App und Dienst prüfen den neuen Weg an gemeinsamen
+- 91 Tests des Dienstes. App und Dienst prüfen den neuen Weg an gemeinsamen
   Beispielen; die App selbst ist unverändert (GitHub-Lauf 51767300895,
   Stand `339e9eba`: 215 App-Tests mit iOS 26.5 und iOS 18.5, vier
   Bedienabläufe mit iOS 26.5).

@@ -61,6 +61,9 @@ STANDARD_ABLAGE = Path('~/ki_auftraege_p1')
 ZEITGRENZE_LADEN_S = 300.0
 # Dreimal so lange wie erlaubt (K5): Das holt es nicht mehr auf.
 ZU_LANGSAM_S = 3 * fa.ZIEL_ANTWORTZEIT_S
+# Ein Teil (die Worttabelle, knapp ein Zehntel) bleibt immer im normalen
+# Speicher. Erst darunter hat die Karte nicht gereicht.
+GANZ_AUF_DER_KARTE = 0.85
 RUNDEN = {'1': 'Raumliste wie im Fallsatz', '2': 'Raumliste umgedreht'}
 KRITERIEN = {
     'K1': 'nur Räume aus der Liste',
@@ -375,10 +378,11 @@ def bericht(daten: dict, faelle: List[fa.Fall], runden: List[str]) -> str:
                '„Laden“: einmal, wenn das Modell nicht im Speicher liegt.',
                '']
     teilweise = [n for n, s in vollstaendig.items()
-                 if s.get('anteil_grafikkarte') is not None and s['anteil_grafikkarte'] < 0.999]
+                 if s.get('anteil_grafikkarte') is not None
+                 and s['anteil_grafikkarte'] < GANZ_AUF_DER_KARTE]
     if karte and teilweise:
-        zeilen += ['**Achtung:** Diese Modelle lagen nicht ganz auf der Grafikkarte; ihre '
-                   'Zeiten sind zu schlecht: ' + ', '.join(teilweise) + '.', '']
+        zeilen += ['**Achtung:** Für diese Modelle reichte der freie Speicher der Grafikkarte '
+                   'nicht; ihre Zeiten sind zu schlecht: ' + ', '.join(teilweise) + '.', '']
 
     offen = [f'{n}: {s.get("fehler") or "nicht fertig gemessen"}'
              for n, s in daten['modelle'].items() if n not in vollstaendig]

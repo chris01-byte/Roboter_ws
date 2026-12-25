@@ -122,7 +122,7 @@ Modelle bleiben liegen.
 ## Fertig ist der Auftrag, wenn
 
 - der Bericht im Chat steht und mindestens ein Modell vollständig gemessen
-  ist (beide Runden, ganz auf der Grafikkarte), oder klar gesagt ist, woran
+  ist (beide Runden, ohne „Achtung“ im Bericht), oder klar gesagt ist, woran
   es hing;
 - kein Programm von dir mehr läuft.
 
