@@ -109,7 +109,9 @@ Auftrag nennt; archivierte Aufträge nicht fortsetzen. Einmalige Ausnahme vom se
 K-7, vier kleine Verbesserungen, nur in der Cloud gebaut und in der Simulation geprüft
 (KONZEPT 10.48, 2.53). Am Roboter liegt weiter der Stand von K-6x. **Seit 25.12.2026
 gibt es einen Auftrag, K-7 dort zu bauen, zu prüfen und zu fahren** (in `AUFTRAG.md` als
-K-6y, KONZEPT 10.49); Antrieb erst nach Freigabe vor Ort, nicht durch die Küchentür.
+K-6y, KONZEPT 10.49, 10.50); Antrieb erst nach Freigabe vor Ort. Seit an der
+Küchenschwelle eine Rampe liegt, führt jede Fahrt durch die Küchentür, nicht in Bad oder
+Schlafzimmer.
 **Neu seit 24.12.2026: Linie „OAK – Gegenstände finden und anfahren“** in eigener
 Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Zweig
 `claude/ki-sehen-s2`) und führt ihren Stand dort. Sie ändert die eingefrorene

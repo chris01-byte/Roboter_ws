@@ -662,4 +662,5 @@ können wir auf diesem guten Stand erst einmal einfrieren.“
   Cloud („Du Darfst die vier Punkte an der Software noch ändern“, KONZEPT 10.48). Am
   Roboter ändert sich dadurch nichts; für den ersten Realtest gilt §9.
 - **25.12.2026:** Für den einen Auftrag, K-7 am Roboter zu bauen, zu prüfen und zu fahren,
-  aufgehoben (KONZEPT 10.49).
+  aufgehoben (KONZEPT 10.49). An der Küchenschwelle liegt jetzt eine Rampe des
+  Projektinhabers; ob sie genügt, zeigt dieser Auftrag (10.50).

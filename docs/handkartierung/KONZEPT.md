@@ -4746,7 +4746,9 @@ nichts.
   ohne Antrieb, dann nach Freigabe vor Ort zwölf Fahrten zwischen Labor, Wohnzimmer und
   Flur. Jede Runde aus sechs Fahrten führt achtmal durch die beiden Türen, an denen K-7.1
   wirken kann (0,75 und 0,73 m).
-- **Nicht durch die Küchentür** (10.46), nicht Bad, nicht Schlafzimmer.
+- **Nicht durch die Küchentür** (10.46), nicht Bad, nicht Schlafzimmer. *Am selben Tag
+  geändert, bevor etwas gestartet war: Jede Fahrt führt jetzt durch die Küchentür (10.50).
+  Fahrtenfolge, Fragen nach Hilfe und Probe unten gehören zur ersten Fassung.*
 - **Was die Sitzung zeigen kann:** ob der Stand unter Humble läuft und ob nichts schlechter
   geworden ist. Der Fall von K-7.1 ist selten, und K-7.2 wirkt nur bei einer Klemme: Kommt
   beides nicht vor, ist es am Roboter weiter unbelegt.
@@ -4843,3 +4845,71 @@ was sich dadurch geändert hat:
 - „Nie zusammen gelaufen“ war zu stark: Handkarte, Raum und Raumfahrt liefen
   am 15./16.08. in einem Zimmer zusammen.
 - Die Zahl „28 von 32“ stand ohne Quelle; jetzt mit Herleitung.
+
+### 10.50 Entscheidung: Rampe an der Küchenschwelle, K-7 fährt durch die Küchentür (25.12.2026)
+
+**Christopher** (wörtlich): „Amadeus kann jetzt doch in die Küche fahren, da ich mit dem
+Gummi eine kleine Rampe über die Schwelle gebaut habe. Dazu müsstest du den Auftrag etwas
+umändern, bevor ich ihn starte.“ Der Auftrag aus 10.49 war noch nicht gestartet.
+
+- **Fahrten:** weiter zwölf, aber jede einmal durch die Küchentür: zweimal Küche, Wohnzimmer,
+  Küche, Flur, Küche, Labor. Die Türen von Labor und Wohnzimmer (K-7.1) kommen je viermal vor.
+  K-7.2 kann sich jetzt zeigen, denn geklemmt hat er bisher fast nur an der Küchentür.
+- **Zuerst die Rampe von Hand:** dreimal hinein, dreimal hinaus, ohne Anheben, während der
+  Agent baut. In 10.46 standen zehnmal; dreimal genügt, weil danach jede Fahrt die Rampe
+  wieder prüft. Klappt es nicht, fährt nichts.
+- **Nicht gemessen:** Höhe und Länge der Rampe, und ob die Antriebsräder auf ihr genug Last
+  behalten. Von Hand geschoben merkt man das nicht; das zeigt erst die erste Fahrt.
+- **Gezählt wird wie in 10.45, neu bei null:** Eine Durchfahrt zählt nur, wenn er sie allein
+  schafft. Die zwölf sind der Anfang der neuen Reihe von 30. Mag Christopher weiterfahren,
+  geht es am selben Tag weiter, höchstens bis 30. Schluss ist nach der dritten Fahrt „nicht“:
+  An der Küchentür wären 28 von 30 dann nicht mehr zu erreichen, und liegt es an etwas
+  anderem, muss das zuerst geklärt werden.
+- **Lehren aus K-6x:** Dort zählten acht angehobene Durchfahrten zuerst als „geschafft“, weil
+  Christopher das Anheben nicht von sich aus erwähnte. Jetzt sagt der Agent nach jeder Fahrt:
+  nur weitertippen, wenn Amadeus es ohne Hilfe geschafft hat. Nach der ersten Fahrt hinein und
+  der ersten hinaus fragt er und wartet, am Ende fragt er nach den Nummern. Und der nächste
+  Raum richtet sich nach Amadeus' Platz: von draußen immer Küche, aus der Küche der Reihe nach
+  Wohnzimmer, Flur, Labor.
+- **Hilfe an der Rampe hat Folgen:** Wer ihn dort anhebt, während er fährt, hat drehende Räder in
+  der Hand, und er fährt von selbst weiter. Darum endet der Start dann, und die Rampe wird
+  gerichtet, auch wenn die Fahrt ankam.
+- **Die Sperre ist kürzer offen:** Das Datum der Freigabe steht nur noch während eines Starts
+  mit Antrieb in der Überschrift, nicht mehr bis zum Ende der Sitzung.
+- **Gegenüber K-6x sind an dieser Tür zwei Dinge neu,** die Rampe und K-7.2. K-7.2 wirkt nur
+  bei einer Klemme und steht dann im Protokoll; ohne Klemme zeigt die Reihe allein die Rampe.
+- **Probe in der Simulation** (25.12.2026, Laborkarte, dieselben zwölf Fahrten in einem Start,
+  Stand K-7, mit künstlichem Rutschen: in jeder Durchfahrt 2 cm hin und 2 cm zurück, dazu viermal
+  6 cm gut einen halben Meter vor der Tür): **zwölf von zwölf angekommen**, 38 Minuten, keine
+  Berührung, kleinster Abstand 2,7 cm, je Fahrt 85 bis 295 s. Zweimal klemmte er in der
+  Küchentür. Einmal setzte er 22 cm zurück und fuhr versetzt neu an. Beim anderen Mal durfte er
+  nicht zurück, weil der eben überstrichene Rückweg zu kurz war (10.44); beim sechsten Anlauf,
+  rund 50 s nach der ersten Klemme, kam er durch. Vor der Wohnzimmertür wartete er einmal 21 s.
+  Die Auswertung des Auftrags lief an der Aufzeichnung dieser Probe. **Die Rampe selbst kommt in
+  der Simulation nicht vor.**
+- **Zweimal gegengelesen** (unabhängig, mit dem Bericht K-6x daneben): 15 und 10 Punkte, fast
+  alle eingearbeitet, darunter die Fragen nach Hilfe, ihre Folgen an der Rampe, die kürzer offene
+  Sperre und kürzere Nachrichten an Christopher.
+- **Rückfall:** wie 10.49. Löst sich die Rampe oder endet eine Fahrt, weil er an ihr hängt,
+  hält der Auftrag an und lässt sie richten; beim zweiten Mal ist die Sitzung zu Ende.
+
+**Vorgemerkt, nicht beauftragt: gerades Verschieben bemerken.** Christopher (wörtlich): „Die
+Idee mit dem geraden Verschieben und 2 Laserbildern ist sehr gut, die können wir später
+einbauen.“ Heute merkt Amadeus nicht, wenn ihn jemand verschiebt, ohne ihn zu drehen (10.42),
+weil dann weder Kreisel noch Räder etwas melden. HomeMY rechnet die Strecke aus zwei
+Laserbildern aus, dem letzten davor und dem ersten danach, ohne Karte: Repository
+`chris01-byte/HomeMy`, `src/homemy_navigation/homemy_navigation/scan_pair.py` (laut der
+HomeMY-Session auf etwa 2 cm genau, nur in deren Simulation geprüft) und
+`src/homemy_l2/homemy_l2/scan.py`, Funktion `been_moved` (nur ja oder nein). Für Amadeus
+hieße das: Passt das Laserbild im Stand nur noch verschoben zum vorigen, gilt er als bewegt,
+wie heute schon nach einer Drehung, und prüft seinen Standort neu. **Vor dem Bau** an den
+Aufzeichnungen am Jetson nachrechnen: In den Pausen, in denen ihn niemand schob, darf es nie
+anschlagen, auch nicht, wenn jemand vorbeigeht. Gebaut wird erst, wenn Christopher dafür das
+Einfrieren (10.47) aufhebt.
+
+**Offen, kommt aus einer anderen Session:** Was der ESS23 tut, wenn die Datenleitung während
+der Fahrt ausfällt, ist an Amadeus nicht gemessen. Treiber und Tests nehmen an, dass er mit
+dem letzten Sollwert weiterdreht (2.47); dann hält ihn nur noch der Not-Halt am Gerät an.
+Christopher (wörtlich): „Die Motorprobe brauchst du nicht machen, die wird schon in einer
+anderen Session abgefragt und ausgewertet. Und wenn die Ergebnisse da sind, schicke ich sie
+dir.“ Bis dahin kein Auftrag dazu.

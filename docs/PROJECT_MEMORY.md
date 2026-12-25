@@ -3477,3 +3477,10 @@ nicht (Abstand, Zustand, Türbreite genau auf der Grenze). (3) **Ein Befund aus 
 falschen Modell kann selbst falsch sein.** Das minutenlange Stehen vor mittelbreiten Türen
 trat mit dem richtigen Antrieb nicht mehr auf; die Änderung blieb als Absicherung, ihr
 Nutzen ist aber kleiner als angekündigt, und so wurde es berichtet.
+
+**Nachtrag 25.12.2026 – Rampe an der Küchenschwelle** (Handkartierung, KONZEPT 10.50).
+Christopher hat mit dem Gummi eine kleine Rampe über die Schwelle gebaut; K-7 fährt darum
+jede seiner zwölf Fahrten durch die Küchentür. Ob die Rampe genügt, ist noch nicht geprüft.
+Für später vorgemerkt: gerades Verschieben mit zwei Laserbildern bemerken (Idee aus HomeMY).
+Offen und von einer anderen Session gemessen: ob die Motoren stehen bleiben, wenn die
+Datenleitung ausfällt; bis dahin gilt die Annahme, dass sie weiterdrehen.

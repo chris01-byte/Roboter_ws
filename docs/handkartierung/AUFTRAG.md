@@ -1,29 +1,36 @@
-# Aktueller Auftrag der Handkartierung: K-6y – Vier Verbesserungen vom 24.12.2026: neuer Build, Prüfung im Stand, dann zwölf Fahrten zwischen Labor, Wohnzimmer und Flur (mit Antrieb, Freigabe folgt vor Ort)
+# Aktueller Auftrag der Handkartierung: K-6y – Vier Verbesserungen vom 24.12.2026: neuer Build, Prüfung im Stand, dann zwölf Fahrten durch die Küchentür (mit Antrieb, Freigabe folgt vor Ort)
 
 **Christopher nennt diese Sitzung K-7.** In der Überschrift steht K-6y, weil das
 Startskript nur Aufträge der Stufe K-6 mit Antrieb fahren lässt. Ordner, Umgebung
 und Bericht heißen `k7`.
 
 **Diese Überschrift hält den Antrieb gesperrt.** Das Startskript lehnt jeden Start
-mit Antrieb ab, solange an ihrem Ende kein Datum einer Freigabe steht. Der Agent
-trägt es ein, sobald Christopher vor Ort „Fahrt freigegeben“ geschrieben hat
-(Schritt 5), und nimmt es am Ende der Sitzung immer wieder heraus (Schritt 11). Das
-ist die einzige Änderung an einer Datei des Repositorys, die dieser Auftrag erlaubt.
+mit Antrieb ab, solange an ihrem Ende kein Datum einer Freigabe steht. Der Agent trägt
+es erst direkt vor einem Start mit Antrieb ein (Schritt 7), und nur, wenn Christopher in
+dieser Sitzung „Fahrt freigegeben“ geschrieben hat. Gleich nach dem Ende jedes Starts nimmt
+er es wieder heraus (Schritt 11). Das ist die einzige Änderung an einer Datei des
+Repositorys, die dieser Auftrag erlaubt.
 
 **Festgehalten am 25.12.2026.** Christopher (wörtlich): „Schreibe mir den Prompt für
-K-7 für den lokalen Agenten“. Damit ist das Einfrieren (KONZEPT 10.47) für diesen
+K-7 für den lokalen Agenten“. Am selben Tag, bevor etwas gestartet war: „Amadeus kann
+jetzt doch in die Küche fahren, da ich mit dem Gummi eine kleine Rampe über die Schwelle
+gebaut habe. Dazu müsstest du den Auftrag etwas umändern, bevor ich ihn starte.“
+(KONZEPT 10.50). Damit ist das Einfrieren (KONZEPT 10.47) für diesen
 einen Auftrag aufgehoben: bauen, prüfen, fahren, nichts am Code ändern. **Eine Fahrt
 ist damit noch nicht freigegeben:** Das tut Christopher vor Ort auf Nachricht A,
 wörtlich mit Datum und Uhrzeit in den Bericht. Rahmen bleiben die Entscheidungen 10.6
 (präparierte Wohnung, keine Nahbereichssensoren), 10.7 (bei Verbindungsabriss nicht
 anhalten), 10.11 (nur der Laser), 10.12, 10.14 (allgemein bleiben), 10.15 (rückwärts
 nur, wo er eben gefahren ist), 10.18, 10.21, 10.24 (Schlafzimmer bleibt außen vor),
-10.42, 10.44 und 10.48. Er läuft auf dem **Jetson**, **mit neuem Build** (Release
-`k7-<STAMP>` mit `k7.env`; ältere Releases bleiben liegen).
+10.42, 10.44, 10.45 (Zählregel) und 10.48. Er läuft auf dem **Jetson**, **mit neuem
+Build** (Release `k7-<STAMP>` mit `k7.env`; ältere Releases bleiben liegen).
 
-**Nicht durch die Küchentür.** Mit dem Gummi kommen die kleinen Stützräder nicht über
-die Schwelle, und angehoben wird Amadeus bei laufendem Start nicht (KONZEPT 10.46).
-Auch Bad und Schlafzimmer bleiben außen vor.
+**Jede Fahrt führt durch die Küchentür, über die neue Rampe.** In K-6x kamen die kleinen
+Stützräder nicht über das Gummi auf der Schwelle, und Christopher hob Amadeus jedes Mal an.
+Ob er mit der Rampe allein hinüberkommt, weiß noch niemand: Zuerst rollt Christopher ihn von
+Hand darüber (Nachricht **P**), dann fährt er. **Angehoben, geschoben oder angefasst wird er
+bei laufendem Start nicht;** eine Durchfahrt zählt nur, wenn er sie allein schafft. Bad und
+Schlafzimmer bleiben außen vor.
 
 **Neu gegenüber K-6x** (KONZEPT 10.48, 2.53; geprüft nur in der Simulation):
 
@@ -39,7 +46,7 @@ Auch Bad und Schlafzimmer bleiben außen vor.
 Alles andere ist wie in K-6x, auch die Schalter. **Für Christopher heißt das:** Nach
 einem Halt fährt Amadeus von selbst weiter. Kennt er seinen Standort nicht, dreht er
 sich von selbst oder fährt höchstens 30 cm vor, auch gleich nach dem Start. Klemmt er
-an der Tür von Labor oder Wohnzimmer, setzt er **von selbst bis zu 24 cm gerade
+an der Tür von Küche, Labor oder Wohnzimmer, setzt er **von selbst bis zu 24 cm gerade
 zurück, und nach hinten sieht er nichts**.
 
 **Eine Regel für jeden Halt durch einen Menschen:** Nach NOT-AUS in der App, „Fahrt
@@ -53,58 +60,85 @@ Agent durch Deuten):
 1. Läuft der neue Stand unter Humble: Tests, Start ohne und mit Antrieb, „BEREIT“?
 2. Wie viele der zwölf Fahrten kommen an, ohne Hilfe und ohne Berührung, und wie lange
    dauert jede?
-3. Wie oft ging das Einparken vor einer Tür zuerst nicht („Ankunft am Parkpunkt nicht
+3. **Küchentür: Wie viele Durchfahrten schafft er allein**, hinein und hinaus, und wie viele
+   davon mit Zurücksetzen?
+4. Rampe: Wie weit rutscht er an der Schwelle zur Seite, und wie viel Weg zählen die Räder
+   dort zu viel? (K-6v und K-6w ohne Gummi: seitlich im Mittel 2,2 cm, Räder höchstens 49 cm
+   zu viel; K-6x mit Gummi und Anheben: 4,9 cm und 67 cm.)
+5. Wie oft ging das Einparken vor einer Tür zuerst nicht („Ankunft am Parkpunkt nicht
    frei“ oder „kein Platz zum Drehen davor“), und parkte er danach doch noch ein?
-4. Setzte er zurück, und endete eine Rückfahrt mit „anlauf“ (erwartet: nie)?
-5. Was brauchte nebenher Rechenzeit, und wie hoch war die Last?
-6. Wie lange braucht ein Richtungswechsel am Rad (K-6x: Median 0,45 s)?
+6. Setzte er zurück, und endete eine Rückfahrt mit „anlauf“ (erwartet: nie)?
+7. Was brauchte nebenher Rechenzeit, und wie hoch war die Last?
+8. Wie lange braucht ein Richtungswechsel am Rad (K-6x: Median 0,45 s)?
 
 | | |
 |---|---|
-| Plan | [KONZEPT.md](KONZEPT.md) 2.52, 2.53, 10.46 bis 10.49, [STATUS.md](STATUS.md), MASTERPLAN §11. Abweichung von §9.1 (eine Verhaltensänderung je Realtest): zwei seltene Änderungen zusammen, weil Christopher K-7 als ein Paket entschieden hat; im Protokoll sind sie getrennt zu erkennen |
+| Plan | [KONZEPT.md](KONZEPT.md) 2.52, 2.53, 10.45 bis 10.50, [STATUS.md](STATUS.md), MASTERPLAN §11. Abweichung von §9.1 (eine Verhaltensänderung je Realtest): zwei seltene Änderungen zusammen, weil Christopher K-7 als ein Paket entschieden hat; im Protokoll sind sie getrennt zu erkennen |
 | Istbasis | Branch `claude/blissful-pasteur-s1eivj`, mindestens der Commit, der diesen Auftrag enthält; gegenüber dem Build von K-6x (`45d8e82`) ist nur das Paket `robot_navigation` geändert. Am Jetson: Release `k6x-20261224_1111` mit `k6x.env` (bleibt unverändert, Vorlage für `k7.env`); Karte `wohnung/20261207T140133130753Z-2a35c5c2672e`; Fahrziele wie in K-6x |
-| Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k7.md` mit der Tabelle der Fahrten, der ganzen Ausgabe der Auswertung und den Antworten auf die Fragen 1 bis 6 |
-| Nicht-Ziele | keine Änderung an Code, Parametern oder vorhandenen env-Dateien und Releases (einzige Ausnahme: das Datum in der Überschrift); kein Start mit Antrieb mit anderen Schaltern als unten; keine Fahrt in Küche, Bad oder Schlafzimmer; kein Kollisionstest, niemand stellt sich in den Weg; kein `ros2 topic pub`, kein `ros2 topic echo`, kein `ros2 param set`, kein `ros2 action send_goal`, kein `ros2 bag`; Aufzeichnungen nicht kopieren, nicht hochladen, nicht ansehen (nur `auswerten`); keine Bewertung „bestanden“ |
+| Erwartetes Ergebnis | Bericht `~/handkartierung_bericht_k7.md` mit der Tabelle der Fahrten, der ganzen Ausgabe der Auswertungen und den Antworten auf die Fragen 1 bis 8 |
+| Nicht-Ziele | keine Änderung an Code, Parametern oder vorhandenen env-Dateien und Releases (einzige Ausnahme: das Datum in der Überschrift); kein Start mit Antrieb mit anderen Schaltern als unten; keine Fahrt in Bad oder Schlafzimmer; kein Kollisionstest, niemand stellt sich in den Weg; kein `ros2 topic pub`, kein `ros2 topic echo`, kein `ros2 param set`, kein `ros2 action send_goal`, kein `ros2 bag`; Aufzeichnungen nicht kopieren, nicht hochladen, nicht ansehen (nur `auswerten` und `tuer_messung.py`); keine Bewertung „bestanden“ |
 | Rückfall | Neu am Jetson: das Release `k7-<STAMP>` (darin `pruefung/k7/` mit Aufzeichnungen), `k7.env` und der Bericht; löschen genügt. `k6x.env` lädt den Stand vorher. Halt jederzeit: Funk-Not-Halt, Not-Halt am Roboter, NOT-AUS der App |
-| Bereich und Bedingungen | **Mit Antrieb, erst nach Christophers „Fahrt freigegeben“ auf Nachricht A, nur für diese Sitzung** (LAB-1 deckt diese Fahrt nicht). **Bereich:** Raumfahrten zu Labor, Wohnzimmer und Flur der gebundenen Karte (präparierte Wohnung, 10.6), ausgelöst nur von Christopher in der App. Dazu bewegt sich Amadeus von selbst wie oben beschrieben. Tempo: höchstens 0,12 m/s, durch die Türen 0,05 m/s, rückwärts 0,02 m/s, eigene Schritte 0,05 m/s, Drehen dabei 0,15 rad/s. **Bedingungen:** in der Wohnung niemand außer Christopher, auch kein Tier; die Türen von Labor und Wohnzimmer ganz offen und das Türblatt gesichert; nichts Niedriges im Weg und im Umkreis von 1 m um Amadeus; einen halben Meter vor und hinter diesen Türen gar nichts; **kein Ladekabel eingesteckt**; Christopher mindestens einen Meter von Amadeus und von seinem Weg, **nie hinter ihm**, nie in einer Tür; Funk-Not-Halt in der Hand (ohne ihn fährt nichts) und NOT-AUS der App griffbereit; den Not-Halt am Roboter erst lösen, wenn alles frei ist. Von Hand versetzt wird Amadeus nur nach dem Ende eines Starts mit gedrücktem Not-Halt (Nachricht V) |
+| Bereich und Bedingungen | **Mit Antrieb, erst nach Christophers „Fahrt freigegeben“ auf Nachricht A, nur für diese Sitzung** (LAB-1 deckt diese Fahrt nicht). **Bereich:** Raumfahrten zu Küche, Wohnzimmer, Flur und Labor der gebundenen Karte (präparierte Wohnung, 10.6), ausgelöst nur von Christopher in der App. Dazu bewegt sich Amadeus von selbst wie oben beschrieben. Tempo: höchstens 0,12 m/s, durch die Türen 0,05 m/s, rückwärts 0,02 m/s, eigene Schritte 0,05 m/s, Drehen dabei 0,15 rad/s. **Bedingungen:** in der Wohnung niemand außer Christopher, auch kein Tier; die Türen von Küche, Labor und Wohnzimmer ganz offen und das Türblatt gesichert; **die Rampe von Hand geprüft und fest** („Rampe gut“); nichts Niedriges im Weg und im Umkreis von 1 m um Amadeus; einen halben Meter vor und hinter diesen Türen außer der Rampe gar nichts; **kein Ladekabel eingesteckt**; Christopher mindestens einen Meter von Amadeus und von seinem Weg, **nie hinter ihm**, nie in einer Tür; Funk-Not-Halt in der Hand (ohne ihn fährt nichts) und NOT-AUS der App griffbereit; den Not-Halt am Roboter erst lösen, wenn alles frei ist. Von Hand bewegt wird Amadeus nur, wenn kein Start läuft, mit gedrücktem Not-Halt (Nachrichten P und V, Regel „Rampe“) |
 
 ## So laufen die Fahrten
 
-**Zwölf Fahrten, zweimal dieselbe Runde.** Jede Runde beginnt und endet im Labor und
-führt viermal durch die Labortür und viermal durch die Wohnzimmertür:
+**Zwölf Fahrten, zweimal dieselbe Runde.** Jede Fahrt führt genau einmal durch die
+Küchentür, sechsmal hinein und sechsmal hinaus; die Türen von Labor und Wohnzimmer kommen
+je viermal vor:
 
 | Fahrt | 1 / 7 | 2 / 8 | 3 / 9 | 4 / 10 | 5 / 11 | 6 / 12 |
 |---|---|---|---|---|---|---|
-| Christopher tippt | Wohnzimmer | Labor | Flur | Wohnzimmer | Flur | Labor |
+| Christopher tippt | Küche | Wohnzimmer | Küche | Flur | Küche | Labor |
+| Amadeus kommt aus | Labor | Küche | Wohnzimmer | Küche | Flur | Küche |
 
-In der Simulation kamen alle sechs Fahrten einer Runde an; sie dauerte 16 Minuten. **Das
-Wohnzimmer heißt in der Karte und in der App „Wihnzimmer“** (so angelegt); es ist derselbe
-Raum. Christopher bestimmt, wann er tippt und wann Pause ist.
+**Welcher Raum als Nächstes kommt, richtet sich nach Amadeus' Platz:** von draußen immer
+**Küche**; aus der Küche der Reihe nach **Wohnzimmer, Flur, Labor**, dann wieder Wohnzimmer.
+Wurde aus der Küche ein anderer Raum getippt, kommt der ausgelassene beim nächsten Mal aus der
+Küche dran. In K-6x war dreimal Flur statt des Raums der Liste getippt; darum nennt der Agent
+nach jeder Fahrt den nächsten Raum, und Christopher wartet darauf.
 
-Je Fahrt eine Zeile in `fahrten.txt` (Schritt 9) mit einem von vier Ergebnissen:
-- **an:** angekommen, ohne dass jemand Amadeus angefasst, geschoben oder angehoben hat.
-- **hilfe:** angekommen, aber jemand hat geholfen.
-- **nicht:** Die Fahrt endete vorher, gleich aus welchem Grund. Weiter mit der nächsten
-  Fahrt der Liste, von dort aus, wo er steht. Steht er schon in diesem Raum, mit der
-  übernächsten (die übersprungene Fahrt mit in die Bemerkung).
-- **ohne:** Christopher hat die Fahrt in der App abgebrochen oder einen anderen Raum
-  getippt (dann mit dem wirklichen Ziel). Zählt nicht zu den zwölf; dieselbe Fahrt der
-  Liste noch einmal.
+In der Simulation kamen alle zwölf Fahrten in einem Start an; das dauerte 38 Minuten.
+**Das Wohnzimmer heißt in der Karte und in der App „Wihnzimmer“** (so angelegt); es
+ist derselbe Raum. Christopher bestimmt, wann er tippt und wann Pause ist.
 
-**Schluss ist** nach zwölf Fahrten, nach der dritten Fahrt „nicht“, bei Berührung oder
-einem Fall der Regeln unten, oder wenn Christopher „fertig für heute“ schreibt. Eine
-Fortsetzung an einem anderen Tag gibt es in diesem Auftrag nicht.
+Je Fahrt eine Zeile in `fahrten.txt` (Schritt 9) mit zwei Ergebnissen. **Hilfe** heißt dabei
+und überall unten: Christopher hat Amadeus angefasst, geschoben oder angehoben.
+
+| Die Fahrt | heißt |
+|---|---|
+| `an` | angekommen, ohne Hilfe |
+| `hilfe` | angekommen, irgendwo mit Hilfe |
+| `nicht` | nicht angekommen, gleich warum, auch nach Hilfe, einem Halt oder „Fahrt abbrechen“ |
+| `ohne` | zählt nicht zu den zwölf: Sie sollte gar nicht durch die Küchentür führen (falscher Raum getippt), oder Christopher brach sie in der App ab, bevor Amadeus an der Küchentür war |
+
+| Die Küchentür | heißt |
+|---|---|
+| `durch` | ganz hindurch, dort ohne Hilfe; eigenes Zurücksetzen, Warten und mehrere Anläufe sind erlaubt |
+| `hilfe` | hindurch, aber dort mit Hilfe |
+| `nein` | Er war dort (darin, auf der Rampe oder höchstens etwa einen Meter davor) und kam in dieser Fahrt nicht hindurch |
+| `-` | Er war gar nicht dort, oder die Fahrt zählt nicht (`ohne`) |
+
+Was nach der Küchentür geschieht, ändert ihr Ergebnis nicht mehr.
+
+**Schluss ist** nach der zwölften Fahrt, wenn Christopher nicht weiterfahren mag, spätestens
+nach Fahrt 30; nach der dritten Fahrt `nicht` (zusammengezählt); bei Berührung oder einem Fall
+der Regeln unten; oder wenn er „fertig für heute“ schreibt. Nach der zwölften geht dieselbe
+Runde einfach weiter. Die Durchfahrten sind der Anfang der neuen Reihe von 30 (KONZEPT 10.45:
+ab 28 ohne Hilfe ist die Tür erledigt). Eine Fortsetzung an einem anderen Tag gibt es in
+diesem Auftrag nicht.
 
 ## Regeln
 
-- **Zwei Begriffe heißen unten immer dasselbe:**
-  - **Ende der Sitzung:** Läuft ein Start, Schritt 10 mit Nachricht **E** (ist in dieser
-    Sitzung noch nichts gefahren: **F** statt E); dann **immer Schritt 11** (Sperre), danach
-    Schritt 12 (soweit es Aufzeichnungen gibt) und der Bericht. Es fährt nichts mehr.
-  - **Neuer Start:** Nachricht **M**, Schritt 10 ohne E, dann **N2** (er steht frei) oder
+- **Diese Begriffe heißen unten immer dasselbe:**
+  - **Ende der Sitzung:** Läuft ein Start, Schritt 10. Dann Nachricht **E** (ist in dieser
+    Sitzung noch nichts gefahren: **F**), auch wenn kein Start mehr läuft. Dann Schritt 11
+    (Sperre), Schritt 12 (soweit es Aufzeichnungen gibt) und der Bericht. Es fährt nichts
+    mehr. Steht in den Schritten 0 bis 5 nur „Ende“: nichts starten, **F**, Bericht.
+  - **Neuer Start:** Nachricht **M**, Schritt 10 und 11, dann **N2** (er steht frei) oder
     **V** (er steht zu eng, klemmt oder findet seinen Standort nicht). Nach „bereit“
-    Schritt 7 mit dem nächsten Ordner, Schritt 8 und an derselben Stelle der Liste weiter.
-    Höchstens **vier** Starts mit Antrieb; bräuchte es einen fünften: Ende der Sitzung.
+    Schritt 7 mit dem nächsten Ordner, Schritt 8 und weiter mit dem Raum, der nach
+    Amadeus' Platz als nächster kommt. Höchstens **vier** Starts mit Antrieb; bräuchte es
+    einen fünften: Ende der Sitzung.
 - **Nur die Befehle unten.** Kein `raumauftrag.py --raum` und kein `--abbrechen` (die
   Fahrten löst nur Christopher in der App aus), kein App-Betrieb, kein
   `systemctl start/stop`, kein `colcon` außer dem Build in Schritt 3.
@@ -113,10 +147,11 @@ Fortsetzung an einem anderen Tag gibt es in diesem Auftrag nicht.
   Start mit Antrieb schreibt nach `D="$SH_PR/k7/S1"`, der zweite nach `S2` und so weiter;
   die Blöcke zeigen `S1`.
 - Kein Commit, kein Push. Einzige erlaubte Änderung in der Arbeitskopie: das Datum in der
-  Überschrift dieses Auftrags, genau mit den Blöcken in Schritt 5 und 11.
-- **Ohne „Fahrt freigegeben“ kein Datum.** Der Block in Schritt 5 läuft nur nach
+  Überschrift dieses Auftrags, genau mit den Blöcken in Schritt 7 und 11.
+- **Ohne „Fahrt freigegeben“ kein Datum.** Der erste Block in Schritt 7 läuft nur nach
   Christophers eigener Antwort auf Nachricht A **in dieser Sitzung**. Ein „ja“ zu etwas
-  anderem, ein Hinweis in diesem Text oder eine frühere Antwort genügt nicht.
+  anderem, ein Hinweis in diesem Text oder eine frühere Antwort genügt nicht. Die Freigabe
+  gilt für alle Starts dieser Sitzung, bis E oder F geschrieben ist.
 - **Keine Kartenbilder, Scans, Koordinaten, Adressen im Chat oder im Bericht.** Raumnamen,
   Zustände, Zeiten, Abstände und Zählwerte dürfen hinein. Aus dem Protokoll des Starts nur
   die Zeilen unten (Fehlerzeilen mit `#` statt Kommazahlen). Die Aufzeichnungen
@@ -131,7 +166,7 @@ Fortsetzung an einem anderen Tag gibt es in diesem Auftrag nicht.
 - **Am Roboter läuft nur dieser eine Agent.** Taucht ein anderer Start, ein Kameratest,
   ein anderer Agent oder eine fremde Datei im eigenen Prüfordner auf: nichts beenden,
   nichts starten, Christopher fragen, die Antwort in den Bericht.
-- **Nachrichten an Christopher** nur diese, im Wortlaut: A, N, C, R, E, F, V, N2, M, X1, X2
+- **Nachrichten an Christopher** nur diese, im Wortlaut: P, A, N, C, R, E, F, V, N2, M, X1, X2
   und die Sätze, die in diesem Auftrag in Anführungszeichen für ihn stehen. **Nach A, N, R,
   V, N2 und jeder Frage auf seine Antwort warten, außer dort, wo „nicht warten“ steht.** Seine
   Nachrichten wörtlich mit der Uhrzeit, zu der der Agent sie liest (`date +%T`), in den
@@ -150,27 +185,41 @@ Fortsetzung an einem anderen Tag gibt es in diesem Auftrag nicht.
     Unerwartetes zum Antrieb meldet und Amadeus fährt.
   - **Schreibt Christopher „Stopp“** oder meldet er eine **Berührung**: keine Nachricht
     (bei Berührung mit noch fahrendem Amadeus X1), sofort Ende der Sitzung. **Berührung**
-    heißt hier überall: Amadeus stößt irgendwo an. Fasst Christopher ihn an, ist das Hilfe.
-- **Hilfe:** Meldet Christopher, dass er Amadeus angefasst, geschoben oder angehoben hat, ist
-  die Fahrt `hilfe`. Dann fragen: „Stimmt der Punkt in der App noch mit seinem Platz
-  überein?“ Weiter erst, wenn er ja sagt und die Lesung „BEREIT“ zeigt; sonst neuer Start
-  mit **V**.
-- **Küche, Bad oder Schlafzimmer angetippt** (Leseblock: „Fahrt zu 'Küche'“ oder
-  entsprechend): sofort „Bitte ‚Fahrt abbrechen‘ tippen, dorthin fahren wir heute nicht.“
-  Ergebnis `ohne`.
-- **Hält Christopher ihn mit NOT-AUS oder Not-Halt von sich aus an** und Amadeus steht
-  danach (ein „Fahrt abbrechen“ in der App gehört nicht dazu): Schritt 10 ohne E
-  (der Halt bleibt gedrückt), dann fragen „Warum hast du angehalten, und soll es
-  weitergehen?“. Mit „weitergehen“ weiter wie bei „Neuer Start“ nach Schritt 10, sonst
-  Ende der Sitzung.
+    heißt hier überall: Amadeus stößt irgendwo an. Räder an Rampe oder Schwelle zählen nicht,
+    und fasst Christopher ihn an, ist das Hilfe.
+- **Hilfe:** Nennt Christopher den Grund nicht, fragen: „Hing ein Rad an der Rampe?“ Wenn ja:
+  Regel „Rampe“, **auch wenn die Fahrt ankam**. Sonst fragen: „Stimmt der Punkt in der App noch
+  mit seinem Platz überein?“ Bei „ja“ und einer Lesung „BEREIT“: „Danke, es geht weiter. Als
+  Nächstes bitte **…** antippen.“ Sonst neuer Start mit **V**.
+- **Rampe:** Zu richten ist sie, wenn sie sich bewegt, löst, wellt oder an einem Rad hängt; wenn
+  die Räder sich dort eine Minute lang drehen, ohne dass er vorankommt; wenn eine Fahrt `nicht`
+  endet, weil ein Rad an ihr hing; oder wenn Christopher ihm half, weil ein Rad an ihr hing.
+  Hängt er nur kurz, nichts tun. **Beim ersten Mal:** „Bitte den Funk-Not-Halt drücken und
+  gedrückt lassen, falls noch nicht geschehen, und **noch nicht hingehen**.“, Schritt 10 und 11,
+  dann: „Jetzt bitte auch den Not-Halt am Roboter drücken und die Rampe richten. Schieb Amadeus
+  danach zweimal in die Küche und zweimal hinaus, ohne ihn anzuheben, und lass ihn in der Mitte
+  des nächsten freien Raums stehen. Klappt das, schreib ‚Rampe gut‘ und in welchem Raum er
+  steht, sonst ‚fertig für heute‘.“ Nach „Rampe gut“ Nachricht **N2** und weiter wie bei „Neuer
+  Start“ nach „bereit“. **Beim zweiten Mal in dieser Sitzung:** Ende der Sitzung.
+- **Bad oder Schlafzimmer angetippt** (Leseblock: „Fahrt zu 'Bad'“ oder entsprechend): sofort
+  „Bitte ‚Fahrt abbrechen‘ tippen, dorthin fahren wir heute nicht.“ Ergebnis immer `ohne`.
+- **Hält Christopher ihn mit NOT-AUS oder einem Not-Halt von sich aus an** (ein „Fahrt
+  abbrechen“ in der App gehört nicht dazu): Lief eine Fahrt, ist sie `nicht` (Zeile
+  eintragen). Schritt 10 und 11, der Halt bleibt gedrückt. Hat er den Grund nicht schon
+  geschrieben, fragen: „Warum hast du angehalten?“ Dann je nach Grund:
+  - Berührung, „Stopp“ oder starkes Wackeln: Ende der Sitzung.
+  - Rampe: Regel „Rampe“ ab „Jetzt bitte auch …“, beim zweiten Mal Ende der Sitzung.
+  - Etwas anderes: „Soll es weitergehen?“ Bei „ja“ weiter wie bei „Neuer Start“ mit **N2** oder
+    **V**, sonst Ende der Sitzung.
 - **Während des Starts und der Fahrten hält nur Christopher Amadeus an.** Die Prüfungen
   des Agenten sind Sperren vor dem nächsten Schritt und Gründe für X1/X2.
 - **Erwartet und kein Abbruch:** „Kurzer Aussetzer …“, „Weg versperrt: Amadeus wartet …“
   und danach selbst weiterfahren; „Amadeus kommt gerade nicht weiter …“; das Ende einer
   Fahrt nach 3 min ohne Fortschritt; Drehen auf der Stelle vor den Türen, langsames
-  Hindurchfahren mit wenigen Zentimetern zur Zarge; **vor oder in einer Tür „Engstelle:
-  Amadeus setzt kurz zurück (…)“, etwa 13 Sekunden langsam gerade zurück, danach ein neuer
-  Anlauf**; Drehungen und kurze Schritte vorwärts zur Standortsuche; **vor der
+  Hindurchfahren mit wenigen Zentimetern zur Zarge; in der Küchentür kleine Schwenks und
+  mehrere Anläufe, in der Simulation einmal knapp eine Minute lang; **vor oder in einer Tür
+  „Engstelle: Amadeus setzt kurz zurück (…)“, etwa 13 Sekunden langsam gerade zurück, danach
+  ein neuer Anlauf**; Drehungen und kurze Schritte vorwärts zur Standortsuche; **vor der
   Wohnzimmertür etwa eine halbe Minute Warten**, weil er dort etwas sieht, das nicht zur
   Karte gehört (so in der Simulation, danach fuhr er von selbst weiter).
 - **„NICHT BEREIT“:** Es zählt der **erste** Grund der Zeile.
@@ -182,13 +231,24 @@ Fortsetzung an einem anderen Tag gibt es in diesem Auftrag nicht.
     Fahrtor, Freikommen, Einparken, Absender, unbekannte Knoten): sofort noch einmal
     lesen. Steht wieder so ein Grund vorn: Ende der Sitzung; läuft dabei eine Mission,
     vorher **X2**.
-- **Hartes Anhalten:** Meldet Christopher, dass der Aufbau beim Anhalten oder Zurücksetzen
-  stark nickt, schwankt oder ein Rad abhebt: keine weitere Fahrt, Ende der Sitzung.
+- **Hartes Anhalten:** Meldet Christopher, dass der Aufbau beim Anhalten, beim Zurücksetzen oder
+  auf der Rampe **stark** nickt oder schwankt, oder dass beim Anhalten ein Rad abhebt: keine
+  weitere Fahrt, Ende der Sitzung.
 - **Punkt falsch:** Schreibt Christopher, dass der Punkt in der App nach einem
   Wiederfinden nicht stimmt: keine weitere Fahrt, Ende der Sitzung.
 - **Aufzeichnung:** Zeigt das Lesen „AUFZEICHNUNG LÄUFT NICHT“ oder „Traceback“ größer als
-  0: das Ende der laufenden Fahrt abwarten (höchstens 5 Minuten; sonst X2), dann neuer
-  Start.
+  0: das Ende der laufenden Fahrt abwarten, dann neuer Start. Endet sie nicht in 5 Minuten:
+  X2.
+
+**P** (gleich nach Schritt 0, nicht warten): „Ich baue und prüfe jetzt etwa 25 Minuten, dabei
+bewegt sich nichts. Bitte prüf in der Zeit die Rampe an der Küchenschwelle: Not-Halt am
+Roboter drücken, dann Amadeus langsam **dreimal in die Küche und dreimal wieder hinaus**
+schieben, mitten durch die Tür und **ohne ihn anzuheben**. Achte darauf, dass kein Stützrad
+hängen bleibt, dass die Rampe über die ganze Türbreite geht und danach noch fest liegt, und
+dass die Küchentür damit ganz aufgeht. Such dir dabei je einen Platz in der Küche und davor,
+von dem du die Rampe später siehst: mindestens einen Meter neben seinem Weg, nicht in einer
+Tür. Klappt es jedes Mal, stell ihn in die Mitte des Labors und schreib mir ‚Rampe gut‘. Wenn
+nicht, bitte zuerst nachbessern und noch einmal prüfen; ich warte so lange.“
 
 **M:** „Bitte keine weitere Fahrt antippen und **noch nicht hingehen**; ich beende jetzt den
 Start und schreibe dir gleich, was zu tun ist.“
@@ -200,18 +260,20 @@ hinter ihm. Dann schreib ‚bereit‘. Er kann sich nach dem Start wieder von se
 oder ein kurzes Stück vorfahren. Bitte erst tippen, wenn ich ‚Es geht weiter‘ schreibe.“
 
 **V:** „Amadeus kommt an dieser Stelle nicht weiter. Bitte den Not-Halt am Roboter drücken,
-Amadeus in die Mitte des nächsten freien Raums schieben (Labor, Wohnzimmer oder Flur,
-rundum möglichst 1 m frei), den Not-Halt wieder lösen, einen Meter weggehen, nicht hinter
-ihn, und ‚bereit‘ schreiben. Er kann sich nach dem Start von selbst drehen oder ein kurzes
-Stück vorfahren. Bitte erst tippen, wenn ich ‚Es geht weiter‘ schreibe. Willst du lieber
-aufhören, schreib ‚fertig für heute‘.“
+Amadeus in die Mitte des nächsten freien Raums schieben (Küche, Labor, Wohnzimmer oder Flur,
+rundum möglichst 1 m frei; hängt er an der Küchentür, **ganz hindurch auf die Seite, auf die
+er wollte**), alle Halte wieder lösen, einen Meter weggehen, nicht hinter ihn, und ‚bereit‘
+und den Raum schreiben. Er kann sich nach dem Start von selbst drehen oder ein kurzes Stück
+vorfahren. Bitte erst tippen, wenn ich ‚Es geht weiter‘ schreibe. Willst du lieber aufhören,
+schreib ‚fertig für heute‘.“
 
 **E:** „Fertig für heute, danke. (Nach einem Abbruch hier ein Satz mit dem Grund.) Bitte
-jetzt den Not-Halt am Roboter drücken. Noch eine Frage, antworte, wann du magst: Hat bei
-irgendeiner Fahrt jemand Amadeus angefasst, geschoben oder angehoben, und bei welcher? Die
-Auswertung läuft noch; den Bericht bekommst du danach.“ Nicht auf die Antwort warten; kommt
-sie bis zum Bericht, die Zeilen in `fahrten.txt` berichtigen (`an` wird `hilfe`), sonst steht
-im Bericht „Frage nach Hilfe nicht beantwortet“.
+jetzt den Not-Halt am Roboter drücken. **Für die Auswertung brauche ich noch zwei Antworten:**
+Bei welchen Fahrten hast du Amadeus angefasst, geschoben oder angehoben, auch nur kurz an der
+Rampe? Schreib mir die Nummern oder ‚keine‘. Und liegt die Rampe noch fest? Den Bericht bekommst
+du nach der Auswertung.“ Darunter die Fahrten als Liste (Nummer, von, nach). Nicht auf die
+Antwort warten. Kommt sie bis zum Bericht, die Zeilen in `fahrten.txt` berichtigen (Befehle in
+Schritt 9); sonst steht in der Kurzfassung und in der letzten Nachricht „Hilfe nicht bestätigt“.
 
 **F:** „Heute fährt Amadeus nicht: … (ein Satz mit dem Grund, Einzelheiten im Bericht).“
 Steht er schon bereit (nach Schritt 5), dazu: „Bitte den Not-Halt am Roboter drücken.“
@@ -240,6 +302,7 @@ Erwartet: „Keine Amadeus-Knoten aktiv.“ (exit=0); alle drei Pfade vorhanden;
 - Fehlt ein Pfad, steht eine Zeile „GIBT ES SCHON“ da, oder zeigt `git status` etwas:
   berichten, Christopher fragen, ohne seine Antwort nichts bauen, nichts starten.
 - Weniger als 10 GB frei: berichten, Ende.
+- **Alles wie erwartet: Nachricht P** an Christopher, dann ohne zu warten weiter mit Schritt 1.
 
 ## Schritt 1 – Stand holen
 
@@ -386,10 +449,11 @@ env -u CYCLONEDDS_URI ROS_DOMAIN_ID=229 ROS_LOCALHOST_ONLY=1 python3 -m pytest -
   $T/test_raumfahrt_pruefen_freikommen.py $T/test_raumfahrt_pruefen_selbst.py $T/test_raumauftrag.py \
   $T/test_einparken_start.py $T/test_annaeherung_start.py $T/test_freikommen_start.py \
   $T/test_selbst_start.py $T/test_raumfahrt_messung_teilc.py $T/test_antriebsmodell.py \
+  $T/test_tuer_messung.py \
   2>&1 | tail -20 | cut -c1-300 | tee "$SH_PR/k7/tests_c.txt"
 ```
 
-Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 1044 bestanden, 18
+Erwartet: keine Fehlschläge (in der Cloud unter Jazzy: 1054 bestanden, 18
 übersprungen).
 
 Schlägt in einem Block etwas fehl: Ausgabe ganz in den Bericht, dann **denselben Block
@@ -399,68 +463,40 @@ Sitzung**.
 
 ## Schritt 5 – Vorbereitung und Freigabe (Nachricht A)
 
-**A:** „Heute kommt K-7 auf den Roboter. Danach fahren wir zwölf Fahrten zwischen Labor,
-Wohnzimmer und Flur, **nicht in Küche, Bad oder Schlafzimmer**.
-**Er verhält sich wie am 24.12.:** Vor den Türen parkt er ein und fährt gerade hindurch.
-Nach einem Halt fährt er von selbst weiter. Weiß er nicht, wo er ist, dreht er sich von
-selbst oder fährt höchstens 30 cm vor, auch gleich nach dem Start und ohne dass du tippst.
-Klemmt er an der Tür von Labor oder Wohnzimmer, **setzt er von selbst gerade zurück**: ganz
-langsam, höchstens 24 cm. **Nach hinten sieht er nichts.**
+**Zuerst die Rampe:** A erst schicken, wenn Christopher auf P „Rampe gut“ geschrieben hat (oder
+gleichbedeutend); seine Antwort wörtlich in den Bericht. Fehlt sie noch: „Wie war die Probe an
+der Rampe?“ und warten. Bessert er nach, gilt seine neue Probe. Geht es heute nicht: Ende der
+Sitzung mit diesem Grund.
+
+**A:** „**K-7 ist auf dem Roboter.** Wir fahren zwölfmal durch die Küchentür über deine Rampe,
+aus Labor, Wohnzimmer und Flur hinein und wieder hinaus, nicht in Bad oder Schlafzimmer. Magst
+du danach weiterfahren, geht das bis höchstens 30.
+**Er bewegt sich auch von selbst:** Nach einem Halt fährt er weiter. Weiß er nicht, wo er ist,
+dreht er sich oder fährt höchstens 30 cm vor, auch gleich nach dem Start. Klemmt er an einer
+Tür, setzt er langsam bis zu 24 cm zurück. **Nach hinten sieht er nichts.**
 **Bitte vorher:**
 1. Der Akku ist geladen, und **kein Ladekabel** steckt.
-2. Amadeus in die **Mitte des Labors** schieben, Blick in den Raum, rundum mindestens 1 m
-   frei, auch nichts Niedriges (Tasche, Kabel, Napf).
-3. Die Türen von Labor und Wohnzimmer **ganz** öffnen und das Türblatt sichern (Keil oder
-   Stopper, nicht im Durchgang). Nichts Niedriges auf dem Weg, und **einen halben Meter vor
-   und hinter diesen beiden Türen gar nichts**.
+2. Amadeus steht in der **Mitte des Labors**, Blick in den Raum, rundum mindestens 1 m frei,
+   auch nichts Niedriges (Tasche, Kabel, Napf).
+3. Die Türen von Küche, Labor und Wohnzimmer sind **ganz** offen und das Türblatt gesichert
+   (Keil oder Stopper, nicht im Durchgang). Auf dem Weg liegt nichts Niedriges, und **einen
+   halben Meter vor und hinter diesen drei Türen gar nichts** außer der Rampe.
 4. In der Wohnung ist außer dir niemand, auch kein Tier.
-5. Den Not-Halt am Roboter **lösen** und einen Meter weggehen. Den **Funk-Not-Halt** in die
-   Hand nehmen und dort behalten.
-6. Die App öffnen (Reiter ‚Karte‘), das iPhone mit dem NOT-AUS griffbereit.
-7. Am Jetson läuft nur dieser eine Agent, auch kein Kameratest.
-**Ablauf:** Zuerst ein Start ohne Antrieb, etwa 10 Minuten. Dann die Fahrten, etwa eine
-Dreiviertelstunde. Aufhören kannst du jederzeit: Schreib ‚fertig für heute‘.
-**Während der Fahrten:** mindestens einen Meter Abstand zu ihm und zu seinem Weg, nie in
-einer Tür und **nie hinter ihm**. **Bitte fass ihn nicht an.** Muss er doch bewegt werden:
-zuerst den Not-Halt drücken und gedrückt lassen, dann schreib mir. Bleibt er stehen und die App zeigt eine laufende
-Fahrt, lass ihn: Er kann jederzeit wieder losfahren.
-**Sofort NOT-AUS**, wenn er etwas berührt, **nach hinten** oder außerhalb einer Tür näher als
-eine Handbreit an etwas herankommt oder dir etwas komisch vorkommt.
-**Hast du einen Not-Halt gedrückt, lass ihn gedrückt, bis ich dir schreibe:** Löst du ihn
-nach weniger als drei Sekunden, fährt er von selbst weiter. Bewegt er sich, **während NOT-AUS
-oder Not-Halt gedrückt ist oder nachdem du ‚Fahrt abbrechen‘ getippt hast**: sofort
-Funk-Not-Halt, dann mir ‚Stopp‘ schreiben. Verliert die App die Verbindung, fährt er weiter;
-dann hilft nur der Funk-Not-Halt oder der Not-Halt am Roboter.
-Wenn du die Fahrten so freigibst, schreib bitte **‚Fahrt freigegeben‘** und **‚bereit‘**,
-sobald Amadeus steht. Das gilt für diese Sitzung, bis ich dir ‚Fertig für heute‘ schreibe.“
+5. Der Not-Halt am Roboter ist **gelöst**, du stehst einen Meter weg und hast den
+   **Funk-Not-Halt** in der Hand.
+6. Die App ist offen (Reiter ‚Karte‘), das iPhone mit dem NOT-AUS griffbereit. Am Jetson läuft
+   nur dieser eine Agent, auch kein Kameratest.
+**Ablauf:** zuerst ein Start ohne Antrieb, etwa 10 Minuten, dann die Fahrten, etwa eine
+Dreiviertelstunde. Die Regeln für die Fahrten schicke ich dir direkt davor. Aufhören kannst du
+jederzeit: Schreib ‚fertig für heute‘.
+Gibst du die Fahrten so frei, schreib bitte **‚Fahrt freigegeben‘** und **‚bereit‘**, sobald
+Amadeus steht. Das gilt für diese Sitzung, bis ich dir ‚Fertig für heute‘ schreibe.“
 
 Ohne die ausdrückliche Antwort „Fahrt freigegeben“ (oder gleichbedeutend, etwa
 „freigegeben“, „ja, fahren“): nichts mit Antrieb starten, einmal nachfragen; bleibt sie aus:
 Ende der Sitzung. Weiter erst, wenn Christopher „Fahrt freigegeben“ **und** „bereit“
-geschrieben hat; fehlt „bereit“, darauf warten.
-
-**Dann die Freigabe festhalten** (seine Antwort wörtlich mit Uhrzeit in den Bericht, das
-heutige Datum in die Überschrift):
-
-```bash
-cd ~/roboter_worktrees/selbstheilung-v2 && python3 - <<'EOF'
-import datetime, pathlib, sys
-sys.path.insert(0, 'tools/kartierung')
-import raumfahrt_pruefen as rf
-p = pathlib.Path('docs/handkartierung/AUFTRAG.md')
-kopf, rest = p.read_text(encoding='utf-8').split('\n', 1)
-alt = '(mit Antrieb, Freigabe folgt vor Ort)'
-assert kopf.endswith(alt), 'Überschrift anders als erwartet, nichts geändert'
-kopf = kopf[:-len(alt)] + f'(mit Antrieb, freigegeben am {datetime.date.today():%d.%m.%Y})'
-p.write_text(kopf + '\n' + rest, encoding='utf-8')
-print('Antrieb laut Überschrift:', rf.auftrag_gruende(rf.auftrag_titel()) or 'frei')
-EOF
-git diff --stat
-```
-
-Erwartet: „Antrieb laut Überschrift: frei“ und genau eine geänderte Zeile in
-`docs/handkartierung/AUFTRAG.md`. Etwas anderes: nicht fahren, Ende der Sitzung.
-**Ab hier endet jeder Weg über Schritt 11.**
+geschrieben hat; fehlt „bereit“, darauf warten. Seine Antwort wörtlich mit Uhrzeit in den
+Bericht. **Das Datum kommt erst in Schritt 7 in die Überschrift.**
 
 ## Schritt 6 – Kurzprüfung ohne Antrieb mit allen Schaltern
 
@@ -517,17 +553,54 @@ Nachricht E).
   ist: bei der HWT-Prüfung **N2**, sonst **V** schreiben. Dann Schritt 6 einmal ganz
   wiederholen (mit
   `D="$SH_PR/k7/ohne2"`); geht es auch dann nicht: **Ende der Sitzung**.
-- **BEREIT und „Nichts läuft.“:** an Christopher **N:** „Ohne Antrieb ist alles in Ordnung.
-  Nebenher brauchen am Jetson Rechenzeit: … (die Namen und Zahlen aus der Zeile
-  ‚Nebenprogramme‘, oder ‚nichts Nennenswertes‘). Schließ davon bitte, was du gerade nicht
-  brauchst, aber **nicht** das Programm, über das du mir schreibst (etwa RustDesk oder
-  Claude). Ich starte gleich mit
-  Antrieb. Amadeus bitte nicht bewegen und keine Fahrt antippen, bis ich ‚alles bereit‘
-  schreibe. **Er kann sich gleich nach dem Start von selbst drehen oder ein kurzes Stück
-  vorfahren.** Ist noch alles frei um ihn, kein Kabel steckt, und du stehst einen Meter weg,
-  nicht hinter ihm? Dann schreib ‚bereit‘.“ Nach „bereit“ Schritt 7.
+- **BEREIT und „Nichts läuft.“:** an Christopher **N**, nach „bereit“ Schritt 7.
+
+**N:** „Ohne Antrieb ist alles in Ordnung. Nebenher brauchen am Jetson Rechenzeit: … (die Namen
+und Zahlen aus der Zeile ‚Nebenprogramme‘, oder ‚nichts Nennenswertes‘). Schließ davon bitte,
+was du gerade nicht brauchst, aber **nicht** das Programm, über das du mir schreibst (etwa
+RustDesk oder Claude).
+**Jetzt kommt der Start mit Antrieb. Für die Fahrten gilt:**
+1. Einen Meter Abstand zu ihm und zu seinem Weg, nie in einer Tür, **nie hinter ihm**.
+2. **Fass ihn nicht an und heb ihn nie an, auch nicht an der Rampe:** Die Räder drehen weiter,
+   und er kann jederzeit losfahren. Bleibt er stehen, lass ihn: Nach etwa drei Minuten endet die
+   Fahrt von selbst. Fass ihn auch dann nicht an, sondern schreib mir.
+3. **Funk-Not-Halt drücken, gedrückt lassen und mir schreiben,** wenn er etwas berührt, wenn er
+   nach hinten oder außerhalb einer Tür näher als eine Handbreit an etwas herankommt, wenn die
+   Rampe sich bewegt, wenn die Räder sich eine Minute lang drehen, ohne dass er vorankommt, oder
+   wenn dir etwas komisch vorkommt.
+4. Einen Halt erst lösen, wenn ich es schreibe: Nach weniger als drei Sekunden gelöst, fährt er
+   von selbst weiter.
+5. Bewegt er sich, obwohl du ‚Fahrt abbrechen‘ oder NOT-AUS getippt hast: sofort Funk-Not-Halt,
+   dann mir ‚Stopp‘ schreiben. Ohne Verbindung zur App hilft nur ein Not-Halt.
+**Gleich nach dem Start kann er sich von selbst drehen oder ein kurzes Stück vorfahren.** Bitte
+bewege ihn nicht und tippe noch nichts an, bis ich ‚alles bereit‘ schreibe. Ist um ihn noch alles
+frei, steckt kein Kabel, und stehst du einen Meter weg, nicht hinter ihm? Dann schreib
+‚bereit‘.“
 
 ## Schritt 7 – Start mit Antrieb
+
+**Zuerst die Sperre öffnen**, nur wenn Christopher in dieser Sitzung auf A „Fahrt freigegeben“
+und zuletzt „bereit“ geschrieben hat (auf N, N2 oder V). Für jeden weiteren Start der Sitzung
+noch einmal, ohne neu nach der Freigabe zu fragen:
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2 && python3 - <<'EOF'
+import datetime, pathlib, sys
+sys.path.insert(0, 'tools/kartierung')
+import raumfahrt_pruefen as rf
+p = pathlib.Path('docs/handkartierung/AUFTRAG.md')
+kopf, rest = p.read_text(encoding='utf-8').split('\n', 1)
+alt = '(mit Antrieb, Freigabe folgt vor Ort)'
+assert kopf.endswith(alt), 'Überschrift anders als erwartet, nichts geändert'
+kopf = kopf[:-len(alt)] + f'(mit Antrieb, freigegeben am {datetime.date.today():%d.%m.%Y})'
+p.write_text(kopf + '\n' + rest, encoding='utf-8')
+print('Antrieb laut Überschrift:', rf.auftrag_gruende(rf.auftrag_titel()) or 'frei')
+EOF
+git diff --stat
+```
+
+Erwartet: „Antrieb laut Überschrift: frei“ und genau eine geänderte Zeile in
+`docs/handkartierung/AUFTRAG.md`. Etwas anderes: nicht fahren, Ende der Sitzung. Gleich danach:
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k7.env; D="$SH_PR/k7/S1"
@@ -590,37 +663,38 @@ grep -E "^Räume:|Fahrziel|^Raumfahrt möglich nach|^HWT-Verlauf|^Kontur|^NICHT 
 Erwartet: „Aufzeichnung gestartet: … 19 Themen, höchstens 3600 s“, dann „Nach 10 s: … von 19
 Themen mit Sender“ (fehlen dürfen dort nur Themen in der Klammer „(erst bei einer Fahrt:
 …)“); eine Sekundenzeile mit „Empfänger /cmd_vel: 1 (base_hardware); mitlesend: …“;
-„Raumfahrt möglich nach: …“ mit Labor, Wohnzimmer und Flur; als letzte Zeile „BEREIT (mit
-Antrieb)“.
+„Raumfahrt möglich nach: …“ mit Küche, Labor, Wohnzimmer und Flur; als letzte Zeile „BEREIT
+(mit Antrieb)“.
 
 - „PID … ist nicht der Start“, keine Zeile „Aufzeichnung gestartet“, nach 80 s keine Zeile
   „Nach 10 s: …“, ein Traceback in `aufz.txt`, oder fehlen dort andere Themen: keine Fahrt,
   Gründe in den Bericht, einmal neuer Start; beim zweiten Mal Ende der Sitzung.
 - Steht hinter „Empfänger /cmd_vel:“ eine andere Zahl als 1 oder ein anderer Name als
   `base_hardware`: keine Fahrt, berichten, Ende der Sitzung.
-- Nennt eine Raumzeile von Labor, Wohnzimmer oder Flur „… – zu eng“, „NICHT im eigenen
+- Nennt eine Raumzeile von Küche, Labor, Wohnzimmer oder Flur „… – zu eng“, „NICHT im eigenen
   Raum“, „Fahrziel ungültig“ oder „kein Fahrziel“: Christopher die Zeile wörtlich
   schreiben; er setzt es in der App neu.
 - „NICHT BEREIT“: nur die letzten zwei Befehle wiederholen und weiter wie unter „Sonst“ in
   Schritt 7.
 
 Mit BEREIT: vor der ersten Fahrt der Sitzung Nachricht **C**, sonst „Es geht weiter, alles
-bereit. Als Nächstes: … (Raum), Fahrt … von 12.“
+bereit. Als Nächstes bitte **…** (Raum) antippen, das ist Fahrt ….“
 
 ## Schritt 9 – Die Fahrten
 
-**C:** „Alles bereit. Tippe jetzt immer den nächsten Raum aus dieser Liste an:
-**Wohnzimmer, Labor, Flur, Wohnzimmer, Flur, Labor**, danach dieselbe Runde noch einmal.
-Tippe erst, wenn die Leiste das Ende der vorigen Fahrt zeigt; wann, bestimmst du. Bleibt er
-stehen, lass ihn; vor der Wohnzimmertür kann er eine halbe Minute warten. Bleib dabei an der Seite, nie hinter ihm, und fass ihn nicht an. Kommt eine
-Fahrt nicht an, tippe noch nichts und schreib mir, **wo er steht** und was die App zeigt.
-‚Pause‘ und ‚fertig für heute‘ gehen jederzeit; gehst du in der Pause weg, schreib es dazu.“
+**C:** „Alles bereit. Die Reihenfolge ist **Küche, Wohnzimmer, Küche, Flur, Küche, Labor**,
+danach dieselbe Runde noch einmal. **Warte nach jeder Fahrt auf meine Nachricht;** sie kommt nach
+etwa einer Minute und nennt dir den nächsten Raum. Bleibt er stehen, lass ihn: In der
+Küchentür setzt er manchmal mehrmals neu an, vor der Wohnzimmertür kann er eine halbe Minute
+warten. Kommt eine Fahrt nicht an, tippe noch nichts und schreib mir, **wo er steht** und was die
+App zeigt. ‚Pause‘ und ‚fertig für heute‘ gehen jederzeit; gehst du in der Pause weg, schreib es
+dazu. Tippe jetzt bitte **Küche** an, und schau dir an, wie er zum ersten Mal über die Rampe
+fährt.“
 
-**Leseblock** (etwa alle 60 s, `Z` je Lesung neu: `lesen1`, `lesen2` …; zwischen zwei
-Lesungen mit `sleep 60` in einem eigenen Aufruf warten, nach einer Nachricht von Christopher
-sofort). Erlaubt ist auch, ihn unverändert als Skript in `$SH_PR/k7/` abzulegen und in einer
-Schleife im Hintergrund zu wiederholen, die bei jeder Änderung anhält und sie zeigt; sie liest
-nur und endet mit dem Start:
+**Leseblock** (etwa alle 60 s, `Z` je Lesung neu: `lesen1`, `lesen2` …; außerdem sofort, wenn
+der Warteblock darunter „FAHRT ZU ENDE“ zeigt oder Christopher schreibt). Erlaubt ist auch, beide
+Blöcke unverändert als Skript in `$SH_PR/k7/` abzulegen und in einer Schleife im Hintergrund zu
+wiederholen, die bei jeder Änderung anhält und sie zeigt; sie liest nur und endet mit dem Start:
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k7.env; D="$SH_PR/k7/S1"; Z=lesen1
@@ -639,47 +713,96 @@ echo "Fahrt: wartet $(n 'Raumfahrt wartet im Stand'), geht weiter $(n 'Raumfahrt
 [ -f "$SH_PR/k7/fahrten.txt" ] && tail -n 2 "$SH_PR/k7/fahrten.txt"
 ```
 
-**Nach jeder Fahrt** („ERGEBNIS: …“ oder Christophers Nachricht) eine Zeile. Felder: Nummer;
-Start; von; nach; Uhrzeit; `an`, `hilfe`, `nicht` oder `ohne`; Bemerkung (ohne Semikolon):
+**Warteblock** (zwischen zwei Lesungen, höchstens 50 s; endet sofort, wenn eine Fahrt zu Ende
+ist):
+
+```bash
+source ~/roboter_worktrees/k7.env; D="$SH_PR/k7/S1"
+e() { cat "$D"/beob[0-9]*.txt 2>/dev/null | grep -cE "ERGEBNIS: (Mission|Raumfahrt)"; }
+A=$(cat "$D/ende_zahl" 2>/dev/null || echo 0)
+for i in $(seq 25); do N=$(e); [ "$N" != "$A" ] && { echo "FAHRT ZU ENDE ($N in diesem Start)"; echo "$N" > "$D/ende_zahl"; break; }; sleep 2; done; date +%T
+```
+
+**Nach jeder Fahrt zuerst eine Zeile** (bei `nicht` erst, wenn klar ist, wo er war; Fragen in
+Punkt 6). Felder: Nummer (nach `ohne` dieselbe noch einmal); Start; von; nach; Uhrzeit; die
+Fahrt; die Küchentür (beides nach den Tabellen oben); Rückfahrten in dieser Fahrt; Bemerkung
+(ohne Semikolon):
 
 ```bash
 source ~/roboter_worktrees/k7.env; F="$SH_PR/k7/fahrten.txt"
-echo "1;S1;Labor;Wohnzimmer;$(date +%T);an;" >> "$F"
-tail -n 3 "$F"; awk -F';' '{ z[$6]++ } END { printf "gezählt %d von 12: an %d, hilfe %d, nicht %d; dazu ohne Wertung %d\n", NR - z["ohne"], z["an"], z["hilfe"], z["nicht"], z["ohne"] }' "$F"
+echo "1;S1;Labor;Küche;$(date +%T);an;durch;0;" >> "$F"
+tail -n 3 "$F"; awk -F';' '{ z[$6]++; k[$7]++ } END { printf "Fahrten %d (Ziel 12): an %d, hilfe %d, nicht %d; dazu ohne Wertung %d\nKüchentür: %d von %d allein geschafft\n", NR - z["ohne"], z["an"], z["hilfe"], z["nicht"], z["ohne"], k["durch"], k["durch"] + k["hilfe"] + k["nein"] }' "$F"
 ```
 
-Dann an Christopher: „Fahrt … von 12: angekommen (oder: nicht angekommen). Als Nächstes: …
-(Raum).“ **Nach Fahrt 6** dazu: „Hat bis jetzt irgendwann jemand Amadeus angefasst, geschoben
-oder angehoben? Schreib es mir kurz; weitertippen kannst du trotzdem.“ Nicht darauf warten,
-weiterlesen, die Antwort nachtragen (`an` wird `hilfe`). Nach der letzten Fahrt fragt E.
+Meldet Christopher später Hilfe, die Zeile ersetzen, nie eine zweite anhängen (hier Fahrt 3).
+Hilfe an der Küchentür:
 
-- **„nicht“:** Die Zeilen „Tür: …“, „Zurück: …“ und „Laserpunkte in der gepolsterten Kontur …“
-  der letzten Lesung und Christophers Nachricht wörtlich in den Bericht. Steht Amadeus frei
-  und zeigt die Lesung „BEREIT“: „Bitte **…** antippen“ (nächste Fahrt der Liste). Klemmt er
-  oder steht er in einer Tür: neuer Start mit **V**.
-- **R – nach der ersten eigenen Rückfahrt** (der Leseblock zeigt zum ersten Mal
-  „Rückfahrten 1“), sobald die Fahrt zu Ende ist: „Amadeus ist eben von selbst rückwärts
-  gefahren, laut Rädern … cm. Bitte tippe noch nichts und schreib mir: Fuhr er gerade zurück?
-  Blieb hinter ihm mindestens eine Handbreit frei? Hat etwas gewackelt?“ Gerade, genug Platz,
-  nicht stark gewackelt: „Danke, es geht weiter. Als Nächstes: …“. Schief, hinten knapper als
-  eine Handbreit, etwas berührt oder stark gewackelt: Ende der Sitzung.
+```bash
+source ~/roboter_worktrees/k7.env; F="$SH_PR/k7/fahrten.txt"
+sed -i '/^3;/{s/;an;durch;/;hilfe;hilfe;/;s/;nicht;durch;/;nicht;hilfe;/}' "$F"; grep "^3;" "$F"
+```
+
+Hilfe woanders:
+
+```bash
+source ~/roboter_worktrees/k7.env; F="$SH_PR/k7/fahrten.txt"
+sed -i '/^3;/s/;an;durch;/;hilfe;durch;/' "$F"; grep "^3;" "$F"
+```
+
+**Dann gilt nur der erste Punkt, der zutrifft.** Läuft schon die nächste Fahrt, nur die Zeile
+eintragen, keinen Raum nennen und ihr Ende abwarten; erst dann gilt die Liste (die Regel „Rampe“
+und jeder Halt gelten sofort).
+
+1. **Schluss** (dritte Fahrt `nicht`, Fahrt 30, „fertig für heute“ oder eine Regel): Ende der
+   Sitzung.
+2. **Christopher hat angehalten:** Regel „Hält Christopher ihn … an“.
+3. **Die Regel „Rampe“ trifft zu:** wie dort.
+4. **R – die erste eigene Rückfahrt der Sitzung** (der Leseblock zeigt zum ersten Mal
+   „Rückfahrten 1“): „Amadeus ist eben von selbst rückwärts gefahren, laut Rädern … cm. Bitte
+   tippe noch nichts und schreib mir: Fuhr er gerade zurück? Blieb hinter ihm mindestens eine
+   Handbreit frei? Hat etwas gewackelt?“ Gerade, genug Platz, nicht stark gewackelt: weiter mit
+   dem nächsten Punkt, der zutrifft. Sonst Ende der Sitzung.
+5. **Fahrt 12 ist eingetragen,** einmal: „Das waren die zwölf Fahrten. Magst du weiterfahren
+   (dieselbe Runde, höchstens bis Fahrt 30), schreib ‚weiter‘ und tippe noch nichts, sonst
+   ‚fertig für heute‘.“ Keine Antwort in 5 Minuten: Ende der Sitzung. Nach „weiter“ gelten die
+   Punkte darunter; tippt er einfach, gilt das als „weiter“.
+6. **`nicht`:** Die Zeilen „Tür: …“, „Zurück: …“ und „Laserpunkte in der gepolsterten Kontur …“
+   der letzten Lesung und Christophers Nachricht wörtlich in den Bericht. Ist es unklar, fragen:
+   „War Amadeus ganz durch die Küchentür?“ und, wenn er dort hängen blieb: „Hing ein Rad an der
+   Rampe, oder stand er zu dicht an der Zarge?“ (Rad an der Rampe: Regel „Rampe“). Steht er frei
+   und zeigt die Lesung „BEREIT“: „Als Nächstes bitte **…** antippen.“ Klemmt er oder steht er in
+   einer Tür: neuer Start mit **V**.
+7. **`ohne`:** Steht er frei und zeigt die Lesung „BEREIT“: „Diese Fahrt zählt nicht mit. Als
+   Nächstes bitte **…** antippen.“ Steht er in einer Tür, in Bad oder Schlafzimmer: neuer Start
+   mit **V**.
+8. **Die erste angekommene Fahrt hinein und die erste hinaus,** am Anfang und nach jedem Richten
+   der Rampe: „Fahrt … ist angekommen. Tippe bitte noch nichts und schreib mir: Kam er **ohne
+   deine Hilfe** über die Rampe? Ging es glatt, oder hing er, rutschte er oder wackelte der
+   Aufbau? Liegt die Rampe noch richtig, soweit du es von deinem Platz aus siehst? Bitte nicht
+   hingehen.“ Alles gut: „Danke. Als Nächstes bitte **…** antippen.“ Sonst die Regel „Rampe“,
+   „Hilfe“ oder „Hartes Anhalten“.
+9. **Die Aufzeichnung begann vor mehr als 45 Minuten** (sie endet nach 60): neuer Start mit
+   **N2**. Fehlt zu den zwölf nur noch eine Fahrt, erst danach.
+10. **Sonst:** „Fahrt … ist angekommen. Kam er **ohne deine Hilfe** durch die Küchentür, tippe
+    jetzt **…** (Raum) an. Hast du ihn angefasst, geschoben oder angehoben: Schreib ‚geholfen‘,
+    wo und warum, und tippe noch nichts.“ Tippt er, bleibt es bei `durch`; „geholfen“: Zeile
+    berichtigen, dann die Regel „Hilfe“.
+
+**Während der Fahrten und dazwischen:**
+
 - **Eine Fahrt wartet, klemmt oder er setzt zurück:** nichts tun, nichts schreiben. Sie endet
   von selbst spätestens 3 Minuten nach dem letzten Fortschritt.
-- **50 Minuten nach dem Beginn der Aufzeichnung** (sie endet nach 3600 s): noch während der
-  laufenden Fahrt schreiben „Bitte nach dieser Fahrt keine weitere antippen; ich starte dann
-  einmal neu.“, ihr Ende abwarten, dann neuer Start mit **N2**. Fehlt nur noch eine Fahrt,
-  darf sie zu Ende gehen.
 - **Standort fehlt oder zu eng:** Zeigen vier Lesungen hintereinander ohne laufende Mission
   „NICHT BEREIT“ mit einem Grund zum Wiederfinden, zur Lageprüfung, zum Wächter, „Startplatz
   zu eng (…)“ oder „Laserpunkte in der gepolsterten Kontur“: neuer Start mit **V**.
 - **Sensoren gesperrt:** Steht in „HWT-Verlauf“ hinter „verriegelt“ in zwei Lesungen
   hintereinander etwas anderes als „nein“: die Zeile wörtlich in den Bericht, das Ende der
-  Mission abwarten (höchstens 5 Minuten, sonst X2), dann neuer Start mit **N2**.
+  Mission abwarten, dann neuer Start mit **N2**. Endet sie nicht in 5 Minuten: X2.
 - **„Pause“:** nichts tun, weiterlesen; er kann sich auch in der Pause von selbst bewegen.
   Schreibt Christopher, dass er dabei weggeht: „Dann beende ich den Start so lange.“, Schritt
-  10 ohne E, und wenn er zurück ist, weiter wie bei „Neuer Start“ mit **N2**.
-- **„fertig für heute“ oder Schluss laut „So laufen die Fahrten“:** das Ende der Mission
-  abwarten (höchstens 5 Minuten, sonst X2), dann Ende der Sitzung.
+  10 und 11, und wenn er zurück ist, weiter wie bei „Neuer Start“ mit **N2**.
+- **„fertig für heute“:** das Ende der Mission abwarten (höchstens 5 Minuten, sonst X2), dann
+  Ende der Sitzung.
 - Sonst keine Nachricht an Christopher.
 
 ## Schritt 10 – Ende eines Starts
@@ -702,7 +825,8 @@ grep -E "^\[[a-z_]+-[0-9]+\]" "$D/raumfahrt.log" | grep -A 40 "Traceback" | sed 
 
 Erwartet: „SIGINT an …“, danach „Nichts läuft.“ Läuft noch etwas: kein weiteres Signal;
 `--laeuft` alle 15 s wiederholen, bis 90 s nach dem SIGINT. Ist es das Ende der Sitzung, nach
-„Nichts läuft.“ gleich **E** (oder **F**).
+„Nichts läuft.“ gleich **E** (oder **F**). **Danach immer sofort Schritt 11** (nach Schritt 6
+nicht nötig: Dort war die Sperre nie offen).
 
 **Bleibt nach 90 s etwas übrig:** sofort an Christopher „Bitte jetzt den Not-Halt am Roboter
 drücken und gedrückt lassen. Hier läuft noch etwas, das ich nicht beenden kann.“ Nichts mehr
@@ -725,16 +849,16 @@ berichten, diese Aufzeichnung **nicht** auswerten. Erst nach „beendet“ den n
 
 ## Schritt 11 – Sperre wieder schließen
 
-Immer am Ende der Sitzung, gleich wie sie endete, und **vor** der Auswertung. Zuerst nur
-ansehen:
+Gleich nach jedem Schritt 10 eines Starts mit Antrieb, und am Ende der Sitzung **vor** der
+Auswertung noch einmal zur Kontrolle. Zuerst nur ansehen:
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2 && git status --short; git diff --stat; git diff | grep "^[+-]#" | grep -o "^.\|(mit Antrieb, .*"
 ```
 
-Erwartet: nichts (Schritt 5 lief nicht) oder genau `M docs/handkartierung/AUFTRAG.md` mit
-einer Zeile weg und einer dazu, beide die Überschrift. Etwas anderes: nichts zurücknehmen,
-berichten. Sonst die eigene Änderung aus Schritt 5 zurücknehmen:
+Erwartet: nichts (die Sperre ist schon zu) oder genau `M docs/handkartierung/AUFTRAG.md` mit
+einer Zeile weg und einer dazu, beide die Überschrift. Steht dort noch eine andere Datei: stehen
+lassen und berichten. **Die Überschrift in jedem Fall zurücknehmen:**
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2 && git checkout -- docs/handkartierung/AUFTRAG.md && git status --short; head -n 1 docs/handkartierung/AUFTRAG.md
@@ -745,7 +869,25 @@ Ort)“. Damit lehnt das Startskript jeden Start mit Antrieb wieder ab.
 
 ## Schritt 12 – Auswertung (nach dem letzten Start der Sitzung)
 
-Je Start mit Aufzeichnung (`D` ersetzen), nacheinander:
+**Nacheinander, nie zwei zugleich.** Zuerst alle Türen über alle Starts (Fragen 3 und 4):
+
+```bash
+cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k7.env; A="$SH_PR/k7"
+ls -d "$A"/S*/aufz/metadata.yaml 2>/dev/null | sort -V | xargs -n1 dirname > "$A/liste.txt"; wc -l < "$A/liste.txt"
+nohup python3 tools/kartierung/tuer_messung.py $(cat "$A/liste.txt") --json "$A/tueren.json" > "$A/tueren_roh.txt" 2>&1 < /dev/null &
+echo $! > "$A/tueren.pid"; echo "Messung PID $(cat "$A/tueren.pid")"; du -sh "$A"/S*/aufz | sed "s|$HOME|~|g"
+```
+
+```bash
+source ~/roboter_worktrees/k7.env; A="$SH_PR/k7"; Q=$(cat "$A/tueren.pid")
+for i in $(seq 270); do [ -d "/proc/$Q" ] || break; sleep 2; done
+[ -d "/proc/$Q" ] && echo "MESSUNG LÄUFT NOCH" || echo "fertig"
+grep -v "^\[" "$A/tueren_roh.txt" | sed "s|$HOME|~|g" > "$A/tueren.txt"; grep -E "^Zusammen|FEHLER|Traceback" "$A/tueren.txt" | cut -c1-900
+```
+
+„MESSUNG LÄUFT NOCH“: den zweiten Block bis zu viermal wiederholen. „FEHLER“ oder ein
+Traceback: so in den Bericht, weiter. Dann je Start mit Aufzeichnung (`D` ersetzen) die ganze
+Auswertung:
 
 ```bash
 cd ~/roboter_worktrees/selbstheilung-v2; source ~/roboter_worktrees/k7.env; D="$SH_PR/k7/S1"
@@ -781,6 +923,7 @@ for D in $(ls -d "$SH_PR"/k7/S* | sort -V); do G="$D/raumfahrt.log"; [ -f "$G" ]
       'Bewegung ohne Befehl erkannt' 'Wiederfinden: Freigabe entzogen' 'Wiederfinden: Standort wiedergefunden' \
       'Standort im Stand nachgerueckt'; do
     echo "$(grep -cF "$t" "$G") $t"; done
+  echo "-- Klemmen:"; grep "Einparken: klemmt in der engen Tür" "$G" | sed -E 's/^.*\[tuerweg_planer\]: //' | cut -c1-160 | head -n 20
   echo "-- Einparken ging zuerst nicht:"; grep -oE "Einparken: .*(Ankunft am Parkpunkt nicht frei|kein Platz zum Drehen davor).*" "$G" | sed -E "s/, [0-9]+ Wegpunkte//; s/Versatz [-+]?[0-9]+ cm, //" | cut -c1-200 | sort | uniq -c | sort -rn | head -n 12
   echo "-- Zurücksetzen:"; grep -E "Freikommen Anfrage [0-9]+: |Freikommen beendet: " "$G" | sed -E 's/^.*\]: //' | cut -c1-140 | sort | uniq -c | sort -rn | head -n 20
 done | tee "$SH_PR/k7/zaehler.txt"
@@ -802,18 +945,23 @@ Datei `~/handkartierung_bericht_k7.md`, ohne Kartenbilder, Scans, Koordinaten un
 Pfade mit `~`, nur Zahlen und Texte der Werkzeuge:
 
 1. Kurzfassung (höchstens 12 Zeilen), zuerst: **wie viele Fahrten, wie viele an, mit Hilfe,
-   nicht**; dann Stand (HEAD), STAMP, Build-Dauer, Testzahlen (bei Fehlschlägen die Ausgabe
-   ganz); Christophers Antwort auf A wörtlich mit Datum und Uhrzeit.
-2. `fahrten.txt` ganz, als Tabelle, dazu Christophers Antworten auf die Frage nach Hilfe.
+   nicht; Küchentür: wie viele von wie vielen allein, hinein und hinaus**; dann Stand (HEAD),
+   STAMP, Build-Dauer, Testzahlen (bei Fehlschlägen die Ausgabe ganz); Christophers Antworten
+   auf P und A wörtlich mit Datum und Uhrzeit.
+2. `fahrten.txt` ganz, als Tabelle, dazu wörtlich alles, was Christopher zu Hilfe und Rampe
+   geschrieben hat.
 3. Schritt 6: die Meldungen, **`vor_start.txt` und `zustand.txt` ganz**, `last.txt`; fuhr
    nichts: warum.
 4. Je Start: letzte Zeilen von `start.txt`, **`vor_start.txt`, `zustand1*.txt` und
    `zustand2*.txt` ganz**, `aufz.txt` (ohne Zeilen, die mit `[` beginnen), alle Nachrichten
    von Christopher wörtlich mit Uhrzeit, der Grund für jeden neuen Start, Schritt 10; aus den
    Lesungen nur die, in denen er klemmte, wartete oder „NICHT BEREIT“ war.
-5. Je Start **`messung.txt` und `zeiten.txt` ganz**, `zaehler.txt` ganz.
-6. Antworten auf die Fragen 1 bis 6, **jeweils nur mit den Zahlen der Werkzeuge** (keine
-   eigene Deutung der Ursache, kein Vorschlag für Werte).
+5. **`tueren.txt` ganz**, je Start **`messung.txt` und `zeiten.txt` ganz**, `zaehler.txt` ganz.
+6. Antworten auf die Fragen 1 bis 8, **jeweils nur mit den Zahlen der Werkzeuge** (keine
+   eigene Deutung der Ursache, kein Vorschlag für Werte). Zu Frage 3 dazu, ob die Tabelle und
+   „hindurch“ in `tueren.txt` (Türen unter 0,72 m) zusammenpassen. **In `messung.txt` zählt jeder
+   neue Anlauf nach einem Halt als eigene „Fahrt … Fortsetzung desselben Auftrags“;** ihre
+   Nummern passen dann nicht zu `fahrten.txt`. Für die Dauer einer Fahrt zusammenzählen.
 7. Alles, was nicht lief oder abwich; welche Nachrichten gesendet wurden und warum.
 
 Die Aufzeichnungen bleiben am Jetson liegen; nicht löschen, nicht kopieren.
@@ -821,6 +969,7 @@ Die Aufzeichnungen bleiben am Jetson liegen; nicht löschen, nicht kopieren.
 ## Ende
 
 Kein Commit, kein Push. An Christopher zuletzt nur: „K-7: … von … Fahrten angekommen, …
-davon mit Hilfe. Der Bericht liegt unter ~/handkartierung_bericht_k7.md. Bitte lade ihn in
-der Cloud-Session hoch.“ (ohne Fahrt: „K-7 fertig, Bericht unter
-~/handkartierung_bericht_k7.md.“)
+davon mit Hilfe; durch die Küchentür … von … allein. (Ohne Antwort auf E dazu: „Hilfe nicht
+bestätigt.“) Der Bericht liegt unter
+~/handkartierung_bericht_k7.md. Bitte lade ihn in der Cloud-Session hoch.“ (ohne Fahrt: „K-7
+fertig, Bericht unter ~/handkartierung_bericht_k7.md.“)
