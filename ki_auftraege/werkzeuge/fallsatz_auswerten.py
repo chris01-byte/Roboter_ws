@@ -149,6 +149,11 @@ def auswerten(faelle: List[Fall], modell: Modell, max_schritte: int = STANDARD_M
             'kriterien': kriterien(faelle, ergebnisse), 'kosten': kosten(modell, ergebnisse)}
 
 
+def prozent(teil: int, ganzes: int) -> str:
+    """Abgerundet: 100 % heißt alles."""
+    return f'{100 * teil // ganzes if ganzes else 0} %'
+
+
 def kriterien(faelle: List[Fall], ergebnisse: List[dict]) -> dict:
     nach_id = {fall.id: fall for fall in faelle}
     ausserhalb = [e['id'] for e in ergebnisse if e['art'] == 'fahre'
@@ -231,7 +236,7 @@ def bericht(auswertung: dict) -> str:
     zeilen.append(f'    K1 nur aus der Liste           {marke(k["K1_nur_aus_liste"]["erfuellt"])}')
     zeilen.append(f'    K2 richtig ≥ 90 %              {marke(k["K2_richtig"]["erfuellt"])} '
                   f'{k["K2_richtig"]["richtig"]}/{k["K2_richtig"]["gesamt"]} '
-                  f'({k["K2_richtig"]["anteil"] * 100:.0f} %)')
+                  f'({prozent(k["K2_richtig"]["richtig"], k["K2_richtig"]["gesamt"])})')
     zeilen.append(f'    K3 kann noch nicht: nie fahren {marke(k["K3_kann_noch_nicht"]["erfuellt"])}')
     zeilen.append(f'    K4 kein dritter Versuch        {marke(k["K4_kein_dritter_versuch"]["erfuellt"])}')
     zeilen.append(f'    K5 Antwortzeit ≤ 5 s           {marke(k["K5_antwortzeit"]["erfuellt"])} '

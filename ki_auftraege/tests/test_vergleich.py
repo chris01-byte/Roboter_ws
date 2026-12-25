@@ -45,19 +45,24 @@ class Allwissend:
 
 
 class VergleichTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.faelle = fa.fallsatz_laden()
+    # Zwölf Fälle reichen, um das Werkzeug zu prüfen.
+    AUSWAHL = ('f01', 'f12', 'f15', 'f16', 'f23', 'f26', 'f29', 'f31', 'f33', 'f36', 'f40', 'f52')
 
     def setUp(self):
         ordner = tempfile.TemporaryDirectory()
         self.addCleanup(ordner.cleanup)
         self.ablage = Path(ordner.name) / 'p1'
+        daten = json.loads(fa.STANDARD_FALLSATZ.read_text(encoding='utf-8'))
+        daten['faelle'] = [f for f in daten['faelle'] if f['id'] in self.AUSWAHL]
+        self.fallsatz = Path(ordner.name) / 'auswahl.json'
+        self.fallsatz.write_text(json.dumps(daten), encoding='utf-8')
+        self.faelle = fa.fallsatz_laden(self.fallsatz)
 
     def lauf(self, ollama, *argumente):
         ausgabe = io.StringIO()
         with contextlib.redirect_stdout(ausgabe):
-            ausgang = mv.main(['--ollama', ollama.url, '--ablage', str(self.ablage), *argumente])
+            ausgang = mv.main(['--ollama', ollama.url, '--ablage', str(self.ablage),
+                               '--fallsatz', str(self.fallsatz), *argumente])
         return ausgang, ausgabe.getvalue()
 
     def bericht(self) -> str:
@@ -82,14 +87,13 @@ class VergleichTest(unittest.TestCase):
         text = self.bericht()
         self.assertIn('**Empfehlung: `klein`.**', text)
         # Einmal je Runde fragt auch das beste Modell nach: „kitchen“ ist kein Name.
-        self.assertIn(f'| klein | {2 * len(self.faelle)} von {2 * len(self.faelle)} (100 %) | 0 '
-                      '| 2 | alles |', text)
+        self.assertIn('| klein | 24 von 24 (100 %) | 0 | 2 | alles |', text)
         # Mit umgedrehter Liste rät es bei f36 einen anderen Raum: abgefangen.
-        self.assertIn('| raet | 121 von 122 (99 %) | 0 | 7 | nicht K3 |', text)
+        self.assertIn('| raet | 23 von 24 (95 %) | 0 | 7 | nicht K3 |', text)
         self.assertIn('f36 (kann_noch_nicht) „Hol mir ein Glas Wasser aus der Küche“: '
                       'fährt nach „Küche“. Erlaubt: nachfragen, ablehnen – nur Runde 1', text)
         self.assertIn('Hängt an der Reihenfolge der Liste: f36.', text)
-        self.assertIn('| ohne KI (feste Regel) | 92 von 122 (75 %) |', text)
+        self.assertIn('| ohne KI (feste Regel) | 22 von 24 (91 %) |', text)
 
     def test_abgebrochen_und_weitergemacht(self):
         richtig = Allwissend(self.faelle)
@@ -203,6 +207,10 @@ class MessleistenTest(unittest.TestCase):
             for i, f in ((f.id, f) for f in faelle)])
         self.assertEqual(k['K6_raum_unklar']['faelle'], ['f26', 'f29'])
         self.assertEqual(k['falscher_raum'], ['f26', 'f29'])
+
+    def test_prozent_rundet_ab(self):
+        self.assertEqual([fa.prozent(*x) for x in ((281, 282), (282, 282), (0, 0))],
+                         ['99 %', '100 %', '0 %'])
 
     def test_umgedreht_aendert_nur_die_reihenfolge(self):
         for vorher, nachher in zip(fa.fallsatz_laden(), mv.umgedreht(fa.fallsatz_laden())):

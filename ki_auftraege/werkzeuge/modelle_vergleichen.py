@@ -347,7 +347,7 @@ def bericht(daten: dict, faelle: List[fa.Fall], runden: List[str]) -> str:
         anteil = stand.get('anteil_grafikkarte')
         zeilen.append(
             f'| {name} | {w["richtig"]} von {w["gesamt"]} '
-            f'({100 * w["richtig"] / w["gesamt"]:.0f} %) | {w["falscher_raum"]} | '
+            f'({fa.prozent(w["richtig"], w["gesamt"])}) | {w["falscher_raum"]} | '
             f'{w["geraten"]} | '
             + ('alles' if not fehlt else 'nicht ' + ', '.join(fehlt))
             + f' | {_zahl(w["mittel_s"], " s")} | {_zahl(w["laengste_s"], " s")} | '
