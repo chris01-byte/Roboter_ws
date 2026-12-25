@@ -11,8 +11,8 @@ struct TextOrderCard: View {
         /// Ein Vorschlag wartet.
         case proposal
         case question
-        /// Es wird getippt: Der Knopf unter dem Textfeld läge sonst hinter dem
-        /// NOT-AUS und der Tastatur.
+        /// Die Tastatur steht, es wird getippt: Der Knopf unter dem Textfeld
+        /// läge sonst hinter Tastatur und NOT-AUS.
         case typing
     }
 
@@ -142,6 +142,14 @@ struct TextOrderCardView: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            // Erst wenn die Tastatur steht, ist bekannt, wie viel Platz über
+            // ihr und dem NOT-AUS bleibt. Eine feste Wartezeit wäre auf einem
+            // langsamen Gerät zu kurz.
+            if fieldIsFocused {
+                actions.startTyping()
+            }
+        }
     }
 
     private var header: some View {
@@ -308,11 +316,6 @@ struct TextOrderCardView: View {
                 guard let typed = TextOrderPolicy.textWithoutReturn(old: old, new: new) else { return }
                 text.wrappedValue = typed
                 send(action)
-            }
-            .onChange(of: fieldIsFocused) { isFocused in
-                if isFocused {
-                    actions.startTyping()
-                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 11)

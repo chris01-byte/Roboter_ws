@@ -155,10 +155,10 @@ struct RobotMapView: View {
                     }
                 }
                 .onChange(of: textOrderScrollRequest) { _ in
-                    // Ein Vorschlag oder eine Rückfrage wartet: Unterkante der
-                    // Karte „Auftrag in Worten“ über den NOT-AUS. „Fahren“ ist
-                    // in der ersten Sekunde gesperrt; das Scrollen kann es
-                    // niemandem unter den Finger schieben.
+                    // Ein Vorschlag oder eine Rückfrage wartet, oder es wird
+                    // getippt: Unterkante der Karte „Auftrag in Worten“ über
+                    // den NOT-AUS. „Fahren“ ist in der ersten Sekunde gesperrt;
+                    // das Scrollen kann es niemandem unter den Finger schieben.
                     DispatchQueue.main.async {
                         withAnimation(.easeInOut(duration: 0.3)) {
                             proxy.scrollTo(Self.textOrderScrollID, anchor: .bottom)
@@ -1622,20 +1622,10 @@ struct RobotMapView: View {
     /// Holt die Karte „Auftrag in Worten“ ins Bild. Bei einem Vorschlag ist auf
     /// der Karte dieser Raum hervorgehoben, nicht mehr der zuletzt angetippte.
     private func bringTextOrderIntoView(_ attention: TextOrderCard.Attention) {
-        switch attention {
-        case .proposal:
-            if roomEditorPhase == .inactive {
-                selectedRoomID = nil
-            }
-            textOrderScrollRequest += 1
-        case .question:
-            textOrderScrollRequest += 1
-        case .typing:
-            // Erst wenn die Tastatur steht, ist bekannt, wie viel Platz bleibt.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                textOrderScrollRequest += 1
-            }
+        if attention == .proposal, roomEditorPhase == .inactive {
+            selectedRoomID = nil
         }
+        textOrderScrollRequest += 1
     }
 
     private var mapSubtitle: String {
