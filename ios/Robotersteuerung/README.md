@@ -442,10 +442,10 @@ sich das iPhone, wäre der Auftrag zu Ende.
 **Was hinausgeht:** Auftragstext, deine Antworten auf Rückfragen, Name und ID
 der Räume mit Fahrziel, der Raum, in dem Amadeus steht (nur wenn es genau
 einer ist, und ob das bestätigt ist), Ergebnis und Meldung der Fahrten. Keine
-Koordinaten, keine Karte, keine Bilder. HTTP ohne Verschlüsselung, deshalb nur zu Adressen im Haus (private
-IPv4-Adresse, Name mit „.local“ oder ohne Punkt), nicht über das
-Mobilfunknetz und ohne Umleitungen. An Amadeus geht kein neuer Befehl und
-kein neues Thema.
+Koordinaten, keine Karte, keine Bilder. HTTP ohne Verschlüsselung, deshalb
+nur zu Adressen im Haus (private IPv4-Adresse, Name mit „.local“ oder ohne
+Punkt), nicht über das Mobilfunknetz und ohne Umleitungen. An Amadeus geht
+kein neuer Befehl und kein neues Thema.
 
 **Aufbau:** Alle Regeln stehen in `TextOrderFlow`
 (`Models/TextOrderModels.swift`), Texte und Knöpfe in
@@ -615,7 +615,7 @@ verlassen, App im Hintergrund. Das gewohnte Schema **Robotersteuerung** ist
 davon unberührt.
 
 ```bash
-python3 Tools/mit_auftragsdienst.py --raumfahrt --tempo 2 --fahrten 3 -- \
+python3 Tools/mit_auftragsdienst.py --raumfahrt --tempo 0.4 --fahrten 3 -- \
   xcodebuild -project Robotersteuerung.xcodeproj -scheme "Probe ohne Roboter" \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' test
 ```
