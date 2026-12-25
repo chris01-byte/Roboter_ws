@@ -4733,6 +4733,40 @@ Einparken kostet rund 25 s, wo er sonst durchgekommen wäre.
 **Rückfall:** der bis dahin eingefrorene Stand `45d8e82`, am Jetson das Release
 `k6x-20261224_1111`. Ohne `--annaeherung` wirken K-7.1 und K-7.2 nicht.
 
+### 10.49 Auftrag: K-7 auf den Roboter (25.12.2026)
+
+**Entscheidung des Projektinhabers** (wörtlich): „Schreibe mir den Prompt für K-7 für den
+lokalen Agenten“. Der Stand aus 10.48 kommt damit auf den Jetson: [AUFTRAG.md](AUFTRAG.md).
+Das Einfrieren (10.47) ist nur für diesen einen Auftrag aufgehoben; am Code ändert er
+nichts.
+
+- **Name:** In der Überschrift steht K-6y. Das Startskript lässt nur Aufträge der Stufe K-6
+  mit Antrieb fahren, und diese Sperre bleibt, wie sie ist. Ordner und Bericht heißen `k7`.
+- **Inhalt:** neuer Build (geändert ist nur `robot_navigation`), Tests unter Humble, Start
+  ohne Antrieb, dann nach Freigabe vor Ort zwölf Fahrten zwischen Labor, Wohnzimmer und
+  Flur. Jede Runde aus sechs Fahrten führt achtmal durch die beiden Türen, an denen K-7.1
+  wirken kann (0,75 und 0,73 m).
+- **Nicht durch die Küchentür** (10.46), nicht Bad, nicht Schlafzimmer.
+- **Was die Sitzung zeigen kann:** ob der Stand unter Humble läuft und ob nichts schlechter
+  geworden ist. Der Fall von K-7.1 ist selten, und K-7.2 wirkt nur bei einer Klemme: Kommt
+  beides nicht vor, ist es am Roboter weiter unbelegt.
+- **Hilfe wird abgefragt** (Lehre aus K-6x): nach Fahrt 6 und nach der letzten Fahrt.
+- **Abweichung von MASTERPLAN §9.1:** zwei seltene Änderungen zusammen, weil Christopher K-7
+  als ein Paket entschieden hat. Im Protokoll sind sie getrennt zu erkennen.
+- **Probe in der Simulation** (Laborkarte, dieselbe Folge in einem Start): sechs von sechs
+  Fahrten angekommen, 16 Minuten, keine Berührung (kleinster Abstand 5,9 cm). Vor der
+  Wohnzimmertür wartete er zweimal bis zu 21 s, weil er dort ein neues Hindernis sah
+  (2.53); er fuhr von selbst weiter.
+- **Gegengelesen** (unabhängig, mit den Berichten K-6v bis K-6x daneben): zwölf Punkte
+  eingearbeitet, darunter: nach der letzten Fahrt nicht bei laufendem Antrieb auf eine
+  Antwort warten, „Berührung“ und „Hilfe“ trennen, die Sperre vor der Auswertung schließen.
+- **Dabei gefundene Lücke von K-7.1:** Liegen zwei solche Türen auf dem Weg (Labor nach
+  Wohnzimmer) und geht das Einparken nur an der ersten nicht, nimmt die Regel gleich den
+  Parkpunkt der zweiten und sieht an der ersten nicht neu nach. Dort bleibt es beim
+  Verhalten vor K-7. Selten; am Code wird dafür jetzt nichts geändert.
+- **Danach:** Ist nichts schlechter, gilt K-7 als Stand am Roboter. Sonst zurück auf
+  `k6x.env`.
+
 ## 11. Was auf Eis liegt und erhalten bleibt
 
 - **Hauptlinie** (`self_healing`, AP-06): geparkt seit 19.11.2026.
