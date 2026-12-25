@@ -5,7 +5,10 @@ Räume beschriftet ein Mensch, die KI rät nicht (KONZEPT 10, Entscheidung vom
 ``qwen3.5:9b`` das „Gäste-WC“ vor, „da dies der Raum für Gäste ist“. Deshalb
 vergleicht hier fester Code die Worte des Auftrags mit den Namen, die ein
 Mensch vergeben hat. Passt der Name nicht, wird aus dem Vorschlag eine
-Rückfrage. Die Probe wählt nie selbst einen Raum aus.
+Rückfrage (``zur_wahl``, ``rueckfrage``). Auch die Antwort darauf braucht
+keine KI (``bestaetigt``): Auf „Meinst du „Gäste-WC“?“ und „ja“ lehnten zwei
+Modelle in 2 von 4 Fällen trotzdem ab. Von sich aus wählt die Probe nie einen
+Raum.
 
 Als genannt gilt ein Raum, wenn
 
@@ -23,7 +26,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Dict, FrozenSet, List, Optional, Tuple
+from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from .vertrag import MAX_TEXT_ZEICHEN, Anfrage, Raum
 
@@ -32,6 +35,10 @@ _ALLE_RAEUME = re.compile(
     r' (raum|raeumen?|zimmern?|rooms?|wohnung|haus)\b|\bueberall\b')
 _RAUM_ENDUNG = re.compile(r'^(.{3,})(?:zimmer|raum)$')
 _NEIN = {'nein', 'ne', 'nee', 'noe', 'no', 'nicht', 'falsch'}
+_JA = {'ja', 'jo', 'jap', 'jep', 'jup', 'jau', 'jawohl', 'genau', 'richtig', 'stimmt',
+       'korrekt', 'yes', 'ok', 'okay', 'klar'}
+_EINER = 'Meinst du {}?'
+_MEHRERE = 'Welchen Raum meinst du: {}?'
 
 
 def worte(text: str) -> List[str]:
@@ -99,6 +106,15 @@ def _zusammenhaengend(text: List[str], name: str) -> FrozenSet[int]:
     return frozenset(stellen)
 
 
+def _nennt(text: List[str], raeume: Sequence[Raum]) -> List[Raum]:
+    """Räume, die der Text beim ganzen Namen nennt; ohne solche: mit einem Teil."""
+    funde = [(r, *_fundstellen(text, r.name)) for r in raeume]
+    ganz = [(r, stellen) for r, stellen, alle in funde if alle]
+    # „Büro“ steckt in „Büro 2“ und zählt dort nicht für sich.
+    genannt = [r for r, stellen in ganz if not any(stellen < andere for _, andere in ganz)]
+    return genannt or [r for r, stellen, _ in funde if stellen]
+
+
 def zur_wahl(anfrage: Anfrage, raum_id: str) -> Optional[List[Raum]]:
     """``None``: Der Raum ist genannt. Sonst die Räume, nach denen zu fragen ist.
 
@@ -113,13 +129,16 @@ def zur_wahl(anfrage: Anfrage, raum_id: str) -> Optional[List[Raum]]:
     verneint = False
     for s in beantwortet:
         antwort = worte(s.antwort)
-        if antwort and _zusammenhaengend(worte(s.frage), raum.name):
-            verneint = antwort[0] in _NEIN
-            # „Oben oder unten?“ – „unten“: Nennt die Antwort selbst einen
-            # Raum, gilt sie und nicht, was in der Frage zur Wahl stand.
-            nennt_selbst = any(_fundstellen(antwort, r.name)[0] for r in anfrage.raeume)
-            if not verneint and not nennt_selbst:
-                return None
+        gefragt = [r for r in anfrage.raeume if _zusammenhaengend(worte(s.frage), r.name)]
+        if not antwort or raum not in gefragt:
+            continue
+        verneint = antwort[0] in _NEIN
+        # „Oben oder unten?“ – „unten“: Nennt die Antwort selbst einen Raum,
+        # gilt sie und nicht, was in der Frage zur Wahl stand. Und „ja“ wählt
+        # unter zweien keinen aus.
+        offen = _nennt(antwort, anfrage.raeume) or (len(gefragt) > 1 and set(antwort) <= _JA)
+        if not verneint and not offen:
+            return None
 
     funde: Dict[str, Tuple[FrozenSet[int], bool]] = {
         r.id: _fundstellen(text, r.name) for r in anfrage.raeume}
@@ -152,7 +171,7 @@ def zur_wahl(anfrage: Anfrage, raum_id: str) -> Optional[List[Raum]]:
 def rueckfrage(raeume: List[Raum], vorschlag_id: str) -> str:
     """Der Text der Rückfrage. Er nennt die Räume beim Namen (siehe ``zur_wahl``)."""
     if len(raeume) == 1:
-        frage = f'Meinst du „{raeume[0].name}“?'
+        frage = _EINER.format(f'„{raeume[0].name}“')
         if raeume[0].id == vorschlag_id:
             frage += ' Dieser Name steht nicht in deinem Auftrag.'
         return frage
@@ -160,8 +179,33 @@ def rueckfrage(raeume: List[Raum], vorschlag_id: str) -> str:
     namen: List[str] = []
     for raum in raeume:
         namen.append(f'„{raum.name}“')
-        laenger = f'Welchen Raum meinst du: {" oder ".join(namen)}?'
+        laenger = _MEHRERE.format(' oder '.join(namen))
         if len(laenger) > MAX_TEXT_ZEICHEN:
             break
         frage = laenger
     return frage
+
+
+def bestaetigt(anfrage: Anfrage) -> Optional[Raum]:
+    """Der Raum, den die letzte Antwort eindeutig wählt; sonst ``None``.
+
+    Nur direkt nach einer Rückfrage in der Form von ``rueckfrage``: Die
+    Antwort nennt genau einen der angebotenen Räume („unten“, „das von Mia“,
+    „Büro 2“) oder sagt Ja zu dem einen, nach dem gefragt war.
+    """
+    letzter = anfrage.verlauf[-1] if anfrage.verlauf else None
+    if letzter is None or letzter.art != 'frage':
+        return None
+    antwort = worte(letzter.antwort)
+    if not antwort or _NEIN & set(antwort):
+        return None
+    angeboten: List[Raum] = []
+    for form in (_EINER, _MEHRERE):
+        anfang, ende = form.split('{}')
+        if letzter.frage.startswith(anfang):
+            namen = letzter.frage[len(anfang):].partition(ende)[0].split(' oder ')
+            angeboten = [r for r in anfrage.raeume if f'„{r.name}“' in namen]
+    genannt = _nennt(antwort, anfrage.raeume)
+    if not genannt and len(angeboten) == 1 and antwort[0] in _JA:
+        return angeboten[0]
+    return genannt[0] if len(genannt) == 1 and genannt[0] in angeboten else None

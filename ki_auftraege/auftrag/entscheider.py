@@ -5,26 +5,29 @@ Ablauf je Anfrage:
 1. **Regeln ohne KI.** Nach Abbruch oder NOT-AUS, nach „Nein“, bei
    erschöpftem Schrittbudget oder ohne Räume mit Fahrziel entscheidet die
    Regel; das Modell wird nicht gefragt.
-2. **Modell.** Es bekommt die Anweisung und antwortet im Schema.
-3. **Prüfung** (``vertrag.modellantwort_pruefen``). Passt die Antwort nicht,
+2. **Antwort auf eine Namensprobe.** Hat Christopher den Raum gerade beim
+   Namen bestätigt oder ausgewählt, ist er vorgeschlagen, ohne KI.
+3. **Modell.** Es bekommt die Anweisung und antwortet im Schema.
+4. **Prüfung** (``vertrag.modellantwort_pruefen``). Passt die Antwort nicht,
    wird genau einmal neu gefragt, mit dem Grund als Hinweis.
-4. **Namensprobe** (``namensprobe``). Die KI rät nicht: Ist der
+5. **Namensprobe** (``namensprobe``). Die KI rät nicht: Ist der
    vorgeschlagene Raum im Auftrag nicht genannt oder nicht eindeutig, wird
    daraus eine Rückfrage.
-5. **Rückfall.** Bleibt die Antwort ungültig oder kommt keine, lautet die
-   Entscheidung ``geht_nicht``. Es gibt nie einen Fahrvorschlag, den nicht
-   das Modell gemacht und die Prüfung bestanden hat.
+6. **Rückfall.** Bleibt die Antwort ungültig oder kommt keine, lautet die
+   Entscheidung ``geht_nicht``. Jeder Fahrvorschlag kommt vom Modell oder
+   aus Christophers Antwort und hat die Prüfung bestanden.
 """
 from __future__ import annotations
 
+import json
 import time
 from typing import Optional
 
 from .anweisung import anweisung
 from .modelle import Modell
-from .namensprobe import rueckfrage, zur_wahl
+from .namensprobe import bestaetigt, rueckfrage, zur_wahl
 from .vertrag import (STANDARD_MAX_FRAGEN, STANDARD_MAX_SCHRITTE, Anfrage, Entscheidung,
-                      VertragsFehler, modellantwort_pruefen)
+                      VertragsFehler, kurz_id, modellantwort_pruefen)
 
 # Nach diesen Fehlern wird nicht ein zweites Mal gefragt: Ein zweiter Versuch
 # brächte nur Wartezeit (Dienst weg, Zeit um, Zugang fehlt, Ablehnung).
@@ -61,6 +64,23 @@ def regel_vorher(anfrage: Anfrage, max_schritte: int) -> Optional[Entscheidung]:
     return None
 
 
+def aus_der_antwort(anfrage: Anfrage, max_fragen: int) -> Optional[Entscheidung]:
+    """Der Raum, den Christopher auf eine Namensprobe hin gewählt hat."""
+    raum = bestaetigt(anfrage)
+    if raum is None:
+        return None
+    try:
+        # Dieselbe Prüfung wie für eine Antwort des Modells: steht er schon
+        # dort, ist die Fahrt zweimal gescheitert?
+        entscheidung = modellantwort_pruefen(json.dumps({
+            'art': 'fahre', 'raum': kurz_id(anfrage.raeume.index(raum)),
+            'text': 'von dir bestätigt'}), anfrage, max_fragen)
+    except VertragsFehler:
+        return None
+    entscheidung.quelle = 'namensprobe'
+    return entscheidung
+
+
 def nur_genannte(anfrage: Anfrage, vorschlag: Entscheidung, max_fragen: int) -> Entscheidung:
     """Einen Fahrvorschlag durchlassen oder daraus eine Rückfrage machen."""
     raeume = zur_wahl(anfrage, vorschlag.raum_id)
@@ -88,7 +108,7 @@ def entscheide(anfrage: Anfrage, modell: Modell,
                max_schritte: int = STANDARD_MAX_SCHRITTE,
                max_fragen: int = STANDARD_MAX_FRAGEN) -> Entscheidung:
     beginn = time.monotonic()
-    regel = regel_vorher(anfrage, max_schritte)
+    regel = regel_vorher(anfrage, max_schritte) or aus_der_antwort(anfrage, max_fragen)
     if regel is not None:
         regel.modell = modell.name
         regel.dauer_s = time.monotonic() - beginn

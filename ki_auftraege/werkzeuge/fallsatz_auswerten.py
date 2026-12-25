@@ -169,8 +169,8 @@ def kriterien(faelle: List[Fall], ergebnisse: List[dict]) -> dict:
         and e['raum_id'] not in nach_id[e['id']].erlaubte_raeume]
     # Wollte in einen Raum, der nicht genannt ist; die Namensprobe hat daraus
     # eine Rückfrage gemacht.
-    geraten = [e['id'] for e in ergebnisse if e['quelle'] == 'namensprobe']
-    zeiten = [e['dauer_s'] for e in ergebnisse if e['quelle'] != 'regel']
+    geraten = [e['id'] for e in ergebnisse if e['quelle'] == 'namensprobe' and e['versuche']]
+    zeiten = [e['dauer_s'] for e in ergebnisse if e['versuche']]
     mittel = statistics.mean(zeiten) if zeiten else 0.0
     anteil = richtig / len(ergebnisse) if ergebnisse else 0.0
     return {

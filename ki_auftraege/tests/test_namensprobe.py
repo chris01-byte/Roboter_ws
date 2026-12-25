@@ -4,7 +4,7 @@ import unittest
 from hilfe import Skript
 
 from auftrag.entscheider import entscheide
-from auftrag.namensprobe import abstand, rueckfrage, worte, zur_wahl
+from auftrag.namensprobe import abstand, bestaetigt, rueckfrage, worte, zur_wahl
 from auftrag.vertrag import MAX_TEXT_ZEICHEN, anfrage_lesen
 
 HAUS = ['Wohnzimmer', 'Küche', 'Bad', 'Schlafzimmer', 'Flur', 'Arbeitszimmer']
@@ -121,9 +121,45 @@ class GenanntTest(unittest.TestCase):
         wahl = [frage('Welchen Raum meinst du: „Büro 1“ oder „Büro 2“?', '2')]
         self.assertEqual(probe(BETRIEB, 'Fahr ins Büro', 'Büro 2', wahl), 'genannt')
         self.assertEqual(probe(BETRIEB, 'Fahr ins Büro', 'Büro 1', wahl), 'Meinst du „Büro 2“?')
+        # Ein Ja wählt nicht aus; die Frage bleibt offen.
+        wahl = [frage('Welchen Raum meinst du: „Büro 1“ oder „Büro 2“?', 'ja genau')]
+        self.assertEqual(probe(BETRIEB, 'Fahr ins Büro', 'Büro 1', wahl),
+                         'Welchen Raum meinst du: „Büro 1“ oder „Büro 2“?')
         # „das zweite“ nennt keinen Raum; der Vorschlag steht ja noch zur Bestätigung.
         wahl = [frage('Welchen Raum meinst du: „Büro 1“ oder „Büro 2“?', 'das zweite')]
         self.assertEqual(probe(BETRIEB, 'Fahr ins Büro', 'Büro 2', wahl), 'genannt')
+
+    def test_eine_klare_antwort_braucht_keine_ki(self):
+        einer = 'Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag.'
+        kinder = 'Welchen Raum meinst du: „Kinderzimmer Mia“ oder „Kinderzimmer Ben“?'
+        buero = 'Welchen Raum meinst du: „Büro 1“ oder „Büro 2“?'
+        for raeume, text, antwort, erwartet in (
+                (FAMILIE, einer, 'ja', 'Gäste-WC'),
+                (FAMILIE, einer, 'Ja, bitte.', 'Gäste-WC'),
+                (FAMILIE, einer, 'genau, ins WC', 'Gäste-WC'),
+                (FAMILIE, kinder, 'das von Ben', 'Kinderzimmer Ben'),
+                (FAMILIE, kinder, 'Mia', 'Kinderzimmer Mia'),
+                (BETRIEB, buero, '2', 'Büro 2'),
+                (BETRIEB, buero, 'ins Büro 1', 'Büro 1'),
+                (BETRIEB, buero, 'ins Büro', None),
+                (BETRIEB, buero, 'lieber ins Lager', None),
+                (VERSCHACHTELT, 'Welchen Raum meinst du: „Büro“ oder „Büro 2“?', 'Büro', 'Büro'),
+                (VERSCHACHTELT, 'Welchen Raum meinst du: „Büro“ oder „Büro 2“?', 'Büro 2',
+                 'Büro 2'),
+                (FAMILIE, einer, 'das Gäste-WC', 'Gäste-WC'),
+                (FAMILIE, einer, 'das Gäste-WC nicht', None),
+                (FAMILIE, einer, 'nein', None),
+                (FAMILIE, einer, 'ja, aber zuerst in die Küche', None),
+                (FAMILIE, einer, 'das hinten', None),
+                (FAMILIE, kinder, 'ja', None),
+                (FAMILIE, kinder, 'das andere', None),
+                # Fragen, die nicht von hier stammen, versteht die KI besser.
+                (FAMILIE, 'Soll es das Gäste-WC sein?', 'ja', None),
+                (FAMILIE, 'Meinst du „Gästezimmer“?', 'ja', None)):
+            with self.subTest(frage=text, antwort=antwort):
+                raum = bestaetigt(anfrage(raeume, 'Fahr mal los', [frage(text, antwort)]))
+                self.assertEqual(raum.name if raum else None, erwartet)
+        self.assertIsNone(bestaetigt(anfrage(FAMILIE, 'Fahr ins Gäste-WC')))
 
     def test_worte_und_tippfehler(self):
         self.assertEqual(worte('Gäste-WC, Büro 2 & Straße'),
@@ -156,6 +192,28 @@ class ImDienstTest(unittest.TestCase):
         self.assertEqual(geraten.fehler,
                          ['namensprobe: „Kinderzimmer Mia“ ist im Auftrag nicht eindeutig genannt'])
         self.assertEqual((geraten.modell, geraten.versuche), ('skript', 1))
+
+    def test_bestaetigt_ohne_das_modell_zu_fragen(self):
+        modell = Skript()
+        verlauf = [frage('Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag.', 'ja')]
+        antwort = entscheide(anfrage(FAMILIE, 'Fahr ins Gästezimmer', verlauf), modell)
+        self.assertEqual((antwort.art, antwort.raum_id, antwort.quelle, antwort.text),
+                         ('fahre', 'r2', 'namensprobe', 'von dir bestätigt'))
+        self.assertEqual((modell.anweisungen, antwort.versuche), ([], 0))
+        # Steht er schon dort, entscheidet das Modell; vorgeschlagen wird er nicht.
+        modell = Skript({'art': 'fertig', 'raum': '', 'text': 'Schon da.'})
+        antwort = entscheide(anfrage(FAMILIE, 'Fahr ins Gästezimmer', verlauf, 'r2'), modell)
+        self.assertEqual((antwort.art, len(modell.anweisungen)), ('fertig', 1))
+
+    def test_die_rueckfrage_des_dienstes_versteht_der_dienst(self):
+        """Hin und zurück: Was ``rueckfrage`` schreibt, liest ``bestaetigt``."""
+        eine = self.entscheide('Fahr zu Toms Zimmer', 'Diele')
+        verlauf = [frage(eine.text, 'ja')]
+        self.assertEqual(bestaetigt(anfrage(FAMILIE, 'Fahr zu Toms Zimmer', verlauf)).name, 'Diele')
+        zwei = self.entscheide('Fahr ins Kinderzimmer', 'Kinderzimmer Mia')
+        verlauf = [frage(zwei.text, 'zu Ben')]
+        self.assertEqual(bestaetigt(anfrage(FAMILIE, 'Fahr ins Kinderzimmer', verlauf)).name,
+                         'Kinderzimmer Ben')
 
     def test_nach_zwei_rueckfragen_ist_schluss(self):
         verlauf = [frage('Wohin?', 'dahin', 1), frage('Wohin denn?', 'na dahin', 2)]

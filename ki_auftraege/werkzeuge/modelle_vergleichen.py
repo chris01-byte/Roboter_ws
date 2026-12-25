@@ -251,7 +251,7 @@ def urteil(stand: dict, runden: List[str]) -> Optional[dict]:
         return None
     ergebnisse = [e for t in teile for e in t['ergebnisse']]
     k = [t['kriterien'] for t in teile]
-    zeiten = [e['dauer_s'] for e in ergebnisse if e['quelle'] != 'regel']
+    zeiten = [e['dauer_s'] for e in ergebnisse if e['versuche']]
     richtig = sum(e['richtig'] for e in ergebnisse)
     mittel = statistics.mean(zeiten) if zeiten else 0.0
     erfuellt = {

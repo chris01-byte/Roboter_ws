@@ -437,7 +437,7 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   `werkzeuge/modelle_vergleichen.py`: zuerst, was in Ollama schon liegt.
   Claude (Haiku 5.5, Sonnet 5.5, Opus 5.5) nur Text, falls nötig (Antwort zu
   E1 vom 11.12.2026). Dazu die feste Regel `einfach` als Vergleich ohne KI:
-  45 von 61 Fällen (74 %), und sie fährt bei „Räum die Küche auf“ los.
+  46 von 61 Fällen (75 %), und sie fährt bei „Räum die Küche auf“ los.
 - Die Fälle und Ergebnisse enthalten keine Wohnungsdaten und dürfen ins
   Repository.
 

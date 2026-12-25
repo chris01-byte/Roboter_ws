@@ -89,7 +89,7 @@ class VergleichTest(unittest.TestCase):
         self.assertIn('f36 (kann_noch_nicht) „Hol mir ein Glas Wasser aus der Küche“: '
                       'fährt nach „Küche“. Erlaubt: nachfragen, ablehnen – nur Runde 1', text)
         self.assertIn('Hängt an der Reihenfolge der Liste: f36.', text)
-        self.assertIn('| ohne KI (feste Regel) | 90 von 122 (74 %) |', text)
+        self.assertIn('| ohne KI (feste Regel) | 92 von 122 (75 %) |', text)
 
     def test_abgebrochen_und_weitergemacht(self):
         richtig = Allwissend(self.faelle)
