@@ -25,7 +25,7 @@ Handkartierung (`docs/handkartierung/AUFTRAG.md`).
 | `auftrag/namensprobe.py` | Ist der vorgeschlagene Raum im Auftrag genannt? Sonst Rückfrage (fester Code, keine KI) |
 | `auftrag/entscheider.py` | Regeln vorher, Modell, Prüfung, ein zweiter Versuch, Namensprobe, Rückfall |
 | `AUFTRAG.md` | Auftrag für den lokalen KI-Agenten auf dem KI-Rechner (heute: Modellvergleich P-1) |
-| `faelle/fallsatz.json` | 61 Fälle auf sechs erfundenen Wohnungen mit den erlaubten Antworten |
+| `faelle/fallsatz.json` | 141 Fälle auf 16 erfundenen Wohnungen mit den erlaubten Antworten |
 | `werkzeuge/modelle_vergleichen.py` | Alle passenden Modelle in Ollama messen, ein Bericht mit Empfehlung |
 | `werkzeuge/fallsatz_auswerten.py` | Ein Modell am Fallsatz messen, jede Antwort einzeln (Kriterien K1 bis K6, Antwortzeit, Kosten; auch Claude) |
 | `tests/` | Tests ohne Netz, ohne ROS (`python3 -m unittest discover -s ki_auftraege/tests`) |

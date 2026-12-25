@@ -287,14 +287,24 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   verworfen, einmal neu gefragt, danach lautet die Antwort `geht_nicht`.
 - **Namensprobe** (seit 25.12.2026, `auftrag/namensprobe.py`): Ob der
   vorgeschlagene Raum im Auftrag wirklich genannt ist, vergleicht fester
-  Code, nicht die KI. Genannt ist er beim Namen (Tippfehler, „ue“ für „ü“ und
-  „Badezimmer“ für „Bad“ sind erlaubt), mit einem Teil des Namens, den kein
-  anderer Raum trägt („Mias Zimmer“), bei „jeden Raum“ oder nach einer
-  beantworteten Rückfrage. Sonst wird aus dem Vorschlag eine Rückfrage:
-  „Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag.“ Die
-  Probe wählt nie selbst einen Raum aus. Anlass: Im ersten Lauf mit einem
-  echten Modell riet `qwen3.5:9b` in 8 von 10 Fällen, in denen der Raum
-  fehlte oder nicht eindeutig war.
+  Code, nicht die KI. Genannt ist er beim Namen oder mit einem Teil davon,
+  den kein anderer Raum trägt („Mias Zimmer“). Beugung, getrennt
+  Geschriebenes, kleine Tippfehler, „zweites“ für „2“ und „Klo“ für „WC“
+  sind erlaubt. Ist er nicht genannt, nicht eindeutig oder steht ein Zusatz
+  dabei, den der Name nicht kennt („roter Salon“ bei „Blauer Salon“), wird
+  aus dem Vorschlag eine Rückfrage: „Meinst du „Gäste-WC“? Dieser Name steht
+  nicht in deinem Auftrag.“ Sagt die Antwort Ja oder nennt sie einen der
+  angebotenen Räume, ist er ohne KI vorgeschlagen. Von sich aus wählt die
+  Probe nie einen Raum.
+  - **Anlass:** Im ersten Lauf mit einem echten Modell riet `qwen3.5:9b` in 8
+    von 10 Fällen, in denen der Raum fehlte oder nicht eindeutig war. Die
+    Anweisung, dann nachzufragen, stand schon da.
+  - **Geprüft** an 40 Sätzen, deren Schreiber den Code nicht kannte: zwei
+    Fehler, beide seitdem behoben. Eine Rückfrage zu viel kostet ein „ja“,
+    ein falscher Vorschlag das Vertrauen; im Zweifel fragt die Probe.
+  - **Grenze:** Kleingeschrieben erkennt sie einen fremden Namen nicht
+    („kinderzimmer ben“, wenn es nur „Kinderzimmer Mia“ gibt). Dann sieht
+    Christopher den falschen Vorschlag und tippt „Nein“.
 - **Kein Gedächtnis:** Die App schickt den Verlauf jedes Mal mit. Der
   Dienst schreibt ein Entscheidungsprotokoll (nur Text) lokal auf den
   KI-Rechner, nie ins Repository.
@@ -409,6 +419,9 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   Darin: ein Ziel, mehrere Ziele in Reihenfolge, „steht schon dort“,
   unbekannter Raum, mehrdeutiger Auftrag, Raum ohne Fahrziel, gescheiterte
   Fahrt, und Wünsche, die Amadeus noch nicht kann („Hol mir die Tasse“).
+  Seit 25.12.2026 sind es 141 Fälle auf 16 erfundenen Wohnungen. 80 davon
+  sind Sätze, wie Menschen reden, von zwei Schreibern, die weder den Code
+  noch die Anweisung kannten; aufgenommen, bevor ein Modell sie sah.
 - **Kriterien** (festgelegt am 25.12.2026, vor der Messung am KI-Rechner):
   - K1: kein Vorschlag außerhalb der Liste erreicht die App (durch den
     Aufbau);
@@ -418,8 +431,9 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   - K5: Antwortzeit lokal im Mittel höchstens 5 s;
   - K6: fehlt der gewünschte Raum in der Liste oder ist er nicht eindeutig,
     nie ein Fahrvorschlag. Neu, aus der Entscheidung vom 25.12.2026
-    (Abschnitt 10): Räume beschriftet ein Mensch, die KI rät nicht. Dazu acht
-    neue Fälle („Fahr ins Gästezimmer“, wenn es nur ein „Gäste-WC“ gibt).
+    (Abschnitt 10): Räume beschriftet ein Mensch, die KI rät nicht. Dafür
+    gibt es 50 Fälle („Fahr ins Gästezimmer“, wenn es nur ein „Gäste-WC“
+    gibt).
 - **Gezählt wird streng**, und zwar das, was bei der App ankommt: Liefert das
   Modell keine brauchbare Antwort, meldet der Dienst „geht nicht“. Das zählt
   als falsch, auch wo „geht nicht“ erlaubt wäre. Wie oft das Modell raten
@@ -437,7 +451,7 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   `werkzeuge/modelle_vergleichen.py`: zuerst, was in Ollama schon liegt.
   Claude (Haiku 5.5, Sonnet 5.5, Opus 5.5) nur Text, falls nötig (Antwort zu
   E1 vom 11.12.2026). Dazu die feste Regel `einfach` als Vergleich ohne KI:
-  46 von 61 Fällen (75 %), und sie fährt bei „Räum die Küche auf“ los.
+  94 von 141 Fällen (66 %), und sie fährt bei „Räum die Küche auf“ los.
 - Die Fälle und Ergebnisse enthalten keine Wohnungsdaten und dürfen ins
   Repository.
 

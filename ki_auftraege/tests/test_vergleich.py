@@ -6,6 +6,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from hilfe import OllamaAttrappe
 
@@ -165,6 +166,20 @@ class VergleichTest(unittest.TestCase):
         text = self.bericht()
         self.assertIn('- defekt: http_500: zu wenig Speicher', text)
         self.assertIn('| 50 % |', text)
+
+    def test_viel_zu_langsam_auf_der_karte_bricht_ab(self):
+        karte = {'name': 'Prüfkarte', 'gesamt_gb': 24.0, 'belegt_gb': 1.0}
+        with OllamaAttrappe(modelle=('lahm',)) as ollama, \
+                mock.patch.object(mv, 'grafikkarte', lambda: karte), \
+                mock.patch.object(mv, 'ZU_LANGSAM_S', 0.0):
+            ollama.antworte = Allwissend(self.faelle)
+            ausgang, ausgabe = self.lauf(ollama)
+            # Aufwärmen und zehn Fragen, dann ist Schluss.
+            self.assertEqual(len(ollama.anfragen), 11)
+            self.assertEqual(ollama.geladen, [])
+        self.assertEqual(ausgang, 2, ausgabe)
+        self.assertIn('- lahm: zu langsam: im Mittel 0 s je Antwort bei den ersten zehn Fragen',
+                      self.bericht())
 
     def test_ohne_ollama_und_ohne_modell(self):
         with OllamaAttrappe(modelle=()) as ollama:

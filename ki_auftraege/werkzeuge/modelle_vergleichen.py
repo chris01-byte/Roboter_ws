@@ -59,6 +59,8 @@ from auftrag.vertrag import STANDARD_MAX_SCHRITTE  # noqa: E402
 STANDARD_ABLAGE = Path('~/ki_auftraege_p1')
 # Ein großes Modell braucht von einer langsamen Platte länger als eine Antwort.
 ZEITGRENZE_LADEN_S = 300.0
+# Dreimal so lange wie erlaubt (K5): Das holt es nicht mehr auf.
+ZU_LANGSAM_S = 3 * fa.ZIEL_ANTWORTZEIT_S
 RUNDEN = {'1': 'Raumliste wie im Fallsatz', '2': 'Raumliste umgedreht'}
 KRITERIEN = {
     'K1': 'nur Räume aus der Liste',
@@ -187,6 +189,10 @@ def auswahl(ollama: Ollama, gewuenscht: List[str], platz_gb: Optional[float]) ->
 
 # ------------------------------------------------------------------- Messen
 
+class ZuLangsam(Exception):
+    """Auf der Grafikkarte so langsam, dass Weitermessen nichts mehr bringt."""
+
+
 def aufwaermen(modell: Lokal, faelle: List[fa.Fall]) -> dict:
     """Eine Frage, die nicht zählt: Das Modell ist danach geladen."""
     erster = faelle[0].anfrage
@@ -198,7 +204,7 @@ def aufwaermen(modell: Lokal, faelle: List[fa.Fall]) -> dict:
 
 
 def messen(ollama: Ollama, name: str, faelle: List[fa.Fall], runden: List[str],
-           zeitgrenze_s: float, fertig: dict, sichern, sage=print) -> dict:
+           zeitgrenze_s: float, fertig: dict, sichern, mit_karte: bool, sage=print) -> dict:
     """Die fehlenden Runden eines Modells; ``sichern`` nach jeder Runde."""
     offen = [r for r in runden if r not in fertig.get('runden', {})]
     stand = dict(fertig, runden=dict(fertig.get('runden', {})))
@@ -226,16 +232,25 @@ def messen(ollama: Ollama, name: str, faelle: List[fa.Fall], runden: List[str],
         for runde in offen:
             gestellt = faelle if runde == '1' else umgedreht(faelle)
             zaehler = {'n': 0, 'falsch': 0}
+            zeiten: List[float] = []
 
             def fortschritt(e: dict) -> None:
                 zaehler['n'] += 1
                 zaehler['falsch'] += not e['richtig']
+                if e['versuche']:
+                    zeiten.append(e['dauer_s'])
+                    if mit_karte and len(zeiten) == 10 and statistics.mean(zeiten) > ZU_LANGSAM_S:
+                        raise ZuLangsam(f'zu langsam: im Mittel {statistics.mean(zeiten):.0f} s je '
+                                        'Antwort bei den ersten zehn Fragen, nicht weiter gemessen')
                 if zaehler['n'] % 10 == 0 or zaehler['n'] == len(gestellt):
                     sage(f'{name}: Runde {runde}, {zaehler["n"]} von {len(gestellt)}, '
                          f'falsch bisher: {zaehler["falsch"]}')
 
             stand['runden'][runde] = fa.auswerten(gestellt, modell, fortschritt=fortschritt)
             sichern(stand)
+    except ZuLangsam as langsam:
+        stand['fehler'] = str(langsam)
+        sage(f'{name}: {langsam}')
     finally:
         if not war_geladen:
             ollama.entladen(name)
@@ -474,7 +489,7 @@ def main(argv=None) -> int:
             if frueher.get('kennung') != vorhanden[name]['kennung']:
                 frueher = dict(vorhanden[name])
             stand = messen(ollama, name, faelle, runden, args.zeitgrenze, frueher,
-                           lambda s, n=name: sichern(n, s))
+                           lambda s, n=name: sichern(n, s), mit_karte=karte is not None)
             sichern(name, stand)
     except KeyboardInterrupt:
         print('\nAbgebrochen. Fertige Runden sind gespeichert; derselbe Befehl macht dort weiter.')

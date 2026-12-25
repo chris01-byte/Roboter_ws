@@ -10,9 +10,10 @@ Ein Bericht mit Zahlen: Welches Modell in Ollama findet zu einem Auftrag in
 Worten den richtigen Raum, fragt nach, wenn der Raum fehlt, und antwortet
 schnell genug? Damit entscheidet Christopher, welches Modell die App berät.
 
-Gemessen wird mit 61 erfundenen Fällen, je Modell zweimal. Kein Roboter, kein
-iPhone, keine Kamera, keine Daten aus der Wohnung. Im Normalfall sind das ein
-Befehl und wenige Minuten.
+Gemessen wird mit 141 erfundenen Fällen, je Modell zweimal. Kein Roboter, kein
+iPhone, keine Kamera, keine Daten aus der Wohnung. Im Normalfall ist das ein
+Befehl. Antwortet ein Modell so schnell, wie es soll (höchstens 5 Sekunden),
+ist es in weniger als 25 Minuten durch.
 
 ## Regeln, die immer gelten
 
@@ -72,8 +73,8 @@ python3 ki_auftraege/werkzeuge/modelle_vergleichen.py
 Das Werkzeug misst nacheinander alle Sprachmodelle, die in Ollama liegen und
 auf die Grafikkarte passen, und zeigt den Fortschritt. Was es selbst geladen
 hat, entlädt es danach wieder. Bricht es ab, starte denselben Befehl noch
-einmal; fertige Runden bleiben. Scheitert ein einzelnes Modell, geht es mit
-dem nächsten weiter; das steht dann im Bericht.
+einmal; fertige Runden bleiben. Scheitert ein einzelnes Modell oder ist es
+viel zu langsam, geht es mit dem nächsten weiter; das steht dann im Bericht.
 
 Am Ende steht `Empfehlung: …` oder `Kein Modell erfüllt alle Kriterien.` Der
 Rückgabewert 1 heißt nur, dass keines alles erfüllt. Das ist ein Ergebnis,
