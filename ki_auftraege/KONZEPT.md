@@ -1,8 +1,9 @@
 # KI-Aufträge in der App – Konzept
 
-**Entwurf 0.2 · 11.12.2026 · Stufe P-1 als Software gebaut (Auftragsdienst,
-Fallsatz, Auswertung), am KI-Rechner noch nicht gelaufen. Am Roboter nichts
-geändert, nichts freigegeben.** Stand der Linie: [STATUS.md](STATUS.md).
+**Entwurf 0.3 · 24.12.2026 · Stufe P-1 als Software gebaut (Auftragsdienst,
+Fallsatz, Auswertung), am KI-Rechner noch nicht gelaufen. Stufe P-2, Teil 1
+(App) gebaut und ohne Roboter geprüft. Am Roboter nichts geändert, nichts
+freigegeben.** Stand der Linie: [STATUS.md](STATUS.md).
 
 Vorschlag für eine neue, getrennte Linie bei Amadeus (`Roboter_ws`). Gelesen
 wurde der Branch `claude/blissful-pasteur-s1eivj` auf dem Stand `403dbae`
@@ -299,8 +300,15 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   `RobotMapControllerSeam`).
 - **Oberfläche im Reiter „Karte“**, nur sichtbar im Raumfahrt-Betrieb und
   wenn ein Dienst eingestellt ist:
-  - Karte „Auftrag in Worten“ mit Textfeld und „Auftrag beenden“;
-  - Vorschlag in der Kartenleiste: „KI schlägt vor: Küche (Grund). Fahren?“;
+  - Karte „Auftrag in Worten“ mit Textfeld und „Auftrag beenden“, direkt
+    unter der Karte und ihrer Kartenleiste;
+  - Vorschlag in derselben Karte: „KI schlägt vor: „Küche““ mit Grund,
+    „Fahren“ und „Nein“. (Geändert mit 0.3; bis 0.2 stand hier „in der
+    Kartenleiste“. Die Rückmeldung gehört dorthin, wo getippt wurde, und die
+    Kartenleiste mit ihrer Rangfolge bleibt unverändert. Sie zeigt weiter
+    die Fahrt selbst.);
+  - „Fahren“ ist in der ersten Sekunde gesperrt, damit kein Tippen darauf
+    fällt, das dem Knopf davor galt;
   - Rückfrage der KI mit Antwortfeld;
   - Auftragsprotokoll: Schritt, Vorschlag, deine Antwort, Ergebnis;
   - Zustand des Dienstes: „KI bereit“, „KI nicht erreichbar“.
@@ -312,7 +320,15 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
 - **Feste Regeln ohne KI:** Ein aktiver NOT-AUS beendet den Auftrag (aus
   `/safety/estop`, nicht aus einem Meldungstext). Den Meldungstext einer
   Fahrt bekommt nur die KI als Auskunft.
-- **Einstellung:** Adresse des Dienstes und Kopplungscode.
+- **Einstellung:** Adresse des Dienstes und Kopplungscode, als Zeile am Ende
+  des Reiters „Karte“ und immer erreichbar. Zugelassen sind nur Adressen im
+  Haus.
+- **Gebaute Regeln, die hier noch nicht standen** (seit 0.3): Eine andere
+  Fahrt („Hinfahren“ von Hand, zweites Gerät) beendet einen wartenden
+  Auftrag, weil sich die Lage geändert hat, nach der die KI gefragt war.
+  „Auftrag beenden“ während einer Fahrt hält Amadeus mit an. Der Bildschirm
+  bleibt an, solange ein Auftrag läuft; dafür verfällt ein Vorschlag oder
+  eine Rückfrage nach fünf Minuten ohne Antwort.
 
 ### 6.3 Roboter
 
@@ -403,7 +419,7 @@ und stören die Handkartierung nicht.
 |---|---|---|---|---|
 | **P-0** | Dieses Konzept, die Entscheidungen E1 bis E5, Ordner `ki_auftraege/` mit Stand und Auftrag | keine | Entscheidungen | worauf gebaut wird |
 | **P-1** | Auftragsdienst mit Attrappe und lokalem Modell; Fallsatz und Auswertung; Modellvergleich (Software gebaut 11.12.2026; Lauf am KI-Rechner offen) | keine | KI-Rechner oder Cloud-Prüfung mit Attrappe | ob ein Modell die Auswahl verlässlich trifft |
-| **P-2** | App: Regeln, Client, Oberfläche. Teil 1 ohne Roboter (Linux-Tests, gespielter Dienst, gespielte App-Verbindung). Teil 2 am Roboter **ohne Antrieb** (`start_raumfahrt.sh` ohne `--antrieb`): Auftrag, Vorschlag, „Fahren“, Mission läuft ohne Bewegung, Ergebnis geht an die KI; dazu Dienst aus, NOT-AUS, Abriss | keine | neuer App-Build; Roboter-Build unverändert | die Kette von der Eingabe bis zum Ergebnis |
+| **P-2** | App: Regeln, Client, Oberfläche. Teil 1 ohne Roboter (gespielter Dienst, gespielte App-Verbindung; gebaut 24.12.2026). Teil 2 am Roboter **ohne Antrieb** (`start_raumfahrt.sh` ohne `--antrieb`): Auftrag, Vorschlag, „Fahren“, Mission läuft ohne Bewegung, Ergebnis geht an die KI; dazu Dienst aus, NOT-AUS, Abriss | keine | neuer App-Build; Roboter-Build unverändert | die Kette von der Eingabe bis zum Ergebnis |
 | **P-3** | Erste Aufträge in Worten **mit Antrieb**, jede Fahrt einzeln bestätigt, in einer Sitzung des freien Erprobens | Raumfahrt | P-2 bestanden; festgehaltene Freigabe der Sitzung | ob Aufträge in Worten im Alltag tragen |
 | **P-3b** | Ein Auftrag wird einmal bestätigt, mehrere Fahrten folgen ohne Einzelbestätigung | Raumfahrt | eigene Entscheidung; „Lage laufend prüfen“ gebaut und bestanden; Fehlercode im Status | erste echte Selbstständigkeit |
 | **P-4** | Gegenstand suchen ohne Arm (entspricht KI-5): Räume der Reihe nach anfahren, nachsehen, „gefunden“ oder „nicht gefunden“ melden | Raumfahrt, Kamera | Kamera und Objekterkennung im Start der Raumfahrt, Objektkarte, eigene Sicherheitsänderungen | wofür die KI gebraucht wird |
@@ -453,6 +469,12 @@ löschen. Die App und Amadeus arbeiten dann wie am 11.12.2026.
 E2 bis E5 sind damit nicht ausdrücklich beantwortet; gebaut ist nach den
 Vorschlägen (eigener Ordner, KI nur Beraterin, Kopplungscode).
 
+**Auftrag des Projektinhabers vom 24.12.2026** (im Gespräch, wörtlich): „die
+Aufgabenteilung passt, dann kannst du ja jetzt schon mal mit der App
+anfangen, da du ja nicht auf S2 angewiesen bist.“ Das ist der Auftrag für
+P-2, Teil 1. Die Aufgabenteilung: Das Sehen (S-2 bis S-4) macht die Linie
+der OAK-Kamera, die App und den Auftragsdienst diese Linie.
+
 ## 11. Verhältnis zu den anderen Linien
 
 - **Handkartierung (K-6):** behält den Roboter und den Vorrang. Die Pakete
@@ -480,8 +502,8 @@ Vorschlägen (eigener Ordner, KI nur Beraterin, Kopplungscode).
   Trennung der Geräte am Router).
 - Freier Grafikspeicher und Antwortzeit der lokalen Modelle für diese
   Aufgabe; die Güte der lokalen Modelle überhaupt (das misst P-1).
-- Die Swift-Tests liefen hier nicht (kein Swift in dieser Umgebung); die
-  Angaben zur App stammen aus dem Lesen des Codes.
+- Die App auf einem echten iPhone, mit Amadeus und mit einem echten Modell
+  (P-2 Teil 2 und P-1).
 - Was die älteren Knöpfe im Reiter „Steuerung“ (Raum ohne ID, Greifen,
   Bringen, Erkunden) im Raumfahrt-Betrieb bewirken. Sie senden auf dasselbe
   Auftragsthema und sollten vor P-3 angesehen werden.

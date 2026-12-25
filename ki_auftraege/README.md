@@ -26,6 +26,10 @@ Handkartierung (`docs/handkartierung/AUFTRAG.md`).
 | `faelle/fallsatz.json` | 51 Fälle auf fünf erfundenen Wohnungen mit den erlaubten Antworten |
 | `werkzeuge/fallsatz_auswerten.py` | Modelle am Fallsatz messen (Kriterien K1 bis K5, Antwortzeit, Kosten) |
 | `tests/` | Tests ohne Netz, ohne ROS (`python3 -m unittest discover -s ki_auftraege/tests`) |
+| `tests/app_beispiele.json` | Beispiele, an denen App und Dienst denselben Vertrag prüfen |
+
+Der App-Teil steht in `ios/Robotersteuerung/`
+([README](../ios/Robotersteuerung/README.md), Abschnitt „Auftrag in Worten“).
 
 Nur Python-Standardbibliothek; für `claude` zusätzlich `pip install anthropic`.
 
@@ -71,16 +75,22 @@ python3 ki_auftraege/auftragsdienst.py --modell lokal:qwen3.5:9b --denken aus --
 ```
 
 Ohne `--adresse` ist der Dienst nur auf dem KI-Rechner selbst erreichbar.
-Beim Start zeigt er den Kopplungscode für die App. `--modell einfach`
-startet ihn ohne KI (zum Beispiel für App-Tests).
+Beim Start zeigt er Adresse und Kopplungscode für die App. `--modell einfach`
+startet ihn ohne KI: eine feste Regel, die Raumnamen im Auftrag sucht. Damit
+lässt sich die App ausprobieren, bevor ein Modell gewählt ist. Der Dienst
+beantwortet eine Frage zur Zeit; eine zweite wartet bis zu 20 s.
+
+**5. App einrichten:** im Reiter **Karte** ganz unten **Auftrag in Worten**
+antippen, Adresse und Kopplungscode eintragen, **Speichern und prüfen**.
+Erreicht das iPhone den Dienst nicht: gleiches WLAN? Läuft der Dienst mit
+`--adresse 0.0.0.0`? Lässt die Firewall des KI-Rechners Port 8765 zu?
 
 ## Sicherheit und Daten
 
 - Ein Vorschlag der KI führt erst nach einem Tipp auf „Fahren“ in der App
   zu einer Fahrt. Vorher prüft die App dieselbe Sperre wie bei
   „Hinfahren“, danach prüft der Roboter wie immer (`mission_manager`,
-  Fahrtor, Kollisionsmonitor, NOT-AUS). Der App-Teil ist noch nicht gebaut
-  (Stufe P-2); bis dahin kommt kein Vorschlag beim Roboter an.
+  Fahrtor, Kollisionsmonitor, NOT-AUS).
 - Der Dienst schlägt nur Räume aus der mitgeschickten Liste vor. Er schlägt
   nicht den Raum vor, in dem Amadeus bestätigt steht, und nach zwei
   gescheiterten Fahrten nicht ein drittes Mal dasselbe Ziel. Nach Abbruch,

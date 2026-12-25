@@ -1,14 +1,97 @@
 # KI-Aufträge – Stand
 
-Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.2).
+Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.3).
 
 ## Nächster Schritt
 
-**P-1 am KI-Rechner:** `ollama list` und `nvidia-smi` ansehen, dann den
-Fallsatz mit den vorhandenen lokalen Modellen auswerten (Befehle in der
-[README](README.md), Abschnitt „Auf dem KI-Rechner“). Danach entscheidet
-Christopher mit Zahlen, ob ein lokales Modell reicht oder Claude (nur Text)
-dazukommt. Kein Roboter, keine App nötig.
+Zwei Dinge, unabhängig voneinander, beide ohne Roboter:
+
+1. **Neue App aufs iPhone** (Branch `claude/ki-auftraege`) und
+   ausprobieren. Ohne Roboter geht das mit dem Mac als Gegenstelle:
+   [README der App](../ios/Robotersteuerung/README.md), Abschnitt
+   „Raumfahrt und „Auftrag in Worten“ ohne Roboter“.
+2. **P-1 am KI-Rechner:** `ollama list` und `nvidia-smi` ansehen, dann den
+   Fallsatz mit den vorhandenen lokalen Modellen auswerten (Befehle in der
+   [README](README.md), Abschnitt „Auf dem KI-Rechner“). Danach entscheidet
+   Christopher mit Zahlen, ob ein lokales Modell reicht oder Claude (nur
+   Text) dazukommt.
+
+Danach **P-2, Teil 2**: dieselbe Kette am Roboter ohne Antrieb (KONZEPT 9).
+Das braucht einen eigenen Auftrag; am Roboter läuft immer nur einer.
+
+## 24.12.2026: App-Teil „Auftrag in Worten“ gebaut (P-2, Teil 1)
+
+Auftrag des Projektinhabers im Gespräch: „die Aufgabenteilung passt, dann
+kannst du ja jetzt schon mal mit der App anfangen, da du ja nicht auf S2
+angewiesen bist.“ Grundlage ist die Hauptlinie vom selben Tag (`6f782f06`).
+
+**Gebaut** (Beschreibung in der
+[README der App](../ios/Robotersteuerung/README.md), Abschnitt „Auftrag in
+Worten“):
+
+- Karte „Auftrag in Worten“ im Reiter „Karte“: Auftrag, Vorschlag mit
+  „Fahren“ und „Nein“, Rückfrage, Protokoll, Zustand der KI, Einrichten.
+- „Fahren“ ruft das vorhandene `driveToRoom(id:)` mit allen Sperren von
+  „Hinfahren“ auf. An Amadeus geht kein neuer Befehl und kein neues Thema.
+- Die Abbruchregeln aus KONZEPT 4 als reiner Ablauf ohne Oberfläche, dazu:
+  Eine andere Fahrt beendet einen wartenden Auftrag, und ein Vorschlag
+  verfällt nach fünf Minuten ohne Antwort.
+- Der Auftragsdienst zeigt beim Start Adresse und Kopplungscode so, wie sie
+  in die App gehören.
+- Gegenstellen zum Ausprobieren ohne Roboter: der rosbridge-Simulator mit
+  `--raumfahrt` und `mit_auftragsdienst.py`.
+
+**Abweichung vom Konzept 0.2:** Der Vorschlag steht in der Karte „Auftrag in
+Worten“ und nicht in der Kartenleiste (Grund in KONZEPT 6.2).
+
+**Geprüft** (24./25.12.2026, alles ohne Roboter, ohne iPhone und ohne
+KI-Modell):
+
+- **Regeln:** 67 neue Tests. Darunter der ganze Ablauf mit dem echten
+  Karten-Controller der App, die App gegen den echten Auftragsdienst (feste
+  Regel) und gemeinsame Beispiele, an denen App und Dienst denselben Vertrag
+  prüfen.
+- **34 absichtlich eingebaute Fehler** (NOT-AUS beendet nicht, „Fahren“ ohne
+  Sperre, falscher Raum, Abbruch geht verloren, …): Jeden hat mindestens ein
+  Test bemerkt.
+- **Zufällige Bedienung** gegen einen gespielten Roboter mit Funklöchern,
+  NOT-AUS und scheiternden Fahrten: In 40 Läufen kamen auf 400 Mal Tippen auf
+  „Fahren“ oder „Hinfahren“ genau 400 Raumaufträge an, auf 187 Mal Abbrechen
+  genau 187 Abbrüche, und kein Auftrag blieb hängen.
+- **Im iPhone-Simulator** (GitHub-Lauf 51713443795, Stand `0ebb8d27`): alle
+  214 App-Tests bestanden, mit iOS 26.5 (Xcode 26.6) und mit iOS 18.5. Mit
+  iOS 26.5 bedient ein Test dazu die echte Oberfläche, Tipp für Tipp, in vier
+  Abläufen: Auftrag mit zwei Räumen, Rückfrage und „Nein“, NOT-AUS während
+  der Fahrt, Reiter und App verlassen. Beim gespielten Amadeus kamen genau
+  die drei Raumaufträge an, die getippt wurden. Dabei gefunden und behoben:
+  Beim Tippen lag „KI fragen“ verdeckt hinter dem NOT-AUS.
+- **Unabhängige Gegenprüfung** (zweiter Agent, nur mit dem Code): kein Weg,
+  auf dem Amadeus ohne Tippen, doppelt oder nach dem Ende fährt. Acht andere
+  Befunde, sieben behoben. Der wichtigste: War „Fahrt abbrechen“ nicht
+  angekommen, hielt „Auftrag beenden“ Amadeus nicht an, behauptete es aber.
+
+**Bekannte Grenze** (nicht behoben, fährt nichts): Tippt man „Fahrt
+abbrechen“ genau im Augenblick der Ankunft, kann die KI noch einmal gefragt
+werden, und es erscheint noch ein Vorschlag.
+
+**Nicht geprüft:**
+
+- Kein echtes iPhone, kein KI-Rechner, kein Roboter, kein KI-Modell. Im
+  Simulator antwortete die feste Regel `einfach`.
+- Die Oberfläche bedient der Test nur mit iOS 26. Für iOS 18 gab es nur
+  einen Intel-Mac, und der ist dafür zu träge: Die App verarbeitet die
+  Bestätigung einer Fahrt dort nicht in den 2,5 s, die sie wartet. Sie sagt
+  es dann auch so.
+- Ob das iPhone den KI-Rechner im WLAN erreicht (Firewall, Port 8765).
+- Ein Mensch hatte die App noch nicht in der Hand; auch Diktieren, große
+  Schrift und VoiceOver sind offen.
+
+**Am Roboter:** nichts geändert, nichts gestartet; nichts unter `src/` oder
+`tools/` berührt.
+
+**Rückfall:** in der App „KI-Rechner entfernen“, dann verhält sie sich wie
+vorher (neu bleibt nur die Zeile zum Einrichten). Oder die App wieder von der
+Hauptlinie bauen.
 
 ## 11.12.2026: Auftragsdienst und Fallsatz gebaut (P-1, Software)
 
