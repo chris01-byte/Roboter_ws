@@ -28,6 +28,8 @@ struct RobotMapView: View {
     /// Angefangener Text. Nur die Karte „Auftrag in Worten“ beobachtet ihn;
     /// sonst zeichnete sich bei jedem Buchstaben der ganze Reiter neu.
     @State private var textOrderDraft = TextOrderDraft()
+    /// In einem Textfeld von „Auftrag in Worten“ wird getippt.
+    @State private var isTypingTextOrder = false
     @State private var showsTextOrderSettings = false
     @State private var isVisible = false
     /// Für welche Verbindung die Rückfrage „NOT-AUS freigeben?“ offen ist.
@@ -108,6 +110,7 @@ struct RobotMapView: View {
                                 order: textOrder,
                                 mapController: mapController,
                                 draft: textOrderDraft,
+                                isTyping: $isTypingTextOrder,
                                 openSettings: { showsTextOrderSettings = true },
                                 needsAttention: bringTextOrderIntoView
                             )
@@ -133,6 +136,7 @@ struct RobotMapView: View {
                     // kann keine senden, steht dort der gesperrte NOT-AUS.
                     if emergencyPresentation != .unavailableNotice {
                         emergencyStopBar
+                            .background(keyboardWatcher)
                     }
                 }
                 .onChange(of: mapScrollRequest) { _ in
@@ -1617,6 +1621,21 @@ struct RobotMapView: View {
         }
         return !mapController.mappingServiceDetected &&
             (textOrder.flow.phase != .idle || !textOrderDraft.order.isEmpty)
+    }
+
+    /// Schiebt die Tastatur den NOT-AUS nach oben, während ein Auftrag getippt
+    /// wird, kommt die Karte darüber ins Bild; sonst läge „KI fragen“ dahinter.
+    /// Erst hier steht fest, wie viel Platz bleibt: Auf einem trägen Gerät
+    /// rückt die Ansicht erst nach, wenn iOS die Tastatur längst gemeldet hat.
+    private var keyboardWatcher: some View {
+        GeometryReader { bar in
+            Color.clear
+                .onChange(of: bar.frame(in: .global).minY) { _ in
+                    if isTypingTextOrder {
+                        textOrderScrollRequest += 1
+                    }
+                }
+        }
     }
 
     /// Holt die Karte „Auftrag in Worten“ ins Bild. Bei einem Vorschlag ist auf

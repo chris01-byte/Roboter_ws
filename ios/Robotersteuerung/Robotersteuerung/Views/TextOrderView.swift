@@ -19,6 +19,8 @@ struct TextOrderCard: View {
     @ObservedObject var order: TextOrderController
     @ObservedObject var mapController: RobotMapController
     @ObservedObject var draft: TextOrderDraft
+    /// In einem Textfeld der Karte wird getippt.
+    @Binding var isTyping: Bool
     /// Öffnet die Einstellung des KI-Rechners.
     let openSettings: () -> Void
     let needsAttention: (Attention) -> Void
@@ -32,7 +34,8 @@ struct TextOrderCard: View {
             answer: $draft.answer,
             actions: TextOrderCardView.Actions(
                 openSettings: openSettings,
-                startTyping: { needsAttention(.typing) },
+                typing: { isTyping = $0 },
+                keyboardIsUp: { needsAttention(.typing) },
                 submit: { order.submit(draft.order) },
                 confirm: {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -48,6 +51,9 @@ struct TextOrderCard: View {
         )
         .task(id: order.serviceWatchID) {
             await order.watchService()
+        }
+        .onDisappear {
+            isTyping = false
         }
         .onChange(of: order.flow.phase) { phase in
             switch phase {
@@ -99,7 +105,8 @@ final class TextOrderDraft: ObservableObject {
 struct TextOrderCardView: View {
     struct Actions {
         var openSettings: () -> Void = {}
-        var startTyping: () -> Void = {}
+        var typing: (Bool) -> Void = { _ in }
+        var keyboardIsUp: () -> Void = {}
         var submit: () -> Void = {}
         var confirm: () -> Void = {}
         var decline: () -> Void = {}
@@ -142,12 +149,12 @@ struct TextOrderCardView: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .onChange(of: fieldIsFocused) { isFocused in
+            actions.typing(isFocused)
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-            // Erst wenn die Tastatur steht, ist bekannt, wie viel Platz über
-            // ihr und dem NOT-AUS bleibt. Eine feste Wartezeit wäre auf einem
-            // langsamen Gerät zu kurz.
             if fieldIsFocused {
-                actions.startTyping()
+                actions.keyboardIsUp()
             }
         }
     }
