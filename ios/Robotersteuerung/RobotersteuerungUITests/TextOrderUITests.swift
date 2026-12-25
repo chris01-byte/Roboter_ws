@@ -8,8 +8,8 @@ import XCTest
 ///     python3 Tools/mit_auftragsdienst.py --raumfahrt --tempo 0.25 -- xcodebuild test …
 ///
 /// Ohne sie werden die Tests übersprungen. Wohnung und Räume sind erfunden.
-/// Mit dem langsamen Tempo dauert eine Fahrt über 15 s; so sieht auch ein
-/// träger Simulator Amadeus fahren. Wie viele Raumaufträge bei Amadeus
+/// Mit dem langsamen Tempo dauert eine Fahrt über 15 s, damit der Test sie
+/// sicher sieht. Wie viele Raumaufträge bei Amadeus
 /// ankamen, zählt der Aufruf selbst (`--fahrten`). Jeder Test nimmt eigene
 /// Räume, denn Amadeus bleibt stehen, wo ihn der Test davor gelassen hat.
 final class TextOrderUITests: XCTestCase {
@@ -103,6 +103,7 @@ final class TextOrderUITests: XCTestCase {
         app.tabBars.buttons["Steuerung"].tap()
         app.tabBars.buttons["Karte"].tap()
         waitForText("Du hast den Reiter „Karte“ verlassen.")
+        scroll(to: text("Du hast den Reiter „Karte“ verlassen."))
         XCTAssertFalse(app.buttons["auftrag-fahren"].exists)
         capture("9 Reiter verlassen")
 
@@ -113,6 +114,7 @@ final class TextOrderUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         app.activate()
         waitForText("Die App war nicht mehr vorn.")
+        scroll(to: text("Die App war nicht mehr vorn."))
         XCTAssertFalse(app.buttons["auftrag-fahren"].exists)
         capture("10 App im Hintergrund")
     }
@@ -149,21 +151,24 @@ final class TextOrderUITests: XCTestCase {
         press(button, until: answer)
     }
 
-    /// „Fahren“ ist in der ersten Sekunde gesperrt.
+    /// „Fahren“ ist in der ersten Sekunde gesperrt. Danach wartet die App
+    /// 2,5 s auf die Bestätigung von Amadeus. So lange fragt der Test nichts
+    /// ab: Jedes Abfragen hält die App an, auf einem trägen Rechner zu lange.
     private func drive(to room: String) {
         let button = app.buttons["auftrag-fahren"]
         waitUntilEnabled(button)
-        press(button, until: "Amadeus fährt zu „\(room)“.")
+        press(button, until: "Amadeus fährt zu „\(room)“.", quietFor: 3)
     }
 
     /// Tippt und wartet auf die Wirkung. Auf einem trägen Rechner verrutscht
     /// die Ansicht manchmal zwischen Messen und Tippen, und der Tipp geht
     /// daneben; dann noch einmal. Doppelt senden kann das nichts: Nach einem
     /// Treffer ist der Knopf weg.
-    private func press(_ button: XCUIElement, until part: String) {
+    private func press(_ button: XCUIElement, until part: String, quietFor pause: TimeInterval = 0) {
         for _ in 0..<4 {
             scroll(to: button)
             button.tap()
+            Thread.sleep(forTimeInterval: pause)
             if text(part).waitForExistence(timeout: 12) || !button.exists { break }
         }
         waitForText(part)

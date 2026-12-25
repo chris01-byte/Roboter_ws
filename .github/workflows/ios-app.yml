@@ -41,18 +41,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Xcode 16, iOS 18. Intel, weil GitHub am 24.12.2026 mehrmals 15
-          # Minuten lang keinen freien ARM-Mac hatte und die Laeufe abbrach.
-          - rechner: macos-15-intel
-            simulator: true
-          # Xcode 26, iOS 26 wie beim Projektinhaber.
+          # Xcode 26 und iOS 26 wie beim Projektinhaber: alles. ARM-Macs sind
+          # knapp. Findet GitHub 15 Minuten lang keinen, bricht es diesen
+          # Teil ab ("not acquired by Runner"): dann neu anstossen.
           - rechner: macos-26
             simulator: true
-          # Xcode 26, nur uebersetzen: iOS 26 startet auf Intel nicht.
+            bedienen: true
+          # Dasselbe Xcode, nur uebersetzen. Intel-Macs haben eine eigene
+          # Warteschlange, aber iOS 26 startet dort nicht.
           - rechner: macos-26-intel
             simulator: false
+            bedienen: false
+          # Xcode 16, iOS 18. Zum Bedienen ist dieser Rechner zu traege: Die
+          # App wartet nur 2,5 s auf die Bestaetigung einer Fahrt.
+          - rechner: macos-15-intel
+            simulator: true
+            bedienen: false
+    name: ${{ matrix.rechner }}
     runs-on: ${{ matrix.rechner }}
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: iPhone-Simulator waehlen
@@ -96,7 +103,7 @@ jobs:
           -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/tests.xcresult"
           CODE_SIGN_IDENTITY=- -quiet test
       - name: Auftrag in Worten von Hand bedient, ohne Roboter
-        if: matrix.simulator && (success() || failure())
+        if: matrix.bedienen && (success() || failure())
         run: >-
           $MIT_DIENST --raumfahrt --tempo 0.25 --fahrten 3 --
           xcodebuild -project "$PROJEKT" -scheme "Probe ohne Roboter"
@@ -117,7 +124,7 @@ jobs:
             --path "$RUNNER_TEMP/probe.xcresult" --output-path "$RUNNER_TEMP/bilder"
           ls -l "$RUNNER_TEMP/bilder"
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.simulator
+        if: always() && matrix.bedienen
         with:
           name: bilder-${{ matrix.rechner }}
           path: ${{ runner.temp }}/bilder
