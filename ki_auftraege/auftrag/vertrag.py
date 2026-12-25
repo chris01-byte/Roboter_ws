@@ -353,6 +353,19 @@ def _json_aus_text(text: str):
     return json.loads(rein)
 
 
+def mit_raumnamen(text: str, anfrage: Anfrage) -> str:
+    """Kennungen im Text des Modells durch die Raumnamen ersetzen.
+
+    „Er steht schon in R2 (Küche)“ wird „Er steht schon in „Küche““: Die
+    Kennungen kennt nur das Modell, in der App sagen sie nichts.
+    """
+    namen = {kurz_id(i): raum.name for i, raum in enumerate(anfrage.raeume)}
+    text = re.sub(r'\bR\d+\b', lambda m: f'„{namen[m[0]]}“' if m[0] in namen else m[0], text)
+    for name in namen.values():
+        text = text.replace(f'„{name}“ ({name})', f'„{name}“').replace(f'{name} („{name}“)', name)
+    return text
+
+
 def modellantwort_pruefen(text: Optional[str], anfrage: Anfrage,
                           max_fragen: int = STANDARD_MAX_FRAGEN) -> Entscheidung:
     """Antworttext des Modells prüfen. Wirft ``VertragsFehler`` mit dem Grund.
@@ -374,7 +387,8 @@ def modellantwort_pruefen(text: Optional[str], anfrage: Anfrage,
     if art not in ARTEN:
         raise VertragsFehler('modell.art', 'unbekannte Art')
     text_roh = daten.get('text', '')
-    inhalt = saeubern(text_roh, MAX_TEXT_ZEICHEN) if isinstance(text_roh, str) else ''
+    inhalt = (saeubern(mit_raumnamen(text_roh, anfrage), MAX_TEXT_ZEICHEN)
+              if isinstance(text_roh, str) else '')
     kurz = daten.get('raum', '')
     if not isinstance(kurz, str):
         raise VertragsFehler('modell.raum', 'Text erwartet')

@@ -4,8 +4,9 @@ import unittest
 
 from hilfe import beispiel
 
-from auftrag.vertrag import (MAX_ANFRAGE_BYTES, VertragsFehler, anfrage_aus_bytes,
-                             anfrage_lesen, antwort_schema, modellantwort_pruefen, saeubern)
+from auftrag.vertrag import (MAX_ANFRAGE_BYTES, MAX_TEXT_ZEICHEN, VertragsFehler,
+                             anfrage_aus_bytes, anfrage_lesen, antwort_schema,
+                             modellantwort_pruefen, saeubern)
 
 
 def fehlerfeld(daten) -> str:
@@ -129,6 +130,17 @@ class ModellantwortTest(unittest.TestCase):
                      '{"art": "fahre", "raum": 2, "text": ""}'):
             with self.assertRaises(VertragsFehler, msg=repr(text)):
                 modellantwort_pruefen(text, self.anfrage)
+
+    def test_kennungen_im_text_werden_zu_raumnamen(self):
+        for text, erwartet in (
+                ('Er steht schon im Zielraum R2 (Küche).', 'Er steht schon im Zielraum „Küche“.'),
+                ('Meinst du R1, nicht den Flur (R3)?', 'Meinst du „Bad“, nicht den Flur?'),
+                ('Soll ich zu R2 fahren?', 'Soll ich zu „Küche“ fahren?'),
+                ('R9 gibt es nicht, OR2 auch nicht.', 'R9 gibt es nicht, OR2 auch nicht.')):
+            with self.subTest(text=text):
+                self.assertEqual(self.pruefe(art='frage', raum='', text=text).text, erwartet)
+        lang = self.pruefe(art='frage', raum='', text='R1 ' * 99).text
+        self.assertLessEqual(len(lang), MAX_TEXT_ZEICHEN)
 
     def test_codeblock_und_leere_texte_werden_geduldet(self):
         entscheidung = modellantwort_pruefen(
