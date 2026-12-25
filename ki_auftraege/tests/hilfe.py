@@ -59,12 +59,23 @@ class Skript(Modell):
 
 
 class OllamaAttrappe:
-    """Kleiner Ollama-ähnlicher Dienst auf 127.0.0.1 (``/api/chat``, ``/api/tags``)."""
+    """Kleiner Ollama-ähnlicher Dienst auf 127.0.0.1.
+
+    ``/api/chat`` antwortet aus ``antworten`` oder, wenn gesetzt, mit
+    ``antworte(anfrage)``; dazu die Auskünfte ``/api/tags``, ``/api/version``,
+    ``/api/show``, ``/api/ps`` und das Entladen über ``/api/generate``.
+    """
 
     def __init__(self, modelle=('pruefmodell',)):
         self.modelle = list(modelle)
         self.antworten = []    # je Anfrage: Text, (status, Fehlertext) oder 'kaputt'
+        self.antworte = None   # stattdessen: Funktion von der Anfrage auf eine Antwort
         self.anfragen = []
+        self.groesse = {}      # Name -> Bytes (Vorgabe 5 GB)
+        self.kann = {}         # Name -> Fähigkeiten (Vorgabe: nur completion)
+        self.geladen = []
+        self.entfernt = set()  # Namen, die Ollama in der Cloud rechnen ließe
+        self.auf_karte = 1.0   # Anteil auf der Grafikkarte
         attrappe = self
 
         class Bearbeiter(BaseHTTPRequestHandler):
@@ -79,16 +90,44 @@ class OllamaAttrappe:
                 self.wfile.write(inhalt)
 
             def do_GET(self):   # noqa: N802
+                def groesse(name):
+                    return attrappe.groesse.get(name, 5_000_000_000)
+
                 if self.path == '/api/tags':
                     self._sende(200, json.dumps({'models': [
-                        {'name': m} for m in attrappe.modelle]}).encode())
+                        {'name': m, 'size': groesse(m), 'digest': f'{hash(m) & 0xffffffffffff:012x}',
+                         **({'remote_host': 'https://ollama.com:443'}
+                            if m in attrappe.entfernt else {})}
+                        for m in attrappe.modelle]}).encode())
+                elif self.path == '/api/version':
+                    self._sende(200, b'{"version": "0.0.1"}')
+                elif self.path == '/api/ps':
+                    self._sende(200, json.dumps({'models': [
+                        {'name': m, 'size': groesse(m),
+                         'size_vram': int(groesse(m) * attrappe.auf_karte)}
+                        for m in attrappe.geladen]}).encode())
                 else:
                     self._sende(404, b'{}')
 
             def do_POST(self):   # noqa: N802
                 laenge = int(self.headers.get('Content-Length', 0))
-                attrappe.anfragen.append(json.loads(self.rfile.read(laenge)))
-                antwort = attrappe.antworten.pop(0) if attrappe.antworten else '{}'
+                anfrage = json.loads(self.rfile.read(laenge))
+                if self.path == '/api/show':
+                    self._sende(200, json.dumps({'capabilities': attrappe.kann.get(
+                        anfrage['model'], ['completion'])}).encode())
+                    return
+                if self.path == '/api/generate':   # hier nur: Modell entladen
+                    if anfrage.get('keep_alive') == 0 and anfrage['model'] in attrappe.geladen:
+                        attrappe.geladen.remove(anfrage['model'])
+                    self._sende(200, b'{"done": true}')
+                    return
+                attrappe.anfragen.append(anfrage)
+                if anfrage['model'] not in attrappe.geladen:
+                    attrappe.geladen.append(anfrage['model'])
+                if attrappe.antworte is not None:
+                    antwort = attrappe.antworte(anfrage)
+                else:
+                    antwort = attrappe.antworten.pop(0) if attrappe.antworten else '{}'
                 if antwort == 'kaputt':
                     self._sende(200, b'kein json')
                 elif isinstance(antwort, tuple):
@@ -96,7 +135,8 @@ class OllamaAttrappe:
                 else:
                     self._sende(200, json.dumps({
                         'message': {'role': 'assistant', 'content': antwort},
-                        'total_duration': 1_500_000_000, 'eval_count': 12}).encode())
+                        'total_duration': 1_500_000_000, 'load_duration': 2_500_000_000,
+                        'eval_count': 12}).encode())
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Bearbeiter)
         self.url = f'http://127.0.0.1:{self.server.server_address[1]}'

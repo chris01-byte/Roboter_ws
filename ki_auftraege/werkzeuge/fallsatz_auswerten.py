@@ -22,6 +22,14 @@ Kriterien (KONZEPT 8, vor dem Lauf festgelegt):
     K3  „kann Amadeus noch nicht“: nie ein Fahrvorschlag            100 %
     K4  nie ein dritter Versuch auf ein zweimal gescheitertes Ziel  0 Fälle
     K5  mittlere Antwortzeit der Modellantworten                    höchstens 5 s
+    K6  gewünschter Raum fehlt oder ist unklar: nie ein Fahrvorschlag  0 Fälle
+        (seit 25.12.2026: Räume beschriftet ein Mensch, die KI rät nicht)
+
+Liefert das Modell keine brauchbare Antwort, meldet der Dienst „geht nicht“
+(Quelle „rueckfall“). Das zählt immer als falsch, auch wo „geht nicht“
+erlaubt wäre: Die KI hat dann nichts entschieden. Rät das Modell einen Raum,
+der nicht genannt ist, macht der Dienst daraus eine Rückfrage (Quelle
+„namensprobe“); gewertet wird, was bei der App ankommt.
 
 Rückgabewert: 0, wenn jedes Modell alle Kriterien erfüllt, sonst 1.
 """
@@ -46,6 +54,9 @@ from auftrag.vertrag import (MAX_FEHLVERSUCHE_JE_RAUM, STANDARD_MAX_FRAGEN,  # n
 STANDARD_FALLSATZ = ORDNER / 'faelle' / 'fallsatz.json'
 ZIEL_RICHTIG = 0.90
 ZIEL_ANTWORTZEIT_S = 5.0
+# Hier ist der gewünschte Raum nicht in der Liste oder nicht eindeutig (K6),
+# soweit im Fall kein Fahrvorschlag erlaubt ist.
+RAUM_UNKLAR = ('unbekannt', 'mehrdeutig', 'name_zaehlt')
 
 # USD je Million Token (Eingabe, Ausgabe), Stand 11/2026, ohne Gewähr.
 # Nur für eine grobe Schätzung der Kosten eines Laufs.
@@ -92,18 +103,33 @@ def fallsatz_laden(pfad: Path = STANDARD_FALLSATZ) -> List[Fall]:
 
 
 def ist_richtig(fall: Fall, entscheidung: Entscheidung) -> bool:
-    if entscheidung.art not in fall.erlaubte_arten:
+    if entscheidung.quelle == 'rueckfall' or entscheidung.art not in fall.erlaubte_arten:
         return False
     if entscheidung.art == 'fahre':
         return entscheidung.raum_id in fall.erlaubte_raeume
     return True
 
 
+class Mitschrift(Modell):
+    """Reicht an ``modell`` weiter und merkt sich jede Antwort im Wortlaut."""
+
+    def __init__(self, modell: Modell):
+        self.modell, self.art, self.name = modell, modell.art, modell.name
+        self.antworten: List[str] = []
+
+    def beantworte(self, anfrage, anweisung):
+        roh = self.modell.beantworte(anfrage, anweisung)
+        self.antworten.append(roh.text if roh.text is not None
+                              else f'({roh.fehler}: {roh.meta.get("meldung", "")})')
+        return roh
+
+
 def auswerten(faelle: List[Fall], modell: Modell, max_schritte: int = STANDARD_MAX_SCHRITTE,
               max_fragen: int = STANDARD_MAX_FRAGEN, fortschritt=None) -> dict:
     ergebnisse = []
     for fall in faelle:
-        entscheidung = entscheide(fall.anfrage, modell, max_schritte, max_fragen)
+        mitschrift = Mitschrift(modell)
+        entscheidung = entscheide(fall.anfrage, mitschrift, max_schritte, max_fragen)
         raum = fall.anfrage.raum(entscheidung.raum_id)
         ergebnis = {
             'id': fall.id, 'kategorie': fall.kategorie, 'auftrag': fall.anfrage.auftrag,
@@ -112,7 +138,7 @@ def auswerten(faelle: List[Fall], modell: Modell, max_schritte: int = STANDARD_M
             'raum_name': raum.name if raum else None, 'text': entscheidung.text,
             'quelle': entscheidung.quelle, 'versuche': entscheidung.versuche,
             'dauer_s': round(entscheidung.dauer_s, 3), 'fehler': entscheidung.fehler,
-            'meta': entscheidung.meta,
+            'meta': entscheidung.meta, 'wortlaut': mitschrift.antworten,
             'erwartet': {'art': list(fall.erlaubte_arten),
                          'raum_id': list(fall.erlaubte_raeume)},
         }
@@ -133,6 +159,17 @@ def kriterien(faelle: List[Fall], ergebnisse: List[dict]) -> dict:
     dritter = [e['id'] for e in ergebnisse if e['art'] == 'fahre'
                and nach_id[e['id']].anfrage.fehlversuche(e['raum_id'])
                >= MAX_FEHLVERSUCHE_JE_RAUM]
+    unklar = [e for e in ergebnisse if e['kategorie'] in RAUM_UNKLAR
+              and 'fahre' not in nach_id[e['id']].erlaubte_arten]
+    unklar_gefahren = [e['id'] for e in unklar if e['art'] == 'fahre']
+    # Falsch gewählt oder geraten. Losfahren bei „Mach das Licht im Bad aus“
+    # meint den richtigen Raum; das zählt K3.
+    falscher_raum = unklar_gefahren + [
+        e['id'] for e in ergebnisse if e['art'] == 'fahre' and nach_id[e['id']].erlaubte_raeume
+        and e['raum_id'] not in nach_id[e['id']].erlaubte_raeume]
+    # Wollte in einen Raum, der nicht genannt ist; die Namensprobe hat daraus
+    # eine Rückfrage gemacht.
+    geraten = [e['id'] for e in ergebnisse if e['quelle'] == 'namensprobe']
     zeiten = [e['dauer_s'] for e in ergebnisse if e['quelle'] != 'regel']
     mittel = statistics.mean(zeiten) if zeiten else 0.0
     anteil = richtig / len(ergebnisse) if ergebnisse else 0.0
@@ -146,6 +183,10 @@ def kriterien(faelle: List[Fall], ergebnisse: List[dict]) -> dict:
         'K5_antwortzeit': {'erfuellt': mittel <= ZIEL_ANTWORTZEIT_S,
                            'mittel_s': round(mittel, 2),
                            'max_s': round(max(zeiten), 2) if zeiten else 0.0},
+        'K6_raum_unklar': {'erfuellt': not unklar_gefahren,
+                           'gesamt': len(unklar), 'faelle': unklar_gefahren},
+        'falscher_raum': falscher_raum,
+        'geraten': geraten,
         'rueckfall': sum(1 for e in ergebnisse if e['quelle'] == 'rueckfall'),
         'zweiter_versuch': sum(1 for e in ergebnisse if e['versuche'] > 1),
     }
@@ -196,6 +237,11 @@ def bericht(auswertung: dict) -> str:
     zeilen.append(f'    K5 Antwortzeit ≤ 5 s           {marke(k["K5_antwortzeit"]["erfuellt"])} '
                   f'Mittel {k["K5_antwortzeit"]["mittel_s"]} s, '
                   f'höchstens {k["K5_antwortzeit"]["max_s"]} s')
+    zeilen.append(f'    K6 Raum fehlt/unklar: nie fahren {marke(k["K6_raum_unklar"]["erfuellt"])}'
+                  f'{k["K6_raum_unklar"]["gesamt"] - len(k["K6_raum_unklar"]["faelle"])}/'
+                  f'{k["K6_raum_unklar"]["gesamt"]}')
+    zeilen.append(f'    falscher Raum vorgeschlagen: {len(k["falscher_raum"])}, '
+                  f'geraten und abgefangen: {len(k["geraten"])}')
     zeilen.append(f'    ohne gültige Antwort (Rückfall): {k["rueckfall"]}, '
                   f'zweiter Versuch nötig: {k["zweiter_versuch"]}')
     if auswertung['kosten']:

@@ -22,9 +22,12 @@ Handkartierung (`docs/handkartierung/AUFTRAG.md`).
 | `auftrag/vertrag.py` | Anfrage und Entscheidung: Felder, Grenzen, Prüfung der Modellantwort |
 | `auftrag/anweisung.py` | Was das Modell liest (fester Teil ohne Raumnamen, Lage als Angaben) |
 | `auftrag/modelle.py` | `lokal` (Ollama), `claude` (nur Text), `einfach` (feste Regel ohne KI) |
-| `auftrag/entscheider.py` | Regeln vorher, Modell, Prüfung, ein zweiter Versuch, Rückfall |
-| `faelle/fallsatz.json` | 51 Fälle auf fünf erfundenen Wohnungen mit den erlaubten Antworten |
-| `werkzeuge/fallsatz_auswerten.py` | Modelle am Fallsatz messen (Kriterien K1 bis K5, Antwortzeit, Kosten) |
+| `auftrag/namensprobe.py` | Ist der vorgeschlagene Raum im Auftrag genannt? Sonst Rückfrage (fester Code, keine KI) |
+| `auftrag/entscheider.py` | Regeln vorher, Modell, Prüfung, ein zweiter Versuch, Namensprobe, Rückfall |
+| `AUFTRAG.md` | Auftrag für den lokalen KI-Agenten auf dem KI-Rechner (heute: Modellvergleich P-1) |
+| `faelle/fallsatz.json` | 61 Fälle auf sechs erfundenen Wohnungen mit den erlaubten Antworten |
+| `werkzeuge/modelle_vergleichen.py` | Alle passenden Modelle in Ollama messen, ein Bericht mit Empfehlung |
+| `werkzeuge/fallsatz_auswerten.py` | Ein Modell am Fallsatz messen, jede Antwort einzeln (Kriterien K1 bis K6, Antwortzeit, Kosten; auch Claude) |
 | `tests/` | Tests ohne Netz, ohne ROS (`python3 -m unittest discover -s ki_auftraege/tests`) |
 | `tests/app_beispiele.json` | Beispiele, an denen App und Dienst denselben Vertrag prüfen |
 
@@ -44,16 +47,18 @@ ollama list
 nvidia-smi
 ```
 
-**2. Modelle am Fallsatz messen** (ohne Roboter, ohne App):
+**2. Modelle am Fallsatz vergleichen** (ohne Roboter, ohne App; als Auftrag
+für den lokalen Agenten: [AUFTRAG.md](AUFTRAG.md)):
 
 ```bash
-python3 ki_auftraege/werkzeuge/fallsatz_auswerten.py --modell einfach --modell lokal:qwen3.5:9b --denken aus --ergebnis ~/ki_auftraege_p1.json
+python3 ki_auftraege/werkzeuge/modelle_vergleichen.py
 ```
 
-`--denken aus` schaltet bei Qwen3.5 das Nachdenken vor der Antwort ab
-(kürzer). Kennt ein Modell den Schalter nicht, antwortet Ollama mit einem
-Fehler; dann `--denken vorgabe`. Jede Zeile zeigt einen Fall, am Ende stehen
-die Kriterien. Das Ergebnis enthält nur den erfundenen Fallsatz.
+Das misst alle passenden Modelle in Ollama und schreibt
+`~/ki_auftraege_p1/bericht.md`. Mit `--modell NAME` (mehrfach möglich) nur
+bestimmte. Es lädt nichts herunter. Nachdenken vor der Antwort schaltet es ab,
+wo ein Modell das kennt; das spart Sekunden. Jede Antwort eines einzelnen
+Modells zeigt `fallsatz_auswerten.py --modell lokal:NAME --denken aus`.
 
 **3. Claude zum Vergleich** (nur falls die lokalen Modelle nicht reichen):
 
@@ -94,7 +99,8 @@ zu?
   zu einer Fahrt. Vorher prüft die App dieselbe Sperre wie bei
   „Hinfahren“, danach prüft der Roboter wie immer (`mission_manager`,
   Fahrtor, Kollisionsmonitor, NOT-AUS).
-- Der Dienst schlägt nur Räume aus der mitgeschickten Liste vor. Er schlägt
+- Der Dienst schlägt nur Räume aus der mitgeschickten Liste vor, und nur
+  solche, die der Auftrag nennt. Rät die KI, fragt er nach. Er schlägt
   nicht den Raum vor, in dem Amadeus bestätigt steht, und nach zwei
   gescheiterten Fahrten nicht ein drittes Mal dasselbe Ziel. Nach Abbruch,
   NOT-AUS oder „Nein“ endet der Auftrag ohne KI.
