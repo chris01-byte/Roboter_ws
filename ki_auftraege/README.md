@@ -80,10 +80,13 @@ startet ihn ohne KI: eine feste Regel, die Raumnamen im Auftrag sucht. Damit
 lässt sich die App ausprobieren, bevor ein Modell gewählt ist. Der Dienst
 beantwortet eine Frage zur Zeit; eine zweite wartet bis zu 20 s.
 
-**5. App einrichten:** im Reiter **Karte** ganz unten **Auftrag in Worten**
-antippen, Adresse und Kopplungscode eintragen, **Speichern und prüfen**.
-Erreicht das iPhone den Dienst nicht: gleiches WLAN? Läuft der Dienst mit
-`--adresse 0.0.0.0`? Lässt die Firewall des KI-Rechners Port 8765 zu?
+**5. App einrichten.** Vorher müssen die Räume von Hand beschriftet sein: in
+der App gezeichnet, benannt und mit Fahrziel. Die KI erkennt keine Räume, sie
+bekommt nur diese Namen. Dann im Reiter **Karte** ganz unten **Auftrag in
+Worten** antippen, Adresse und Kopplungscode eintragen, **Speichern und
+prüfen**. Erreicht das iPhone den Dienst nicht: gleiches WLAN? Läuft der
+Dienst mit `--adresse 0.0.0.0`? Lässt die Firewall des KI-Rechners Port 8765
+zu?
 
 ## Sicherheit und Daten
 

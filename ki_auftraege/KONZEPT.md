@@ -34,6 +34,9 @@ Auftrag des Projektinhabers; die offenen Entscheidungen stehen in Abschnitt 10.
 - **Was die KI darf:** aus der Liste wählen, die die App mitschickt (ein
   Raum mit Fahrziel, eine Rückfrage, „fertig“ oder „geht nicht“). Sie hat
   keine Verbindung zum Roboter.
+- **Räume beschriftet immer ein Mensch**, bevor es losgeht: in der App
+  gezeichnet, benannt, Fahrziel gesetzt. Die KI legt keine Räume an, benennt
+  keine und erkennt keine (Entscheidung vom 25.12.2026, Abschnitt 10).
 - **Ehrliche Einordnung:** Solange Amadeus nur Räume anfahren kann, ist der
   Nutzen klein; ein Tipp auf „Hinfahren“ ist oft schneller. Die ersten
   Stufen beweisen die Kette und das Messverfahren. Der Nutzen wächst mit
@@ -474,6 +477,28 @@ Aufgabenteilung passt, dann kannst du ja jetzt schon mal mit der App
 anfangen, da du ja nicht auf S2 angewiesen bist.“ Das ist der Auftrag für
 P-2, Teil 1. Die Aufgabenteilung: Das Sehen (S-2 bis S-4) macht die Linie
 der OAK-Kamera, die App und den Auftragsdienst diese Linie.
+
+**Entscheidung des Projektinhabers vom 25.12.2026** (im Gespräch, wörtlich):
+„Die Räume müssen vorher durch einen Menschen beschriftet bzw. deklariert
+werden, weil ich schon bei früheren Tests mit KI und Räumen gemerkt habe,
+dass die KI überhaupt nicht unterscheiden kann, welcher Raum jetzt was ist.“
+
+- **Messungen dazu** (KI-Erkundung, 21.11.2026): Raumname aus Fotos in KI-0
+  in allen Ansichten falsch, in KI-0N in 1 von 11 richtig.
+- **So ist es gebaut:** Räume entstehen nur im Raumeditor der App. Die KI
+  bekommt die Namen, die dort stehen, und wählt daraus nach dem Auftragstext.
+  Dienst und App verwerfen jeden Raum, der nicht in der Liste steht. Fehlt der
+  gewünschte Raum, soll die KI nachfragen oder ablehnen (Anweisung an das
+  Modell; ob es sich daran hält, misst der Fallsatz, und du siehst den
+  Vorschlag vor jeder Fahrt). In welchem Raum Amadeus steht, rechnet die App
+  aus seiner Position und den gezeichneten Flächen aus, ohne KI. Ohne
+  beschriftete Räume mit Fahrziel ist „KI fragen“ gesperrt.
+- **Räume ausschließen:** Ein Raum ohne Fahrziel wird der KI nicht genannt.
+- **Es gilt auch für P-4:** Gesucht wird in den beschrifteten Räumen; aus
+  einem Bild schließt die KI nie, in welchem Raum sie ist.
+- **Ältere Pläne:** Raumnamen als Vorschlag der KI stehen noch als spätere
+  Idee in `ki_erkundung/KONZEPT.md` (Stufe KI-4, geparkt) und in
+  `docs/handkartierung/KONZEPT.md`, Abschnitt 11. Gebaut ist davon nichts.
 
 ## 11. Verhältnis zu den anderen Linien
 

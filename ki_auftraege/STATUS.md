@@ -19,6 +19,11 @@ Zwei Dinge, unabhängig voneinander, beide ohne Roboter:
 Danach **P-2, Teil 2**: dieselbe Kette am Roboter ohne Antrieb (KONZEPT 9).
 Das braucht einen eigenen Auftrag; am Roboter läuft immer nur einer.
 
+## 25.12.2026: Entscheidung – Räume beschriftet immer ein Mensch
+
+Die KI legt keine Räume an, benennt keine und erkennt keine (Wortlaut und
+Messungen in KONZEPT 10). So war es schon gebaut; am Code ist nichts geändert.
+
 ## 24.12.2026: App-Teil „Auftrag in Worten“ gebaut (P-2, Teil 1)
 
 Auftrag des Projektinhabers im Gespräch: „die Aufgabenteilung passt, dann
