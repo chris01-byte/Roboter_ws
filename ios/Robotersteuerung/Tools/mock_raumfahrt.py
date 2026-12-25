@@ -135,6 +135,7 @@ class Raumfahrt:
         self.versperrt = {}      # Raum-ID -> so viele Fahrten scheitern noch
         self.fahrt = None        # (Punkte, Beginn, Raum-ID, scheitert)
         self.abbruch_ab = None
+        self.endmeldung = ''     # nach einem Abbruch
         self.zellen = karte_zellen()
         self.ruhe()
 
@@ -180,17 +181,27 @@ class Raumfahrt:
         if self.fahrt is None:
             self.status['last_rejection'] = 'Keine laufende Mission'
             return
-        self.abbruch_ab = self.uhr()
-        self.status.update({
-            'phase': 'abbruch_angefordert', 'cancel_pending': True,
-            'message': 'Mission durch GUI abgebrochen; warte auf Action-Bestaetigung ...',
-        })
+        self._anhalten('Mission durch GUI abgebrochen', 'Raumfahrt abgebrochen.')
 
     def notaus_setzen(self, aktiv):
+        """NOT-AUS beendet eine Fahrt auf demselben Weg wie ein Abbruch.
+
+        Wie beim mission_manager steht das Ende erst fest, wenn Nav2 es
+        bestätigt hat; ``/safety/estop`` meldet den NOT-AUS vorher.
+        """
         self.takt()
         self.notaus = aktiv
         if aktiv and self.fahrt is not None:
-            self._ende('canceled', 'abgebrochen', 'NOT-AUS: Raumfahrt beendet.')
+            self._anhalten('NOT-AUS: Raumfahrt wird beendet', 'NOT-AUS: Raumfahrt beendet.')
+
+    def _anhalten(self, grund, endmeldung):
+        if self.abbruch_ab is None:
+            self.abbruch_ab = self.uhr()
+        self.endmeldung = endmeldung
+        self.status.update({
+            'phase': 'abbruch_angefordert', 'cancel_pending': True,
+            'message': f'{grund}; warte auf Action-Bestaetigung ...',
+        })
 
     def _ende(self, zustand, phase, meldung, **mehr):
         self.fahrt = self.abbruch_ab = None
@@ -212,7 +223,7 @@ class Raumfahrt:
         self.standort = punkt_auf(punkte, min(strecke, ende))
         if steht_ab is not None:
             if jetzt - steht_ab >= 0.4:
-                self._ende('canceled', 'abgebrochen', 'Raumfahrt abgebrochen.')
+                self._ende('canceled', 'abgebrochen', self.endmeldung)
             return
         if strecke < ende:
             self.status.update({

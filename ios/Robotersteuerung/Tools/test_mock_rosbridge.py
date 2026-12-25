@@ -365,6 +365,14 @@ class RoomDriveMockTests(unittest.TestCase):
         self.go('wohnzimmer')
         self.now += 1.0
         self.drive.notaus_setzen(True)
+        # Er steht sofort; das Ende gilt erst mit der Bestätigung von Nav2.
+        stopped = self.position()
+        status = self.state.snapshot()
+        self.assertEqual((status['state'], status['cancel_pending']), ('running', True))
+        self.assertEqual(status['message'],
+                         'NOT-AUS: Raumfahrt wird beendet; warte auf Action-Bestaetigung ...')
+        self.now += 1.0
+        self.assertAlmostEqual(math.dist(self.position(), stopped), 0)
         self.assertEqual(self.state.snapshot()['message'], 'NOT-AUS: Raumfahrt beendet.')
         self.assertEqual(self.state.snapshot()['state'], 'canceled')
         self.assertEqual(self.go('bad')['last_rejection'], mock_raumfahrt.NOTAUS_ABGELEHNT)

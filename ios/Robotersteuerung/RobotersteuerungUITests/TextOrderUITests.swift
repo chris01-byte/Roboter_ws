@@ -10,7 +10,8 @@ import XCTest
 /// Ohne sie werden die Tests übersprungen. Wohnung und Räume sind erfunden.
 /// Mit dem langsamen Tempo dauert eine Fahrt über 15 s; so sieht auch ein
 /// träger Simulator Amadeus fahren. Wie viele Raumaufträge bei Amadeus
-/// ankamen, zählt der Aufruf selbst (`--fahrten`).
+/// ankamen, zählt der Aufruf selbst (`--fahrten`). Jeder Test nimmt eigene
+/// Räume, denn Amadeus bleibt stehen, wo ihn der Test davor gelassen hat.
 final class TextOrderUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -23,8 +24,11 @@ final class TextOrderUITests: XCTestCase {
             throw XCTSkip("Gegenstellen laufen nicht (Tools/mit_auftragsdienst.py --raumfahrt)")
         }
         app = XCUIApplication()
-        // Nur für diesen Start; die gespeicherte Adresse bleibt unberührt.
-        app.launchArguments = ["-robot_bridge_url", bridge]
+        // Nur für diesen Start: die gespeicherte Adresse bleibt unberührt,
+        // Uhrzeiten wie auf einem deutschen iPhone.
+        app.launchArguments = [
+            "-robot_bridge_url", bridge, "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"
+        ]
         app.launch()
         app.tabBars.buttons["Karte"].tap()
         waitForText("Raumfahrt", timeout: 60)
@@ -60,10 +64,10 @@ final class TextOrderUITests: XCTestCase {
         field.typeText("\n")
         waitForText("In welchen Raum soll Amadeus fahren?")
         capture("6 Rueckfrage")
-        type("Ins Bad bitte", into: "auftrag-antwort")
+        type("Ins Wohnzimmer bitte", into: "auftrag-antwort")
         let reply = app.buttons["Antworten"]
         waitUntilClearWhileTyping(reply)
-        press(reply, until: "KI schlägt vor: „Bad“")
+        press(reply, until: "KI schlägt vor: „Wohnzimmer“")
         press(app.buttons["Nein"], until: "Du hast „Nein“ getippt.")
         capture("7 Nein")
         // Der Text bleibt zum Ändern stehen, ein neuer Auftrag geht sofort.
@@ -95,7 +99,7 @@ final class TextOrderUITests: XCTestCase {
     /// Reiter gewechselt oder App im Hintergrund: Der Auftrag endet und sagt
     /// beim Zurückkommen, warum.
     func testLeavingTheTabOrTheAppEndsTheOrder() throws {
-        ask("Fahr in die Küche", until: "KI schlägt vor: „Küche“")
+        ask("Fahr ins Arbeitszimmer", until: "KI schlägt vor: „Arbeitszimmer“")
         app.tabBars.buttons["Steuerung"].tap()
         app.tabBars.buttons["Karte"].tap()
         waitForText("Du hast den Reiter „Karte“ verlassen.")
@@ -104,7 +108,7 @@ final class TextOrderUITests: XCTestCase {
 
         // Erst wenn Amadeus wieder verbunden ist, geht ein neuer Auftrag.
         waitUntilEnabled(app.buttons["KI fragen"])
-        ask(nil, until: "KI schlägt vor: „Küche“")
+        ask(nil, until: "KI schlägt vor: „Arbeitszimmer“")
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 1)
         app.activate()
