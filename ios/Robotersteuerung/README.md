@@ -396,6 +396,73 @@ an den mission_manager, und der NOT-AUS steht unverändert fest am unteren
 Rand. Der Bereich „Raumfahrt“ über der Karte bleibt und zeigt je Raum
 zusätzlich „Amadeus steht schon am Fahrziel von „<Raum>“.“
 
+## Auftrag in Worten (KI-Rechner, seit 24.12.2026)
+
+Ein Auftrag wie „Fahr erst ins Bad, dann in die Küche“. Der Auftragsdienst
+auf dem KI-Rechner ([`ki_auftraege/`](../../ki_auftraege/README.md)) schlägt
+je einen Schritt vor, du bestätigst, und erst dann fährt Amadeus. Die KI hat
+keine Verbindung zum Roboter.
+
+**Einrichten:** im Reiter **Karte** ganz unten die Zeile **Auftrag in
+Worten**. Adresse und Kopplungscode zeigt der Auftragsdienst beim Start an;
+**Speichern und prüfen** meldet „KI bereit“ oder sagt, was fehlt. Die Adresse
+liegt in den Einstellungen der App, der Code im Schlüsselbund des iPhones.
+**KI-Rechner entfernen** löscht beides; danach verhält sich die App wie vor
+diesem Ausbau.
+
+**Ablauf:** Die Karte „Auftrag in Worten“ steht in der Raumfahrt direkt unter
+der Kartenleiste, sobald ein KI-Rechner eingerichtet ist.
+
+1. Auftrag tippen oder mit der iOS-Tastatur diktieren, **KI fragen**. Das
+   geht genau dann, wenn auch „Hinfahren“ grundsätzlich ginge; sonst steht
+   der Grund da.
+2. Die KI antwortet mit genau einem von vieren: „KI schlägt vor: „Bad““ mit
+   Grund, eine Rückfrage mit Antwortfeld, „Fertig“ oder „Geht nicht“.
+3. **Fahren** ruft `RobotMapController.driveToRoom(id:)` auf, also denselben
+   Raumauftrag mit denselben Sperren wie „Hinfahren“. Eine zweite Rückfrage
+   gibt es nicht; dafür ist der Knopf in der ersten Sekunde gesperrt, damit
+   kein Tippen darauf fällt, das dem Knopf davor galt. Die Fahrt zeigt wie
+   immer die Kartenleiste.
+4. Nach der Ankunft (oder dem ersten Scheitern) fragt die App von selbst nach
+   dem nächsten Schritt. Gefahren wird wieder erst nach **Fahren**.
+
+**Der Auftrag endet ohne die KI** bei NOT-AUS, Verbindungsende, Verlassen des
+Reiters (auch App im Hintergrund), **Nein**, **Auftrag beenden**, „Fahrt
+abbrechen“, einer anderen Fahrt, wenn der Dienst nicht rechtzeitig oder
+unbrauchbar antwortet, wenn fünf Minuten lang niemand auf einen Vorschlag
+oder eine Rückfrage antwortet, nach sechs Schritten und wenn dieselbe Fahrt
+zweimal scheitert. Der Grund steht mit Uhrzeit in der Karte. Nichts wird
+fortgesetzt oder wiederholt. **Anhalten und Auftrag beenden** während einer
+Fahrt sendet zusätzlich `cancel`, auch dann, wenn ein früheres „Fahrt
+abbrechen“ nicht angekommen ist; ist schon ein Abbruch unterwegs, sendet es
+nichts doppelt. Beim Verlassen des Reiters geht eine laufende Fahrt wie
+bisher zu Ende. Solange ein Auftrag läuft, bleibt der Bildschirm an; sperrte
+sich das iPhone, wäre der Auftrag zu Ende.
+
+**Was hinausgeht:** Auftragstext, deine Antworten auf Rückfragen, Name und ID
+der Räume mit Fahrziel, der Raum, in dem Amadeus steht (nur wenn es genau
+einer ist, und ob das bestätigt ist), Ergebnis und Meldung der Fahrten. Keine
+Koordinaten, keine Karte, keine Bilder. HTTP ohne Verschlüsselung, deshalb nur zu Adressen im Haus (private
+IPv4-Adresse, Name mit „.local“ oder ohne Punkt), nicht über das
+Mobilfunknetz und ohne Umleitungen. An Amadeus geht kein neuer Befehl und
+kein neues Thema.
+
+**Aufbau:** Alle Regeln stehen in `TextOrderFlow`
+(`Models/TextOrderModels.swift`), Texte und Knöpfe in
+`TextOrderCardContent.swift`, JSON in `TextOrderProtocol.swift`, HTTP in
+`TextOrderClient.swift`; `TextOrderController.swift` führt je Ereignis
+höchstens eine Handlung aus und spricht mit dem Karten-Controller nur über
+`RobotMapController+TextOrder.swift`. Den Vertrag prüfen App und Dienst an
+derselben Datei (`ki_auftraege/tests/app_beispiele.json`).
+
+**Grenzen:** Eine unbekannte `art` in der Antwort (zum Beispiel später
+„suche“) behandelt die App als unbrauchbar, nie als Fahrvorschlag. Versagt
+das Modell (`quelle` „rueckfall“), steht das als Problem des KI-Rechners da
+und nicht als „Geht nicht“ der KI. Meldet der Roboter das Ende einer Fahrt
+nicht, endet der Auftrag mit „Ende der Fahrt unbekannt“. Tippt man „Fahrt
+abbrechen“ genau im Augenblick der Ankunft, kann noch ein Vorschlag
+erscheinen; gefahren wird auch dann erst nach „Fahren“.
+
 ## Lokal bauen und prüfen
 
 Die Swift-Tests für Protokoll und Sicherheitslogik laufen auch ohne
@@ -407,9 +474,17 @@ swift test --scratch-path /tmp/robotersteuerung-swift-tests
 python3 -m unittest discover -s Tools -p 'test_mock_rosbridge.py' -v
 ```
 
-`swift test` baut die Controller nicht mit und lässt deshalb
-`RobotMapControllerFlowTests.swift` aus (`exclude` in `Package.swift`);
-dieser Test läuft im iOS-Test-Target (unten).
+`swift test` baut `RobotController` und `RobotMapController` nicht mit und
+lässt deshalb `RobotMapControllerFlowTests.swift`,
+`TextOrderMapFlowTests.swift` und `TextOrderSimulationTests.swift` aus
+(`exclude` in `Package.swift`); diese Tests laufen im iOS-Test-Target
+(unten). Die Tests der App gegen den echten Auftragsdienst
+(`TextOrderServiceTests.swift`) brauchen ihn als Gegenstelle und werden sonst
+übersprungen:
+
+```bash
+python3 Tools/mit_auftragsdienst.py -- swift test --scratch-path /tmp/robotersteuerung-swift-tests
+```
 
 Ein unsigned App-Build funktioniert, sobald in Xcode die iOS-Plattform
 installiert ist:
@@ -503,6 +578,50 @@ Im Karten-Tab genügt eine passende alte Summary nicht: Save, Overlay,
 Bearbeitung und Mutationsbestätigung verlangen zusätzlich den aktuellsten
 `robot_map_manager`-Status mit `ok:true`. Ein Fehlerstatus sperrt die Bedienung
 fail-closed, bis wieder ein gültiger Status eintrifft.
+
+### Raumfahrt und „Auftrag in Worten“ ohne Roboter
+
+`python3 Tools/mock_rosbridge.py --raumfahrt` spielt den Raumfahrt-Betrieb:
+eine erfundene Wohnung mit fünf Räumen mit Fahrziel und einem Flur ohne,
+Amadeus als Punkt mit bestätigtem Standort, Fahrten durch die Türen,
+Abbruch und NOT-AUS mit den Meldungen des mission_manager.
+`/weg-versperren?raum=kueche&mal=1` lässt die nächste Fahrt dorthin
+scheitern, `--tempo 3` fährt schneller. Es ist eine Attrappe und sagt nichts
+über den echten Roboter. Ohne `--raumfahrt` ist der Simulator unverändert.
+
+Zusammen mit dem Auftragsdienst (feste Regel statt KI) startet ihn
+`mit_auftragsdienst.py`. Im Terminal steht dann, was in der App einzutragen
+ist. Für den iPhone-Simulator auf diesem Mac:
+
+```bash
+python3 Tools/mit_auftragsdienst.py --raumfahrt
+```
+
+Für das echte iPhone im selben WLAN:
+
+```bash
+python3 Tools/mit_auftragsdienst.py --raumfahrt --im-wlan
+```
+
+Dabei fährt nur ein Punkt auf der Karte. Fragt macOS, ob Python eingehende
+Verbindungen annehmen darf: **Erlauben**. Danach im Reiter „Steuerung“ wieder
+die Adresse des Jetson eintragen. Die App merkt sich für die Ansicht ohne
+Verbindung die zuletzt gesehene Karte; dort steht dann die erfundene Wohnung,
+bis Amadeus wieder verbunden ist. Seine eigenen Karten berührt das nicht.
+
+Dasselbe bedient der Oberflächentest im Schema **Probe ohne Roboter** von
+Hand: einrichten, Auftrag mit zwei Räumen, Rückfrage, „Nein“, NOT-AUS, Reiter
+verlassen, App im Hintergrund. Das gewohnte Schema **Robotersteuerung** ist
+davon unberührt.
+
+```bash
+python3 Tools/mit_auftragsdienst.py --raumfahrt --tempo 2 --fahrten 3 -- \
+  xcodebuild -project Robotersteuerung.xcodeproj -scheme "Probe ohne Roboter" \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' test
+```
+
+`--fahrten 3` prüft, dass genau drei Raumaufträge bei Amadeus ankamen. In der
+CI läuft beides als „App im iPhone-Simulator“; die Bilder liegen beim Lauf.
 
 ## Netzwerkgrenze
 
