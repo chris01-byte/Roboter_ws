@@ -52,13 +52,15 @@ final class TextOrderUITests: XCTestCase {
 
     /// Rückfrage der KI, Antwort, dann „Nein“ zum Vorschlag.
     func testAQuestionAndNo() throws {
-        // „Senden“ auf der Tastatur wirkt wie der Knopf.
-        type("Fahr mal los\n", into: "auftrag-text")
+        // „Senden“ auf der Tastatur wirkt wie der Knopf. Erst tippen, dann
+        // senden: In einem Rutsch hält die App es für eingefügten Text.
+        let field = type("Fahr mal los", into: "auftrag-text")
+        field.typeText("\n")
         waitForText("In welchen Raum soll Amadeus fahren?")
         capture("6 Rueckfrage")
         type("Ins Bad bitte", into: "auftrag-antwort")
         let reply = app.buttons["Antworten"]
-        scroll(to: reply)
+        waitUntilClearWhileTyping(reply)
         reply.tap()
         waitForText("KI schlägt vor: „Bad“")
         app.buttons["Nein"].tap()
@@ -146,17 +148,22 @@ final class TextOrderUITests: XCTestCase {
         let button = app.buttons["KI fragen"]
         if let text {
             type(text, into: "auftrag-text")
-            // Die App holt den Knopf unter dem Textfeld selbst über Tastatur
-            // und NOT-AUS.
-            let deadline = Date().addingTimeInterval(4)
-            while !isClear(button), Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.2)
-            }
-            capture("beim Tippen")
-            XCTAssertTrue(isClear(button), "„KI fragen“ liegt beim Tippen verdeckt")
+            waitUntilClearWhileTyping(button)
+        } else {
+            scroll(to: button)
         }
-        scroll(to: button)
         button.tap()
+    }
+
+    /// Beim Tippen holt die App den Knopf unter dem Textfeld selbst über
+    /// Tastatur und NOT-AUS.
+    private func waitUntilClearWhileTyping(_ button: XCUIElement) {
+        let deadline = Date().addingTimeInterval(5)
+        while !isClear(button), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        capture("beim Tippen")
+        XCTAssertTrue(isClear(button), "Der Knopf liegt beim Tippen verdeckt: \(button)")
     }
 
     /// „Fahren“ ist in der ersten Sekunde gesperrt.
@@ -169,11 +176,13 @@ final class TextOrderUITests: XCTestCase {
         button.tap()
     }
 
-    private func type(_ text: String, into identifier: String) {
+    @discardableResult
+    private func type(_ text: String, into identifier: String) -> XCUIElement {
         let field = app.descendants(matching: .any)[identifier].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         scroll(to: field)
         replaceText(of: field, with: text)
+        return field
     }
 
     private func replaceText(of field: XCUIElement, with text: String) {
@@ -195,19 +204,20 @@ final class TextOrderUITests: XCTestCase {
     }
 
     /// Schiebt die Liste, bis das Element zwischen Statusleiste und NOT-AUS
-    /// liegt. Gezogen wird am rechten Rand: Über der Karte verschöbe das die
-    /// Karte.
+    /// liegt. Gezogen wird am rechten Rand, denn über der Karte verschöbe das
+    /// die Karte, und in der oberen Hälfte: Mit offener Tastatur beginnt
+    /// darunter der NOT-AUS.
     private func scroll(to element: XCUIElement) {
         func drag(from start: CGFloat, to end: CGFloat) {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: start))
             let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: end))
             from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
         }
-        for _ in 0..<16 {
+        for _ in 0..<20 {
             if isClear(element) { return }
             // Kleine Schritte, damit das Element nicht übersprungen wird.
             let isBelow = !element.exists || element.frame.minY > app.frame.midY
-            if isBelow { drag(from: 0.5, to: 0.3) } else { drag(from: 0.3, to: 0.42) }
+            if isBelow { drag(from: 0.45, to: 0.25) } else { drag(from: 0.25, to: 0.37) }
         }
         capture("nicht erreichbar")
         XCTFail("Nicht erreichbar: \(element)")
