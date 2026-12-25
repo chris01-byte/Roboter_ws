@@ -5,13 +5,12 @@ import XCTest
 /// (`Tools/mock_rosbridge.py --raumfahrt`) und der echte Auftragsdienst mit
 /// fester Regel statt KI. Beide startet
 ///
-///     python3 Tools/mit_auftragsdienst.py --raumfahrt --tempo 0.4 -- xcodebuild test …
+///     python3 Tools/mit_auftragsdienst.py --raumfahrt --tempo 0.25 -- xcodebuild test …
 ///
 /// Ohne sie werden die Tests übersprungen. Wohnung und Räume sind erfunden.
-/// Mit dem langsamen Tempo dauert eine Fahrt über 10 s; so sieht auch ein
-/// träger Simulator Amadeus fahren.
-/// Wie viele Raumaufträge bei Amadeus ankamen, zählt der Aufruf selbst
-/// (`--fahrten`).
+/// Mit dem langsamen Tempo dauert eine Fahrt über 15 s; so sieht auch ein
+/// träger Simulator Amadeus fahren. Wie viele Raumaufträge bei Amadeus
+/// ankamen, zählt der Aufruf selbst (`--fahrten`).
 final class TextOrderUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -29,23 +28,24 @@ final class TextOrderUITests: XCTestCase {
         app.launch()
         app.tabBars.buttons["Karte"].tap()
         waitForText("Raumfahrt", timeout: 60)
-        try setUpService(address: service, code: code)
+        // Die Einstellung bleibt von Test zu Test erhalten.
+        if !text("KI bereit").waitForExistence(timeout: 10) {
+            setUpService(address: service, code: code)
+        }
     }
 
     /// Ein Auftrag mit zwei Räumen: Vorschlag, „Fahren“, Ankunft, der nächste
     /// Vorschlag, wieder „Fahren“, „Fertig“.
     func testAnOrderWithTwoRooms() throws {
-        ask("Fahr erst ins Bad, dann in die Küche")
-        waitForText("KI schlägt vor: „Bad“")
+        ask("Fahr erst ins Bad, dann in die Küche", until: "KI schlägt vor: „Bad“")
         capture("2 Vorschlag Bad")
-        drive()
-        waitForText("Amadeus fährt zu „Bad“.")
+        drive(to: "Bad")
         capture("3 Fahrt ins Bad")
-        waitForText("KI schlägt vor: „Küche“", timeout: 60)
+        waitForText("KI schlägt vor: „Küche“", timeout: 90)
         XCTAssertTrue(text("„Bad“: angekommen").exists)
         capture("4 Vorschlag Kueche")
-        drive()
-        waitForText("Alle genannten Räume sind erreicht.", timeout: 60)
+        drive(to: "Küche")
+        waitForText("Alle genannten Räume sind erreicht.", timeout: 90)
         XCTAssertTrue(text("„Küche“: angekommen").exists)
         capture("5 Fertig")
         // Das Textfeld ist frei für den nächsten Auftrag.
@@ -63,29 +63,20 @@ final class TextOrderUITests: XCTestCase {
         type("Ins Bad bitte", into: "auftrag-antwort")
         let reply = app.buttons["Antworten"]
         waitUntilClearWhileTyping(reply)
-        reply.tap()
-        waitForText("KI schlägt vor: „Bad“")
-        app.buttons["Nein"].tap()
-        waitForText("Du hast „Nein“ getippt.")
+        press(reply, until: "KI schlägt vor: „Bad“")
+        press(app.buttons["Nein"], until: "Du hast „Nein“ getippt.")
         capture("7 Nein")
         // Der Text bleibt zum Ändern stehen, ein neuer Auftrag geht sofort.
-        XCTAssertTrue(app.buttons["KI fragen"].isEnabled)
-        ask(nil)
-        waitForText("In welchen Raum soll Amadeus fahren?")
-        let end = app.buttons["Auftrag beenden"]
-        scroll(to: end)
-        end.tap()
-        waitForText("Auftrag beendet")
+        ask(nil, until: "In welchen Raum soll Amadeus fahren?")
+        press(app.buttons["Auftrag beenden"], until: "Auftrag beendet")
         XCTAssertFalse(app.buttons["Antworten"].exists)
     }
 
     /// NOT-AUS während der Fahrt: Der Auftrag endet; nach der Freigabe geht
     /// nichts von selbst weiter.
     func testEmergencyStopEndsTheOrder() throws {
-        ask("Fahr ins Gästezimmer")
-        waitForText("KI schlägt vor: „Gästezimmer“")
-        drive()
-        waitForText("Amadeus fährt zu „Gästezimmer“.")
+        ask("Fahr ins Gästezimmer", until: "KI schlägt vor: „Gästezimmer“")
+        drive(to: "Gästezimmer")
         button("NOT-AUS").tap()
         waitForText("NOT-AUS – Auftrag beendet")
         capture("8 NOT-AUS")
@@ -104,8 +95,7 @@ final class TextOrderUITests: XCTestCase {
     /// Reiter gewechselt oder App im Hintergrund: Der Auftrag endet und sagt
     /// beim Zurückkommen, warum.
     func testLeavingTheTabOrTheAppEndsTheOrder() throws {
-        ask("Fahr in die Küche")
-        waitForText("KI schlägt vor: „Küche“")
+        ask("Fahr in die Küche", until: "KI schlägt vor: „Küche“")
         app.tabBars.buttons["Steuerung"].tap()
         app.tabBars.buttons["Karte"].tap()
         waitForText("Du hast den Reiter „Karte“ verlassen.")
@@ -113,11 +103,8 @@ final class TextOrderUITests: XCTestCase {
         capture("9 Reiter verlassen")
 
         // Erst wenn Amadeus wieder verbunden ist, geht ein neuer Auftrag.
-        let button = app.buttons["KI fragen"]
-        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: button)
-        wait(for: [enabled], timeout: 40)
-        ask(nil)
-        waitForText("KI schlägt vor: „Küche“")
+        waitUntilEnabled(app.buttons["KI fragen"])
+        ask(nil, until: "KI schlägt vor: „Küche“")
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 1)
         app.activate()
@@ -129,12 +116,14 @@ final class TextOrderUITests: XCTestCase {
     // MARK: Handgriffe
 
     /// Trägt Adresse und Kopplungscode ein und prüft die Verbindung.
-    private func setUpService(address: String, code: String) throws {
+    private func setUpService(address: String, code: String) {
         let row = app.buttons["auftrag-einrichten"]
-        scroll(to: row)
-        row.tap()
         let addressField = app.textFields["Adresse"]
-        XCTAssertTrue(addressField.waitForExistence(timeout: 15))
+        for _ in 0..<4 {
+            scroll(to: row)
+            row.tap()
+            if addressField.waitForExistence(timeout: 12) { break }
+        }
         // Die Eingabetaste schließt die Tastatur, sonst verdeckt sie den Knopf.
         replaceText(of: addressField, with: address + "\n")
         replaceText(of: app.textFields["Kopplungscode"], with: code + "\n")
@@ -145,37 +134,51 @@ final class TextOrderUITests: XCTestCase {
         waitForText("Auftrag in Worten")
     }
 
-    /// `nil`: den Text nehmen, der noch dasteht.
-    private func ask(_ text: String?) {
+    /// Auftrag eintippen (`nil`: den Text nehmen, der noch dasteht), „KI
+    /// fragen“ und auf die Antwort warten.
+    private func ask(_ text: String?, until answer: String) {
         let button = app.buttons["KI fragen"]
         if let text {
             type(text, into: "auftrag-text")
             waitUntilClearWhileTyping(button)
-        } else {
-            scroll(to: button)
         }
-        button.tap()
+        press(button, until: answer)
+    }
+
+    /// „Fahren“ ist in der ersten Sekunde gesperrt.
+    private func drive(to room: String) {
+        let button = app.buttons["auftrag-fahren"]
+        waitUntilEnabled(button)
+        press(button, until: "Amadeus fährt zu „\(room)“.")
+    }
+
+    /// Tippt und wartet auf die Wirkung. Auf einem trägen Rechner verrutscht
+    /// die Ansicht manchmal zwischen Messen und Tippen, und der Tipp geht
+    /// daneben; dann noch einmal. Doppelt senden kann das nichts: Nach einem
+    /// Treffer ist der Knopf weg.
+    private func press(_ button: XCUIElement, until part: String) {
+        for _ in 0..<4 {
+            scroll(to: button)
+            button.tap()
+            if text(part).waitForExistence(timeout: 12) || !button.exists { break }
+        }
+        waitForText(part)
+    }
+
+    private func waitUntilEnabled(_ button: XCUIElement) {
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: button)
+        wait(for: [enabled], timeout: 40)
     }
 
     /// Beim Tippen holt die App den Knopf unter dem Textfeld selbst über
     /// Tastatur und NOT-AUS.
     private func waitUntilClearWhileTyping(_ button: XCUIElement) {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(20)
         while !isClear(button), Date() < deadline {
             Thread.sleep(forTimeInterval: 0.2)
         }
         capture("beim Tippen")
         XCTAssertTrue(isClear(button), "Der Knopf liegt beim Tippen verdeckt: \(button)")
-    }
-
-    /// „Fahren“ ist in der ersten Sekunde gesperrt.
-    private func drive() {
-        let button = app.buttons["auftrag-fahren"]
-        XCTAssertTrue(button.waitForExistence(timeout: 15))
-        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: button)
-        wait(for: [enabled], timeout: 15)
-        scroll(to: button)
-        button.tap()
     }
 
     @discardableResult
@@ -188,7 +191,17 @@ final class TextOrderUITests: XCTestCase {
     }
 
     private func replaceText(of field: XCUIElement, with text: String) {
-        field.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        let keyboard = app.keyboards.firstMatch
+        // Die Tastatur des Feldes davor muss erst weg sein.
+        let deadline = Date().addingTimeInterval(15)
+        while keyboard.exists, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        for _ in 0..<4 {
+            field.tap()
+            if keyboard.waitForExistence(timeout: 8) { break }
+        }
         if let value = field.value as? String, !value.isEmpty, value != field.placeholderValue {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count + 2))
         }

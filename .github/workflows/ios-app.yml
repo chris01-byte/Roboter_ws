@@ -40,12 +40,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15: Xcode 16; macos-26: Xcode 26 wie auf dem Mac des Projekts.
-        # Intel, weil GitHub am 24.12.2026 mehrmals 15 Minuten lang keinen
-        # freien ARM-Mac hatte und die Laeufe dann abbrach.
-        rechner: [macos-15-intel, macos-26-intel]
+        include:
+          # Xcode 16, iOS 18. Intel, weil GitHub am 24.12.2026 mehrmals 15
+          # Minuten lang keinen freien ARM-Mac hatte und die Laeufe abbrach.
+          - rechner: macos-15-intel
+            simulator: true
+          # Xcode 26, iOS 26 wie beim Projektinhaber.
+          - rechner: macos-26
+            simulator: true
+          # Xcode 26, nur uebersetzen: iOS 26 startet auf Intel nicht.
+          - rechner: macos-26-intel
+            simulator: false
     runs-on: ${{ matrix.rechner }}
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: iPhone-Simulator waehlen
@@ -67,11 +74,21 @@ jobs:
           python3 -m unittest discover -s ki_auftraege/tests -p 'test_app_beispiele.py'
       - name: Regeln und App gegen den echten Auftragsdienst (macOS)
         run: $MIT_DIENST -- swift test --package-path ios/Robotersteuerung
+      - name: App und alle Tests uebersetzen
+        run: |
+          for schema in Robotersteuerung "Probe ohne Roboter"; do
+            xcodebuild -project "$PROJEKT" -scheme "$schema" \
+              -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/bau" \
+              CODE_SIGN_IDENTITY=- -quiet build-for-testing
+          done
       - name: Simulator starten
         # Ein frisch gestarteter Simulator ist anfangs traege; die Tests haben
         # Zeitgrenzen in Sekunden.
-        run: xcrun simctl bootstatus "$IPHONE" -b
+        if: matrix.simulator
+        timeout-minutes: 15
+        run: xcrun simctl bootstatus "$IPHONE" -b > /dev/null
       - name: Alle App-Tests im Simulator
+        if: matrix.simulator
         run: >-
           $MIT_DIENST --
           xcodebuild -project "$PROJEKT" -scheme Robotersteuerung
@@ -79,15 +96,15 @@ jobs:
           -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/tests.xcresult"
           CODE_SIGN_IDENTITY=- -quiet test
       - name: Auftrag in Worten von Hand bedient, ohne Roboter
-        if: success() || failure()
+        if: matrix.simulator && (success() || failure())
         run: >-
-          $MIT_DIENST --raumfahrt --tempo 0.4 --fahrten 3 --
+          $MIT_DIENST --raumfahrt --tempo 0.25 --fahrten 3 --
           xcodebuild -project "$PROJEKT" -scheme "Probe ohne Roboter"
           -destination "id=$IPHONE" -derivedDataPath "$RUNNER_TEMP/bau"
           -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/probe.xcresult"
           CODE_SIGN_IDENTITY=- -quiet test
       - name: Ergebnis und Bilder
-        if: always()
+        if: always() && matrix.simulator
         run: |
           for lauf in tests probe; do
             test -d "$RUNNER_TEMP/$lauf.xcresult" || continue
@@ -100,7 +117,7 @@ jobs:
             --path "$RUNNER_TEMP/probe.xcresult" --output-path "$RUNNER_TEMP/bilder"
           ls -l "$RUNNER_TEMP/bilder"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.simulator
         with:
           name: bilder-${{ matrix.rechner }}
           path: ${{ runner.temp }}/bilder

@@ -615,7 +615,7 @@ verlassen, App im Hintergrund. Das gewohnte Schema **Robotersteuerung** ist
 davon unberührt.
 
 ```bash
-python3 Tools/mit_auftragsdienst.py --raumfahrt --tempo 0.4 --fahrten 3 -- \
+python3 Tools/mit_auftragsdienst.py --raumfahrt --tempo 0.25 --fahrten 3 -- \
   xcodebuild -project Robotersteuerung.xcodeproj -scheme "Probe ohne Roboter" \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' test
 ```
