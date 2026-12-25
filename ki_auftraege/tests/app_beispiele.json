@@ -4,6 +4,7 @@
     "ablauf: ein ganzer Auftrag. Die App muss genau diese Anfragen senden und diese Antworten verstehen (ios/Robotersteuerung/RobotersteuerungTests/TextOrderTests.swift); der Dienst muss diese Anfragen annehmen und bei dieser Modellantwort genau so antworten (ki_auftraege/tests/test_app_beispiele.py).",
     "saeubern: beide Seiten kürzen und säubern Texte gleich.",
     "rueckfall: Das Modell antwortet Unsinn. Die App zeigt das als Problem des Dienstes, nicht als Urteil der KI über den Auftrag (quelle „rueckfall“).",
+    "namensprobe: Das Modell rät einen Raum, den der Auftrag nicht nennt. Der Dienst fragt nach und schlägt ihn nach dem „ja“ ohne KI vor (quelle „namensprobe“).",
     "Wer den Vertrag ändert, ändert vertrag.py, diese Datei und die App zusammen."
   ],
   "ablauf": [
@@ -336,6 +337,92 @@
       ]
     }
   },
+  "namensprobe": [
+    {
+      "anfrage": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-3",
+        "schritt": 1,
+        "auftrag": "Fahr ins Gästezimmer",
+        "raeume": [
+          {
+            "id": "gaeste-wc",
+            "name": "Gäste-WC"
+          },
+          {
+            "id": "kueche",
+            "name": "Küche"
+          }
+        ],
+        "standort": {
+          "raum_id": null,
+          "bestaetigt": false
+        },
+        "verlauf": []
+      },
+      "modell": {
+        "art": "fahre",
+        "raum": "R1",
+        "text": "der Raum für Gäste"
+      },
+      "antwort": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-3",
+        "schritt": 1,
+        "art": "frage",
+        "text": "Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag.",
+        "quelle": "namensprobe",
+        "modell": "skript",
+        "versuche": 1,
+        "fehler": [
+          "namensprobe: „Gäste-WC“ ist im Auftrag nicht eindeutig genannt"
+        ]
+      }
+    },
+    {
+      "anfrage": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-3",
+        "schritt": 2,
+        "auftrag": "Fahr ins Gästezimmer",
+        "raeume": [
+          {
+            "id": "gaeste-wc",
+            "name": "Gäste-WC"
+          },
+          {
+            "id": "kueche",
+            "name": "Küche"
+          }
+        ],
+        "standort": {
+          "raum_id": null,
+          "bestaetigt": false
+        },
+        "verlauf": [
+          {
+            "schritt": 1,
+            "art": "frage",
+            "frage": "Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag.",
+            "antwort": "ja"
+          }
+        ]
+      },
+      "modell": null,
+      "antwort": {
+        "schema_version": 1,
+        "auftrag_id": "app-beispiel-3",
+        "schritt": 2,
+        "art": "fahre",
+        "text": "von dir bestätigt",
+        "raum_id": "gaeste-wc",
+        "raum_name": "Gäste-WC",
+        "quelle": "namensprobe",
+        "modell": "skript",
+        "versuche": 0
+      }
+    }
+  ],
   "saeubern": [
     {
       "text": "  Fahr \t ins\nBad  ",

@@ -28,18 +28,10 @@ struct TextOrderTests {
         run.situation.location = .unknown
 
         func expectRequest(_ effect: TextOrderFlow.Effect?, example index: Int) throws {
-            guard case let .ask(request)? = effect else {
-                Issue.record("Schritt \(index + 1): Frage an den Dienst erwartet, war \(String(describing: effect))")
-                return
-            }
-            let sent = try jsonObject(TextOrderProtocol.requestBody(for: request))
-            let expected = try #require(steps[index]["anfrage"] as? [String: Any])
-            #expect(NSDictionary(dictionary: sent) == NSDictionary(dictionary: expected), "Schritt \(index + 1)")
+            try expectSharedRequest(effect, steps[index])
         }
         func receiveAnswer(example index: Int) throws {
-            let answer = try #require(steps[index]["antwort"] as? [String: Any])
-            let body = try JSONSerialization.data(withJSONObject: answer)
-            run.receive(.success(try TextOrderProtocol.decision(from: body)))
+            run.receive(.success(try sharedDecision(steps[index])))
         }
 
         // 1. Rückfrage
@@ -70,6 +62,32 @@ struct TextOrderTests {
         try receiveAnswer(example: 4)
         #expect(run.flow.phase == .ended(.finished("Beide Räume sind erreicht.")))
         #expect(!run.flow.isActive)
+    }
+
+    /// Rät das Modell einen Raum, den der Auftrag nicht nennt, fragt der
+    /// Dienst nach. Nach dem „ja“ schlägt er ihn vor; gefahren wird auch dann
+    /// erst nach dem Tipp auf „Fahren“.
+    @Test
+    func aGuessedRoomIsAskedForAndThenProposed() throws {
+        let steps = try #require(try sharedExamples()["namensprobe"] as? [[String: Any]])
+        #expect(steps.count == 2)
+        var run = OrderRun(rooms: [
+            TextOrderRoom(id: "gaeste-wc", name: "Gäste-WC"),
+            TextOrderRoom(id: "kueche", name: "Küche")
+        ])
+        run.orderID = "app-beispiel-3"
+        run.situation.location = .unknown
+
+        try expectSharedRequest(run.start("Fahr ins Gästezimmer"), steps[0])
+        run.receive(.success(try sharedDecision(steps[0])))
+        #expect(run.flow.phase == .question(
+            "Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag."
+        ))
+        try expectSharedRequest(run.answer("ja"), steps[1])
+        run.receive(.success(try sharedDecision(steps[1])))
+        #expect(run.proposal?.roomName == "Gäste-WC")
+        #expect(run.proposal?.reason == "von dir bestätigt")
+        #expect(run.confirm() == .drive(roomID: "gaeste-wc"))
     }
 
     /// Versagt das Modell, antwortet der Dienst zwar „geht_nicht“. Das ist
@@ -1424,6 +1442,24 @@ private func jsonObject(_ data: Data) throws -> [String: Any] {
 }
 
 #if !os(iOS) || targetEnvironment(simulator)
+/// Die App sendet genau die Anfrage aus dem gemeinsamen Beispiel.
+private func expectSharedRequest(_ effect: TextOrderFlow.Effect?, _ step: [String: Any]) throws {
+    let expected = try #require(step["anfrage"] as? [String: Any])
+    let number = expected["schritt"] ?? "?"
+    guard case let .ask(request)? = effect else {
+        Issue.record("Schritt \(number): Frage an den Dienst erwartet, war \(String(describing: effect))")
+        return
+    }
+    let sent = try jsonObject(TextOrderProtocol.requestBody(for: request))
+    #expect(NSDictionary(dictionary: sent) == NSDictionary(dictionary: expected), "Schritt \(number)")
+}
+
+/// Die Antwort aus dem gemeinsamen Beispiel, so gelesen wie vom Dienst.
+private func sharedDecision(_ step: [String: Any]) throws -> TextOrderDecision {
+    let answer = try #require(step["antwort"] as? [String: Any])
+    return try TextOrderProtocol.decision(from: JSONSerialization.data(withJSONObject: answer))
+}
+
 private func sharedExamples() throws -> [String: Any] {
     try jsonObject(Data(try repositoryFile("ki_auftraege/tests/app_beispiele.json").utf8))
 }

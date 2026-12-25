@@ -37,6 +37,16 @@ class AppBeispieleTest(unittest.TestCase):
                 self.assertGreaterEqual(antwort.pop('dauer_s'), 0)
                 self.assertEqual(antwort, schritt['antwort'])
 
+    def test_geraten_nachgefragt_bestaetigt(self):
+        self.assertEqual(len(BEISPIELE['namensprobe']), 2)
+        for schritt in BEISPIELE['namensprobe']:
+            with self.subTest(schritt=schritt['anfrage']['schritt']):
+                anfrage = anfrage_aus_bytes(json.dumps(schritt['anfrage']).encode('utf-8'))
+                modell = Skript(*([schritt['modell']] if schritt['modell'] else []))
+                antwort = entscheide(anfrage, modell).als_antwort(anfrage)
+                antwort.pop('dauer_s')
+                self.assertEqual(antwort, schritt['antwort'])
+
     def test_rueckfall_ist_als_solcher_erkennbar(self):
         fall = BEISPIELE['rueckfall']
         anfrage = anfrage_aus_bytes(json.dumps(fall['anfrage']).encode('utf-8'))
