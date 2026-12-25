@@ -158,7 +158,7 @@ class Entscheidung:
     art: str
     text: str
     raum_id: Optional[str] = None
-    quelle: str = 'modell'          # 'modell', 'regel' oder 'rueckfall'
+    quelle: str = 'modell'          # 'modell', 'regel', 'namensprobe' oder 'rueckfall'
     modell: str = ''
     versuche: int = 0
     dauer_s: float = 0.0

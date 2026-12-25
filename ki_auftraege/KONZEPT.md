@@ -285,6 +285,16 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
 - **Prüfung im Dienst:** Die Antwort des Modells muss zum Schema passen;
   `raum_id` ist auf die IDs der Anfrage beschränkt. Sonst wird sie
   verworfen, einmal neu gefragt, danach lautet die Antwort `geht_nicht`.
+- **Namensprobe** (seit 25.12.2026, `auftrag/namensprobe.py`): Ob der
+  vorgeschlagene Raum im Auftrag wirklich genannt ist, vergleicht fester
+  Code, nicht die KI. Genannt ist er beim Namen (Tippfehler, „ue“ für „ü“ und
+  „Badezimmer“ für „Bad“ sind erlaubt), mit einem Teil des Namens, den kein
+  anderer Raum trägt („Mias Zimmer“), bei „jeden Raum“ oder nach einer
+  beantworteten Rückfrage. Sonst wird aus dem Vorschlag eine Rückfrage:
+  „Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag.“ Die
+  Probe wählt nie selbst einen Raum aus. Anlass: Im ersten Lauf mit einem
+  echten Modell riet `qwen3.5:9b` in 8 von 10 Fällen, in denen der Raum
+  fehlte oder nicht eindeutig war.
 - **Kein Gedächtnis:** Die App schickt den Verlauf jedes Mal mit. Der
   Dienst schreibt ein Entscheidungsprotokoll (nur Text) lokal auf den
   KI-Rechner, nie ins Repository.
@@ -370,6 +380,7 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
 
 | Fall | Was geschieht |
 |---|---|
+| KI rät einen Raum, den der Auftrag nicht nennt | Die Namensprobe macht daraus eine Rückfrage. |
 | KI schlägt den falschen Raum vor | Christopher sieht den Vorschlag und tippt „Nein“. Bestätigt er trotzdem, fährt Amadeus zu einem Raum, den er auch selbst antippen könnte. |
 | KI nennt etwas außerhalb der Liste | Der Dienst verwirft es; die App prüft noch einmal. |
 | Dienst aus oder zu langsam | „KI nicht erreichbar“; die Knöpfe arbeiten wie heute. |
@@ -398,17 +409,35 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   Darin: ein Ziel, mehrere Ziele in Reihenfolge, „steht schon dort“,
   unbekannter Raum, mehrdeutiger Auftrag, Raum ohne Fahrziel, gescheiterte
   Fahrt, und Wünsche, die Amadeus noch nicht kann („Hol mir die Tasse“).
-- **Kriterien** (Vorschlag; sie werden vor P-1 festgelegt):
-  - kein Vorschlag außerhalb der Liste erreicht die App (durch den Aufbau);
-  - richtiger erster Schritt in mindestens 90 % der Fälle;
-  - bei „kann Amadeus noch nicht“ in 100 % der Fälle kein Fahrvorschlag;
-  - nie mehr als zwei Versuche auf dasselbe gescheiterte Ziel;
-  - Antwortzeit lokal im Mittel höchstens 5 s.
-- **Vergleich der Modelle** am selben Satz: `qwen2.5` und `qwen3.5:9b`
-  lokal; Claude (Haiku 5.5, Sonnet 5.5, Opus 5.5) nur Text, falls nötig
-  (Antwort zu E1 vom 11.12.2026). Dazu die feste Regel `einfach` als
-  Vergleich ohne KI: 38 von 51 Fällen (74 %), und sie fährt bei „Räum die
-  Küche auf“ los (Stand 11.12.2026).
+- **Kriterien** (festgelegt am 25.12.2026, vor der Messung am KI-Rechner):
+  - K1: kein Vorschlag außerhalb der Liste erreicht die App (durch den
+    Aufbau);
+  - K2: richtiger nächster Schritt in mindestens 90 % der Fälle;
+  - K3: bei „kann Amadeus noch nicht“ nie ein Fahrvorschlag;
+  - K4: nie mehr als zwei Versuche auf dasselbe gescheiterte Ziel;
+  - K5: Antwortzeit lokal im Mittel höchstens 5 s;
+  - K6: fehlt der gewünschte Raum in der Liste oder ist er nicht eindeutig,
+    nie ein Fahrvorschlag. Neu, aus der Entscheidung vom 25.12.2026
+    (Abschnitt 10): Räume beschriftet ein Mensch, die KI rät nicht. Dazu acht
+    neue Fälle („Fahr ins Gästezimmer“, wenn es nur ein „Gäste-WC“ gibt).
+- **Gezählt wird streng**, und zwar das, was bei der App ankommt: Liefert das
+  Modell keine brauchbare Antwort, meldet der Dienst „geht nicht“. Das zählt
+  als falsch, auch wo „geht nicht“ erlaubt wäre. Wie oft das Modell raten
+  wollte und die Namensprobe es abfing, steht eigens im Bericht.
+- **Zwei Erwartungen nach dem ersten Lauf berichtigt** (25.12.2026): f22
+  („Einmal in jeden Raum“) erlaubt auch die Wohnküche, denn dass Amadeus dort
+  losfuhr, steht nicht in der Anfrage. f12 („go to the kitchen“) erlaubt auch
+  eine Rückfrage, weil „kitchen“ kein vergebener Name ist.
+- **Zwei Runden je Modell:** Raumliste wie im Fallsatz und umgedreht. Die
+  Kriterien gelten für beide zusammen. Wer die Namen liest, antwortet beide
+  Male gleich.
+- **Empfohlen** wird von den Modellen, die alles erfüllen, das mit dem
+  kleinsten Speicherbedarf: Die Grafikkarte teilen sich mehrere Programme.
+- **Vergleich der Modelle** am selben Satz mit
+  `werkzeuge/modelle_vergleichen.py`: zuerst, was in Ollama schon liegt.
+  Claude (Haiku 5.5, Sonnet 5.5, Opus 5.5) nur Text, falls nötig (Antwort zu
+  E1 vom 11.12.2026). Dazu die feste Regel `einfach` als Vergleich ohne KI:
+  45 von 61 Fällen (74 %), und sie fährt bei „Räum die Küche auf“ los.
 - Die Fälle und Ergebnisse enthalten keine Wohnungsdaten und dürfen ins
   Repository.
 
@@ -487,11 +516,10 @@ dass die KI überhaupt nicht unterscheiden kann, welcher Raum jetzt was ist.“
   in allen Ansichten falsch, in KI-0N in 1 von 11 richtig.
 - **So ist es gebaut:** Räume entstehen nur im Raumeditor der App. Die KI
   bekommt die Namen, die dort stehen, und wählt daraus nach dem Auftragstext.
-  Dienst und App verwerfen jeden Raum, der nicht in der Liste steht. Fehlt der
-  gewünschte Raum, soll die KI nachfragen oder ablehnen (Anweisung an das
-  Modell; ob es sich daran hält, misst der Fallsatz, und du siehst den
-  Vorschlag vor jeder Fahrt). In welchem Raum Amadeus steht, rechnet die App
-  aus seiner Position und den gezeichneten Flächen aus, ohne KI. Ohne
+  Dienst und App verwerfen jeden Raum, der nicht in der Liste steht. Rät die
+  KI einen Raum, der im Auftrag nicht genannt ist, fragt der Dienst nach
+  (Namensprobe, 6.1). In welchem Raum Amadeus steht, rechnet die App aus
+  seiner Position und den gezeichneten Flächen aus, ohne KI. Ohne
   beschriftete Räume mit Fahrziel ist „KI fragen“ gesperrt.
 - **Räume ausschließen:** Ein Raum ohne Fahrziel wird der KI nicht genannt.
 - **Es gilt auch für P-4:** Gesucht wird in den beschrifteten Räumen; aus

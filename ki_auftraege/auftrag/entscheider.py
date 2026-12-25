@@ -8,7 +8,10 @@ Ablauf je Anfrage:
 2. **Modell.** Es bekommt die Anweisung und antwortet im Schema.
 3. **Prüfung** (``vertrag.modellantwort_pruefen``). Passt die Antwort nicht,
    wird genau einmal neu gefragt, mit dem Grund als Hinweis.
-4. **Rückfall.** Bleibt die Antwort ungültig oder kommt keine, lautet die
+4. **Namensprobe** (``namensprobe``). Die KI rät nicht: Ist der
+   vorgeschlagene Raum im Auftrag nicht genannt oder nicht eindeutig, wird
+   daraus eine Rückfrage.
+5. **Rückfall.** Bleibt die Antwort ungültig oder kommt keine, lautet die
    Entscheidung ``geht_nicht``. Es gibt nie einen Fahrvorschlag, den nicht
    das Modell gemacht und die Prüfung bestanden hat.
 """
@@ -19,6 +22,7 @@ from typing import Optional
 
 from .anweisung import anweisung
 from .modelle import Modell
+from .namensprobe import rueckfrage, zur_wahl
 from .vertrag import (STANDARD_MAX_FRAGEN, STANDARD_MAX_SCHRITTE, Anfrage, Entscheidung,
                       VertragsFehler, modellantwort_pruefen)
 
@@ -55,6 +59,20 @@ def regel_vorher(anfrage: Anfrage, max_schritte: int) -> Optional[Entscheidung]:
         return Entscheidung('geht_nicht', 'Es gibt keinen Raum mit Fahrziel.',
                             quelle='regel')
     return None
+
+
+def nur_genannte(anfrage: Anfrage, vorschlag: Entscheidung, max_fragen: int) -> Entscheidung:
+    """Einen Fahrvorschlag durchlassen oder daraus eine Rückfrage machen."""
+    raeume = zur_wahl(anfrage, vorschlag.raum_id)
+    if raeume is None:
+        return vorschlag
+    name = anfrage.raum(vorschlag.raum_id).name
+    grund = [f'namensprobe: „{name}“ ist im Auftrag nicht eindeutig genannt']
+    if not raeume or anfrage.fragen() >= max_fragen:
+        return Entscheidung('geht_nicht', 'Ich weiß nicht, welchen deiner Räume du meinst.',
+                            quelle='namensprobe', fehler=grund)
+    return Entscheidung('frage', rueckfrage(raeume, vorschlag.raum_id),
+                        quelle='namensprobe', fehler=grund)
 
 
 def _zusammen(meta: dict, neu: dict) -> None:
@@ -95,9 +113,11 @@ def entscheide(anfrage: Anfrage, modell: Modell,
             hinweis = falsch.grund
             continue
         entscheidung.quelle = 'modell'
+        if entscheidung.art == 'fahre':
+            entscheidung = nur_genannte(anfrage, entscheidung, max_fragen)
         entscheidung.modell = modell.name
         entscheidung.versuche = versuche
-        entscheidung.fehler = fehler
+        entscheidung.fehler = fehler + entscheidung.fehler
         entscheidung.meta = meta
         entscheidung.dauer_s = time.monotonic() - beginn
         return entscheidung
