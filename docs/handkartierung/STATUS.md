@@ -11,10 +11,19 @@
   kommt dieser Zweig (Pull Request 108) nach `main`, danach `claude/ki-auftraege` und
   `claude/oak-gegenstaende`. Nur als Merge-Commit, nicht als Squash, und mit grünen Prüfungen.
   Alte Zweige bis dahin nicht löschen.
-- **Prüfungen auf GitHub** (gelesen, nicht geändert): Vier von sechs brechen ab, weil dort
-  ROS-Pakete, pytest, `amadeus_lidar_bringup` oder `ROS_LOCALHOST_ONLY` fehlen; für eine war kein
-  Mac-Rechner frei. Einen Fehler der Fahrsoftware nennt keine. **Bis K-7 gefahren ist, unter `src/`
-  nichts ändern:** Schritt 1 des Auftrags lässt nur `robot_navigation` zu.
+- **Prüfungen auf GitHub repariert** (Christopher: „Möchtest du in der Zeit die roten
+  Prüfungen auf GitHub angehen?“), vorher im selben Abbild nachgespielt und dort alle grün. Keine
+  Ursache lag in der Fahrsoftware: Vier Prüfungen fehlten ROS, Pakete oder
+  `ROS_LOCALHOST_ONLY=1`; in der fünften stürzte ein Testprogramm zufällig ab
+  (15 von 24 Läufen, `tools/simulation/slam_grid_regression.cpp`). Zwei Prüfungen hatten rund 240
+  neuere Tests still ausgelassen, die laufen jetzt mit. Die Mac-Prüfung bricht ab und zu ab, wenn
+  GitHub keinen Mac frei hat; dann einmal neu starten.
+- **Vorab-Beleg für K-7:** Die Tests aus Schritt 4 des Auftrags bestehen auch unter Humble, nicht
+  nur unter Jazzy (Abbild `ros:humble-ros-base-jammy`, CycloneDDS wie am Jetson): 4a 821 (1
+  ausgelassen), 4b 512, 4c 1053 (19 ausgelassen; einer mehr, weil dort Nav2 fehlt). Dazu 372 Tests
+  der Aufträge und 165 des Antriebs. Schritt 4 bleibt am Jetson trotzdem Pflicht.
+- **Bis K-7 gefahren ist, unter `src/` nichts ändern:** Schritt 1 des Auftrags lässt nur
+  `robot_navigation` zu. Die Reparatur hat dort nichts geändert.
 - **Nebenbei entstanden:** eine Sicherung von Karte und Räumen aus dem Export vom 19.12., mit der
   echten Kartensoftware geladen; Christopher hat sie als ZIP. Am Jetson sind die Fahrziele von
   Flur, Labor und Küche neuer. Die Karte kommt nie ins Repository.

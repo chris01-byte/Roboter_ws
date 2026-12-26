@@ -3492,3 +3492,12 @@ aus einer anderen Session kann etwas anderes meinen.** „Alle drei sind leer“
 Ungesichertes, nicht: gelöscht. Vor Folgen für einen Auftrag bei Christopher nachfragen. (2) Karte,
 Räume und Aufzeichnungen liegen nur auf dem Jetson. Nach Änderungen an Karte oder Räumen
 `karte_export.py` ausführen und die Datei Christopher geben.
+
+**Nachtrag 26.12.2026 – Rote Prüfungen auf GitHub** (Handkartierung, STATUS). Vier Prüfungen an
+Pull Request 108 waren seit Wochen rot, ohne dass jemand nachsah; gelegen hat es nur an den
+Rezepten und an einem Testprogramm. Drei Lehren: (1) **Eine Prüfung, die immer rot ist, prüft
+nichts.** Rot sofort klären. (2) **„Bestanden“ allein genügt nicht, auch die ausgelassenen Tests
+zählen:** `unittest discover` führt Dateien mit pytest-Funktionen nicht aus und meldet trotzdem
+„OK“. Tests immer mit pytest starten und die Zahl der ausgelassenen lesen. (3) Prüfrezepte lassen
+sich hier vor dem Hochladen im selben Abbild nachspielen (`dockerd` starten, `docker pull
+ros:humble-ros-base-jammy`).
