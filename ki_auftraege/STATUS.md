@@ -6,8 +6,8 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.3).
 
 Zwei Dinge, unabhängig voneinander, beide ohne Roboter:
 
-1. **Christopher entscheidet, welches Modell die App berät.** P-1 ist gemessen,
-   empfohlen wird `qwen3.5:9b` (nächster Abschnitt).
+1. **`qwen3.5:9b` berät die App** (entschieden am 26.12.2026). In Arbeit: eine
+   klarere Anweisung für Sätze mit mehreren Räumen, danach kurz nachmessen.
 2. **Neue App-Version aufs iPhone** (Branch `claude/ki-auftraege`) und
    ausprobieren. Ohne Roboter geht das mit dem Mac als Gegenstelle:
    [README der App](../ios/Robotersteuerung/README.md), Abschnitt
@@ -47,9 +47,10 @@ wie hier). Den Bericht hat Christopher über die OAK-Sitzung geschickt.
 `qwen3-vl:8b` antwortete jedes Mal leer, wenn es gefragt wurde. Woran das liegt,
 ist nicht geprüft; für die Empfehlung ist es egal.
 
-**Offen:** Christophers Entscheidung. **Vorschlag für danach:** die Anweisung
-für Sätze mit mehreren Räumen klarer fassen, an neuen fremden Sätzen prüfen und
-am KI-Rechner nachmessen (282 Fragen, bei 0,6 s je Antwort rund drei Minuten).
+**Entschieden** von Christopher am 26.12.2026: „qwen3.5:9b nehmen“. Danach wie
+vorgeschlagen: die Anweisung für Sätze mit mehreren Räumen klarer fassen, an
+neuen fremden Sätzen prüfen und am KI-Rechner nachmessen (282 Fragen, bei 0,6 s
+je Antwort rund drei Minuten).
 
 ## 26.12.2026: Für beide Roboter; der Auftrag P-1 braucht `~/roboter_ws` nicht mehr
 

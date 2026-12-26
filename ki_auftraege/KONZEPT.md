@@ -558,6 +558,11 @@ Plan, den du erstellt hast, durchzuführen.“ Der Plan steht in HomeMy,
   einigen Texten und Ablagepfaden des Dienstes. Nicht vor P-1, sonst ändert
   sich der Stand mitten in der Messung.
 
+**Entscheidung des Projektinhabers vom 26.12.2026**, nach der Messung P-1 (im
+Gespräch, wörtlich): „qwen3.5:9b nehmen“. Dieses Modell berät die App. Es läuft
+auf dem KI-Rechner; Claude oder ein anderer Dienst im Internet ist dafür nicht
+nötig (E1).
+
 ## 11. Verhältnis zu den anderen Linien
 
 - **Handkartierung (K-6):** behält den Roboter und den Vorrang. Die Pakete
