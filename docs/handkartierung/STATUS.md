@@ -1,5 +1,29 @@
 # Handkartierung in der App – aktueller Status
 
+**26.12.2026: K-7 wartet. Der Jetson ist laut Christopher leer; nachgesehen hat noch niemand.**
+- **Christopher** (in der HomeMY-Session, auf die Frage, ob auch Jetson und KI-Rechner leer
+  sind): „Alle drei sind leer“. Stimmt das, fehlt dort alles, was der Auftrag voraussetzt:
+  Arbeitskopie, `k6x.env`, das Release von K-6x, der gebaute Unterbau und der Kartenspeicher.
+  `AUFTRAG.md` bricht dann in Schritt 0 ab. **K-7 erst starten, wenn der Jetson wieder
+  eingerichtet ist.**
+- **Karte und Räume sind gerettet:** aus dem Export vom 19.12. wiederhergestellt, die drei
+  Dateien der Karte mit den Prüfsummen vom Roboter, mit der echten Kartensoftware geladen, alle
+  sechs Räume mit Fahrziel. Christopher hat sie als ZIP; ins Repository kommt sie nie. Danach
+  verschoben waren die Fahrziele von Flur, Labor und Küche; die setzt er in der App neu.
+- **Vermutlich verloren:** die Aufzeichnungen der Fahrten bis K-6x. Die Berichte liegen der
+  Cloud-Session vor, ihre Zahlen stehen in den Archiven.
+- **Entschieden am 26.12.2026** (Plan der HomeMY-Session, Christopher: „Ja, du hast die Freigabe
+  von mir, den Plan, den du erstellt hast, durchzuführen.“): Nach einer gelungenen K-7-Fahrt
+  kommt dieser Zweig (Pull Request 108) nach `main`, danach `claude/ki-auftraege` und
+  `claude/oak-gegenstaende`. Nur als Merge-Commit, nicht als Squash, und mit grünen Prüfungen.
+  Alte Zweige bis dahin nicht löschen.
+- **Prüfungen auf GitHub** (gelesen, nicht geändert): Vier von sechs brechen ab, weil dort
+  ROS-Pakete, pytest, `amadeus_lidar_bringup` oder `ROS_LOCALHOST_ONLY` fehlen; für eine war kein
+  Mac-Rechner frei. Einen Fehler der Fahrsoftware nennt keine. **Bis K-7 gefahren ist, unter `src/`
+  nichts ändern:** Schritt 1 des Auftrags lässt nur `robot_navigation` zu.
+- **Nächster Schritt:** Christopher lässt den Agenten am Jetson nachsehen, was noch da ist (nur
+  lesend), und lädt `jetson_bestand.md` hoch. Daraus entsteht der Auftrag zum Einrichten.
+
 **25.12.2026: Auftrag für den Roboter: K-7 bauen, prüfen und zwölf Fahrten, jede durch die
 Küchentür über die neue Rampe (KONZEPT 10.49, 10.50). Noch keine Fahrt freigegeben; der
 Antrieb bleibt gesperrt, bis Christopher vor Ort freigibt.**
