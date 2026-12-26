@@ -3484,3 +3484,11 @@ jede seiner zwölf Fahrten durch die Küchentür. Ob die Rampe genügt, ist noch
 Für später vorgemerkt: gerades Verschieben mit zwei Laserbildern bemerken (Idee aus HomeMY).
 Offen und von einer anderen Session gemessen: ob die Motoren stehen bleiben, wenn die
 Datenleitung ausfällt; bis dahin gilt die Annahme, dass sie weiterdrehen.
+
+**Nachtrag 26.12.2026 – Ein Zusammenführungsplan und ein leerer Jetson** (Handkartierung,
+STATUS). Christopher hat den Plan freigegeben: je Roboter ein Repository; nach K-7 kommt die
+Fahrsoftware mit Pull Request 108 nach `main`, dann KI-Planer und OAK, nur als Merge-Commit.
+Laut ihm sind Jetson, KI-Rechner und Mac leer. Lehre: **Was nur auf dem Roboter liegt, ist
+nicht gesichert.** Die Karte ließ sich nur retten, weil sie für die Simulation exportiert
+worden war; Aufzeichnungen und Umgebungsdatei standen nirgends sonst. Künftig nach jeder
+Änderung an Karte oder Räumen `karte_export.py` ausführen und die Datei Christopher geben.
