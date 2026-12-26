@@ -105,6 +105,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The tests also start historic node files taken from the git history.
+          fetch-depth: 0
       - name: Install launch and OAK rectifier test dependencies
         run: |
           apt-get update
@@ -130,9 +133,10 @@ jobs:
           ROS_DOMAIN_ID: "224"
         run: |
           source install/setup.bash
+          git config --global --add safe.directory "$PWD"
           python3 -m pytest -q -rs src/robot_bringup/test | tee /tmp/bringup.log
-          # Without the built packages most of these tests skip themselves.
-          if grep -q 'ROS-Umgebung mit den Paketen fehlt' /tmp/bringup.log; then exit 1; fi
+          # Without the built packages or the git history these tests skip themselves.
+          if grep -qE 'ROS-Umgebung mit den Paketen fehlt|flacher Klon' /tmp/bringup.log; then exit 1; fi
 
   swift-contracts:
     runs-on: macos-15
