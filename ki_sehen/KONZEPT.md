@@ -357,8 +357,9 @@ die Freigabe von mir, den Plan, den du erstellt hast, durchzuführen.“):
 
 **Über HomeMY bekannt** (Angaben derselben Session, hier nicht geprüft):
 
-- Kamera oben am Roboter, laut CAD etwa 1,24 bis 1,33 m über dem Boden. Die
-  Neigung stellt Christopher von Hand ein; gemessen wird sie dann wie in S-2.
+- Kamera oben am Roboter, mittig, Blick nach vorn, laut CAD 1,20 bis 1,29 m
+  über dem Boden. Am echten Roboter ist das noch nicht gemessen. Die Neigung
+  stellt Christopher von Hand ein; gemessen wird sie dann wie in S-2.
 - ROS 2 Jazzy (Amadeus: Humble).
 - Seine Fahrsoftware nimmt Ziele als Auftrag an (`go_to_room`, `go_to_table`).
 
