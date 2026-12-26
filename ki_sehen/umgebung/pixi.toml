@@ -1,0 +1,34 @@
+# Umgebung des KI-Rechners für ki_sehen, von Grund auf neu aufsetzbar:
+# ROS 2 Humble (RoboStack), Bauwerkzeuge, llmdet über transformers.
+#
+#   pixi install --frozen --manifest-path ki_sehen/umgebung/pixi.toml
+#   source ki_sehen/umgebung/umgebung.sh
+#
+# pixi.lock nennt jede Fassung genau. torch und transformers sind die, mit denen
+# S-1 auf der RTX 3090 lief (ki_sehen/STATUS.md, 20.12.2026).
+[workspace]
+name = "ki-sehen"
+description = "KI-Rechner: Gegenstände finden (ki_sehen, semantic_perception)"
+channels = ["https://prefix.dev/robostack-humble", "conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = "3.12.*"
+ros-humble-ros-base = "*"
+ros-humble-cv-bridge = "*"
+ros-humble-tf2-geometry-msgs = "*"
+ros-humble-rmw-cyclonedds-cpp = "*"
+colcon-common-extensions = "*"
+numpy = "<2"
+cmake = ">=3.22,<4"
+compilers = "*"
+make = "*"
+ninja = "*"
+pkg-config = "*"
+
+[pypi-dependencies]
+torch = "==2.13.0"
+torchvision = "==0.28.0"
+transformers = "==5.27.1"
+pillow = "*"
+segno = "*"          # Link als QR-Code fürs Handy

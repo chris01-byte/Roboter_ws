@@ -3492,6 +3492,13 @@ Stellen, die kein Test gezeigt hatte, darunter einen Sucher, der sich nicht been
 Offen: Der Laser misst auf 0,75 m (Maß vom 11.08.2026, so rechnet die Fahrsoftware) oder
 auf 0,705 m (10.11.2026); S-2 misst nach.
 
+**Nachtrag 26.12.2026 – Alle Rechner leer** (`ki_sehen/STATUS.md`). Christopher: „Alle drei
+sind leer“ (Mac, Jetson, KI-Rechner). Was nur dort lag, ist vermutlich weg, etwa die Fotos
+aus S-1. Lehre: **Ein Auftrag, der „wie beim letzten Mal“ sagt, hängt an Dateien, die
+niemand gesichert hat.** S-2 richtet seine Rechner jetzt selbst aus dem Repository ein, mit
+festgelegten Fassungen, und ist von null an geprobt. Dabei fiel auf, dass sich
+`robot_bringup` auf einem leeren Rechner nur mit `colcon build --base-paths …` bauen lässt.
+
 **Nachtrag 25.12.2026 – Rampe an der Küchenschwelle** (Handkartierung, KONZEPT 10.50).
 Christopher hat mit dem Gummi eine kleine Rampe über die Schwelle gebaut; K-7 fährt darum
 jede seiner zwölf Fahrten durch die Küchentür. Ob die Rampe genügt, ist noch nicht geprüft.

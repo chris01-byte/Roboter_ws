@@ -10,7 +10,8 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 24.12.2026: „S-2 freigeben“. Auf dem Jetson läuft dafür nur die Kamera, kein
 Antrieb. **S-2 läuft nur allein:** nicht zusammen mit K-7 (braucht den Jetson)
 und nicht mit dem Modellvergleich P-1 (braucht die Grafikkarte). K-7 und P-1
-stören sich nicht. Christopher bereitet den Aufbau vor. Der lokale Agent
+stören sich nicht. **Beide Rechner müssen dafür erst eingerichtet werden**
+(26.12.2026, unten); dafür fehlt noch Christophers Ja. Der lokale Agent
 richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
 Instanz des Suchers starten, mit Christopher an 4 Standplätzen je 3 Tassen
 B3 messen (Ausrichten nicht nötig). Erst
@@ -19,13 +20,37 @@ wenn B3 erfüllt ist: die gemessene Neigung als eigener Sensor-Schritt in
 Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
 KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
 
+## 26.12.2026: Alle Rechner sind leer, S-2 fängt bei null an
+
+- **Anlass:** Christopher in der Session „HomeMY Roboter Fahrsimulation“ auf die
+  Frage nach Mac, Jetson und KI-Rechner: „Alle drei sind leer“. Wie weit das
+  reicht (nur die Projektordner oder auch ROS, Treiber und Zugänge), ist offen.
+- **Vermutlich verloren:** die 184 Fotos aus S-1 samt Beschriftung, die Läufe und
+  die Berichte. Die Zahlen und die Wahl des Suchers stehen unten in diesem Stand
+  und gelten weiter. Ein neuer Vergleich von Modellen bräuchte neue Fotos.
+- **Neu gefasst:** [AUFTRAG_S2.md](AUFTRAG_S2.md) setzt nichts mehr voraus.
+  Schritt 0 sieht auf dem KI-Rechner nur nach, was da ist; Schritt 1 richtet ihn
+  ein, Schritt 2 auf dem Jetson nur, was die Kamera braucht. Die
+  Grundeinrichtung des Jetson macht die Session „Amadeus_Cloud“ für K-7; sie
+  lässt dort zuerst nur nachsehen. Die Schritte 0 und 1 brauchen den Jetson nicht.
+- **Neu gebaut:** `umgebung/`. Bisher stand nirgends eine vollständige Umgebung
+  für den Sucher: `transformers` war in S-1 von Hand dazugekommen. Jetzt sind alle
+  Fassungen festgelegt, `torch` 2.13.0 und `transformers` 5.27.1 wie in S-1.
+- **Von null geprobt** (nachgestellt: zwei leere Benutzerordner, der „Jetson“
+  über `ssh`, die Kamera aus `probe/`): alle Befehle des Auftrags im Wortlaut,
+  vom Holen des Repositorys bis zum Beenden. Neigung 20,27° statt 20,30°, drei
+  Tassen höchstens 1,0 cm daneben.
+- **Dabei gefunden:** `robot_bringup` lässt sich auf einem leeren Rechner mit
+  `--packages-select` nicht bauen, weil colcon dann alle übrigen Pakete des
+  Roboters verlangt. Der Auftrag baut es jetzt mit `--base-paths`.
+- **Nicht geprüft:** Grafikkarte, echte Kamera, WLAN, Ubuntu 22.04 auf dem Jetson.
+  Dass es die Pakete für den Jetson gibt und der Kamera-Treiber (2.12.2) zu
+  `oak.launch.py` passt, ist nur an den Paketen selbst nachgesehen.
+
 ## 26.12.2026: Drei offene Aufträge abgeglichen, Plan für beide Roboter
 
 - **K-7** ist seit dem 25.12. auf dem Jetson beauftragt, **P-1** auf dem
-  KI-Rechner. Der Auftrag S-2 nennt jetzt beide und prüft am Anfang, ob aus S-1
-  noch alles da ist. Grund: Christopher schrieb am 26.12. in einer anderen
-  Session „Auf meinem lokalen Rechner habe ich keine Dateien mehr“. Ob er damit
-  den KI-Rechner meint, ist offen.
+  KI-Rechner. Der Auftrag S-2 nennt jetzt beide.
 - **Plan für beide Roboter:** Nach S-2 und P-1 bekommt der gemeinsame Teil ein
   eigenes Repository (KONZEPT 14). Bis dahin bleibt alles hier.
 - Die Hauptlinie (`abe7c8e8`) ist in diesen Zweig geholt, nur Unterlagen.
