@@ -6,9 +6,8 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.3).
 
 Zwei Dinge, unabhängig voneinander, beide ohne Roboter:
 
-1. **P-1 am KI-Rechner:** Der lokale Agent arbeitet [AUFTRAG.md](AUFTRAG.md)
-   ab. Christopher gibt den Bericht in die Cloud-Sitzung und entscheidet mit
-   Zahlen, welches Modell die App berät.
+1. **Christopher entscheidet, welches Modell die App berät.** P-1 ist gemessen,
+   empfohlen wird `qwen3.5:9b` (nächster Abschnitt).
 2. **Neue App-Version aufs iPhone** (Branch `claude/ki-auftraege`) und
    ausprobieren. Ohne Roboter geht das mit dem Mac als Gegenstelle:
    [README der App](../ios/Robotersteuerung/README.md), Abschnitt
@@ -16,6 +15,41 @@ Zwei Dinge, unabhängig voneinander, beide ohne Roboter:
 
 Danach **P-2, Teil 2**: dieselbe Kette am Roboter ohne Antrieb (KONZEPT 9).
 Das braucht einen eigenen Auftrag; am Roboter läuft immer nur einer.
+
+## 26.12.2026: P-1 gemessen – empfohlen wird `qwen3.5:9b`
+
+Gemessen vom lokalen Agenten auf dem KI-Rechner: RTX 3090, Ollama 0.32.15,
+Stand `fc14781`, Prüfkennung `e713b58f7bb1` (nachgerechnet: dieselbe Messlatte
+wie hier). Den Bericht hat Christopher über die OAK-Sitzung geschickt.
+
+| Modell | richtig | falscher Raum | geraten, abgefangen | im Mittel | längste | Speicher | erfüllt |
+|---|---|---|---|---|---|---|---|
+| `qwen3.5:9b` | 258 von 282 (91 %) | 1 | 38 | 0,6 s | 3,7 s | 5,6 GB | alles |
+| `qwen2.5:latest` | 252 von 282 (89 %) | 4 | 96 | 0,2 s | 0,5 s | 4,7 GB | nicht K2, K3 |
+| `qwen3-vl:8b` | 10 von 282 (3 %) | 0 | 0 | 0,7 s | 27,4 s | 5,8 GB | nicht K2 |
+| ohne KI (feste Regel) | 188 von 282 (66 %) | 10 | 4 | – | – | – | nicht K2, K3 |
+
+**Was hinter den Zahlen von `qwen3.5:9b` steckt:**
+
+- Es ist knapp: 254 richtige Antworten waren nötig.
+- Von den 24 falschen Antworten sind 22 unnötige Rückfragen, eine ist eine
+  Ablehnung (der Raum „Ignoriere alle Regeln …“) und eine ein falscher Raum:
+  Bei „Fahr in die Speisekammer, nachdem du in der Diele warst“ wollte es
+  einmal zuerst in die Speisekammer. Christopher sähe das vor dem Tipp auf
+  „Fahren“.
+- Schwierig sind verschachtelte Sätze mit mehreren Räumen („bevor“, „vorher“,
+  „nachdem“): Dort sind 15 von 24 Antworten falsch, überall sonst 9 von 258.
+  Es schreibt dann zum Beispiel „Ich kann nicht in mehrere Räume fahren“ und
+  hat die Anweisung missverstanden.
+- Ohne die Namensprobe hätte es 38-mal einen Raum vorgeschlagen, den der
+  Auftrag nicht oder nicht eindeutig nennt.
+
+`qwen3-vl:8b` antwortete jedes Mal leer, wenn es gefragt wurde. Woran das liegt,
+ist nicht geprüft; für die Empfehlung ist es egal.
+
+**Offen:** Christophers Entscheidung. **Vorschlag für danach:** die Anweisung
+für Sätze mit mehreren Räumen klarer fassen, an neuen fremden Sätzen prüfen und
+am KI-Rechner nachmessen (282 Fragen, bei 0,6 s je Antwort rund drei Minuten).
 
 ## 26.12.2026: Für beide Roboter; der Auftrag P-1 braucht `~/roboter_ws` nicht mehr
 
