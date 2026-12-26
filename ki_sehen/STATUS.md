@@ -9,8 +9,8 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 **S-2 ist freigegeben, aber noch nicht am Roboter gelaufen.** Christopher am
 24.12.2026: „S-2 freigeben“. Auf dem Jetson läuft dafür nur die Kamera, kein
 Antrieb. **S-2 läuft nur allein:** nicht zusammen mit K-7 (braucht den Jetson)
-und nicht mit dem Modellvergleich P-1 (braucht die Grafikkarte). K-7 und P-1
-stören sich nicht. Christopher bereitet den Aufbau vor. Der lokale Agent
+und nicht, während auf der Grafikkarte etwas anderes rechnet. Der Modellvergleich
+P-1 ist fertig. Christopher bereitet den Aufbau vor. Der lokale Agent
 richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
 Instanz des Suchers starten, mit Christopher an 4 Standplätzen je 3 Tassen
 B3 messen (Ausrichten nicht nötig). Erst
@@ -18,6 +18,14 @@ wenn B3 erfüllt ist: die gemessene Neigung als eigener Sensor-Schritt in
 `oak.launch.py` eintragen und den Dienst `amadeus-ki` auf llmdet umstellen.
 Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
 KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
+
+## 26.12.2026 (abends): P-1 ist gemessen, Planer und Sucher passen zusammen
+
+Christopher hat den Bericht zu P-1 hier hochgeladen; ausgewertet wird er in der
+Linie `ki_auftraege/`. Für diese Linie zählt daraus nur der Speicher (B5): Das
+empfohlene Modell `qwen3.5:9b` belegt 5,6 GB auf der Karte (bisher mit 7,6 GB
+angesetzt). Mit dem Sucher llmdet base (2,44 GB, S-1) sind das rund 8 GB,
+erlaubt sind 20 GB. Gleichzeitig gelaufen sind beide noch nicht.
 
 ## 26.12.2026: S-2 bleibt bei der Umgebung aus S-1
 

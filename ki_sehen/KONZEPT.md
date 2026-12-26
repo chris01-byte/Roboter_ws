@@ -217,7 +217,7 @@ Bilder.
 | B2 Nichts erfunden | Der Gegenstand ist nicht im Bild. Bleibt es dabei? | höchstens 1 von 50 Bildern mit falschem Treffer; belegt erst ab 50 solchen Bildern |
 | B3 Ort | Wie weit liegt der berechnete Ort neben dem Maßband? | 10 cm aus 2 bis 3 m, 5 cm aus 1,5 m (ab S-2) |
 | B4 Zeit | Wie lange dauert ein Bild? | Sucher 0,5 s, Prüfer 3 s |
-| B5 Speicher | Passen Planer, Sucher und Prüfer zugleich auf die Karte? | zusammen 20 GB (Planer 7,6 GB) |
+| B5 Speicher | Passen Planer, Sucher und Prüfer zugleich auf die Karte? | zusammen 20 GB (Planer `qwen3.5:9b` 5,6 GB, gemessen in P-1 am 26.12.2026) |
 
 Der Projektinhaber hat diese Grenzen am 17.12.2026 bestätigt (E-S8).
 
