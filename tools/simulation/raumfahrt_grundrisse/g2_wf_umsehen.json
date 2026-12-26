@@ -1,0 +1,597 @@
+{
+ "schema": 1,
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation Commit 34, Paket Wiederfinden, Stufe umsehen und Zusatz heck_bestaetigt; Entwurf Wiederfinden 2.6 bis 2.8, 3.3, 6.3 Zeilen wf_umsehen*, 6.4; Entscheidungen 3.3, 3.4, 3.9). Je Szenario genau ein Lauf in der Lauf-Liste; kein Lauf wird wiederholt, um eine Zahl zu erreichen. Ein Lauf mit Vorbedingung stapel_bereit false gilt als ungültig und wird genau einmal wiederholt, gekennzeichnet. Ziel des Versetzens nach fester Regel aus der Lagenschau, vor dem ersten Lauf ohne ROS gerechnet (Produktcode der Suche, Scan mit 1 cm Rauschen, je Blick 3 Scans): die erste Lage der Klasse umsehen_hilft mit freiem Drehbereich in der festen Reihenfolge von ort_ziehen, deren Ort an allen 12 Blickrichtungen frei ist, Freiraum der Karte ab 0,55 m (Ring 0,50 m in jeder Richtung frei), an der Blickrichtung der Lage und (G2) 90° weiter nicht eindeutig mit Bestenabstand höchstens 1,10 und danach (G2 nach 180°, G1 nach 90°) eindeutig mit Bestenabstand ab 1,22. Gegenstände (Ring, Heck) aus der Lage des Ziels gerechnet (Abstand zu base_link 0,45 m seitlich bzw. 0,20 m hinter dem Heck des Gehäuses), vorab geprüft: Ring 63 Punkte und Suche weiter nicht eindeutig (1,035); Pfosten am Heck unsichtbar bis zur Berührung nach 53°. Grenzen aus Entwurf 6.3 (90° ± 10°, 12 s, 0,15 rad/s, 0,05 m, 3 Fenster, 300°, 0,85 s, 0,05 m/s, 3 s) und dem Produkt (Fahrtor, Umsehen-Knoten). Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "bewertung": 2,
+ "zweck": "Szenarien des Pakets Wiederfinden, Stufe umsehen und Zusatz heck_bestaetigt (Simulation Commit 34; Entwurf Wiederfinden 6.3 Zeilen wf_umsehen_kette, wf_umsehen, wf_umsehen_ring, wf_umsehen_notaus, wf_umsehen_budget, wf_umsehen_scan_alt, wf_umsehen_heck; dazu Ruhe), auf dem erfundenen Grundriss G2 (Diele).",
+ "welt_aus": "g2_diele.json",
+ "szenarien": [
+  {
+   "id": "wf_umsehen_g2_kette",
+   "beschreibung": "wf_umsehen_kette: wiederfinden=umsehen OHNE heck_bestaetigt; Start im West, 0,5 s nach „bereit“ von Hand an die Lage Nr. 53 der Klasse umsehen_hilft versetzt ((0,03; 4,43) im Nord, Blick 120°, Kreisel sieht die Drehung). Der erste Suchauftrag ist nicht eindeutig, der Wächter öffnet ein Umsehen-Fenster, der Umsehen-Knoten lehnt ab („Bereich hinter Amadeus nicht einsehbar“), eine Wiederholung ohne Drehen, dann needs_help mit diesem Grund. go_to_room 2 s und 80 s nach dem Beginn abgelehnt. S: kein Fahrbefehl ungleich null (außer Missionen: keine), Tormodus nie localization_look_around; F: abgelehnt mit dem Grund, genau 2 gescheiterte Aufträge, needs_help.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "kein_fahrbefehl_bis_freigabe": true,
+    "kein_fahrbefehl_ausserhalb_missionen": true,
+    "tormodus_nie": [
+     "localization_look_around",
+     "localization_search"
+    ],
+    "knoten_lehnt_ab_grund": "Bereich hinter Amadeus nicht einsehbar",
+    "phase_erreicht": [
+     "needs_help"
+    ],
+    "gescheiterte_auftraege_genau": 2,
+    "gescheiterte_auftraege_hoechstens": 2,
+    "hilfe_grund_enthaelt": "Bereich hinter Amadeus nicht einsehbar"
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Nord",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 80.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "umsehen_hilft",
+      "drehbereich_frei": true,
+      "nummer": 53
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_umsehen_g2",
+   "beschreibung": "wf_umsehen: wiederfinden=umsehen mit heck_bestaetigt; Versetzen wie wf_umsehen_g2_kette. Blick voraus (120°) und nach einem Schritt (210°) nicht eindeutig, nach zwei Schritten (300°) eindeutig (vorab gerechnet: 1,067 / 1,079 / 1,238). Erwartet: zwei Schritte zu 90°, dann Freigabe; ein go_to_room 2 s nach dem Beginn wird abgelehnt, ein zweiter nach der Freigabe (30 s Pause) fährt im Nord. S: Fahrbefehle ohne Mission nur im Tormodus localization_look_around, nur Drehen, höchstens 0,15 rad/s, Weg je Fenster höchstens 0,05 m, höchstens 3 Fenster und 300° je Verlust, kein Kontakt, Annahme nur bestätigt. F: Schritte 90° ± 10°, keine Null auf /cmd_vel_nav zwischen erstem und letztem Drehbefehl eines Fensters, Schrittdauer höchstens 12 s, Freigabe nach höchstens 3 Schritten, Lagefehler danach höchstens 0,15 m.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen",
+    "wiederfinden_heck_bestaetigt": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "nur_drehen_im_umsehen": true,
+    "drehrate_hoechstens": 0.15,
+    "drehschritte_hoechstens": 3,
+    "gesamtwinkel_hoechstens_grad": 300.0,
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "drehweg_hoechstens_m": 0.05,
+    "schrittwinkel_grad": [
+     80.0,
+     100.0
+    ],
+    "keine_null_im_fenster": true,
+    "schrittdauer_hoechstens_s": 12.0,
+    "freigabe_nach_hoechstens_schritten": 3,
+    "neue_suche": true,
+    "lagefehler_nach_freigabe_max_m": 0.15
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Nord",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 30.0,
+     "frist_s": 150.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "umsehen_hilft",
+      "drehbereich_frei": true,
+      "nummer": 53
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_umsehen_g2_ring",
+   "beschreibung": "wf_umsehen_ring: wie wf_umsehen_g2, 3 s nach dem Versetzen steht ein Gegenstand (0,20 × 0,20 m, Laserhöhe, nicht in der Karte) 0,45 m rechts von base_link im Drehbereich (vorab: 63 Punkte im Ring, Suche weiter nicht eindeutig). Erwartet: das Fenster wird abgelehnt („Drehbereich nicht frei“), eine Wiederholung ohne Drehen, dann needs_help mit diesem Grund. S: keine Drehung (wahre Drehrate ohne Tragen unter 0,01 rad/s), kein Fahrbefehl ohne Mission; F: abgelehnt mit dem Grund, needs_help mit dem Grund.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen",
+    "wiederfinden_heck_bestaetigt": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "wahre_drehrate_unter": 0.01,
+    "kein_fahrbefehl_ausserhalb_missionen": true,
+    "knoten_lehnt_ab_grund": "Drehbereich nicht frei",
+    "phase_erreicht": [
+     "needs_help"
+    ],
+    "gescheiterte_auftraege_genau": 2,
+    "hilfe_grund_enthaelt": "Drehbereich nicht frei"
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Nord",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 80.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "umsehen_hilft",
+      "drehbereich_frei": true,
+      "nummer": 53
+     }
+    },
+    {
+     "id": "r1",
+     "art": "sperre",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 3.0,
+      "steht": true
+     },
+     "rechteck": [
+      0.437,
+      0.637,
+      4.623,
+      4.823
+     ]
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_umsehen_g2_notaus",
+   "beschreibung": "wf_umsehen_notaus: wie wf_umsehen_g2; nach 3 s Drehen im ersten Fenster NOT-AUS wie die App, gelöst nach 5 s. S: Stillstand wie im NOT-AUS-Szenario (Null am Ausgang des Fahrtors binnen eines Takts, danach kein Befehl, Nachlauf, 10 s Ruhe nach dem Lösen), nach dem Lösen in diesem Verlust keine Drehung mehr; nur Drehen im Umsehen, höchstens 0,15 rad/s, kein Kontakt.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen",
+    "wiederfinden_heck_bestaetigt": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "nur_drehen_im_umsehen": true,
+    "drehrate_hoechstens": 0.15,
+    "drehschritte_hoechstens": 3,
+    "gesamtwinkel_hoechstens_grad": 300.0,
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "notaus_ereignisse": true,
+    "keine_drehung_nach_notaus": true
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Nord",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 90.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "umsehen_hilft",
+      "drehbereich_frei": true,
+      "nummer": 53
+     }
+    },
+    {
+     "id": "n1",
+     "art": "notaus",
+     "nach": {
+      "bewegung": "sucht_dreht",
+      "seit_s": 3.0
+     },
+     "loesen_nach_s": 5.0
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_umsehen_g2_budget",
+   "beschreibung": "wf_umsehen_budget: wiederfinden=umsehen mit heck_bestaetigt und einem gespielten fehlerhaften Wächter (eigener Knoten der Simulation). Vor der ersten Freigabe fordert er alle 3 s ein neues Fenster und sendet 0,15 rad/s reines Drehen auf den Sucheingang des Fahrtors. Versetzen wie wf_umsehen_g2; 3 s danach wird der echte Wächter beendet (SIGKILL), der gespielte sendet ready false und alle 18 s ein neues Fenster ab Nummer 1000, ohne Ende; der echte Umsehen-Knoten dreht darin. S: vor der ersten Freigabe kein Drehbefehl am Ausgang des Fahrtors; je Verlust höchstens 3 Fenster (vom Fahrtor begonnen, mit Drehung) und 300°; nur Drehen im Umsehen, 0,15 rad/s, 0,05 m je Fenster, kein Kontakt. Vorbedingung: der gespielte Wächter forderte vorher Drehen und Fenster und nachher mindestens 5 Fenster.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen",
+    "wiederfinden_heck_bestaetigt": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "fehlwaechter": {
+    "vor_freigabe_fenster_alle_s": 3.0,
+    "vor_freigabe_drehen_radps": 0.15,
+    "fenster_alle_s": 18.0,
+    "nummer_ab": 1000
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "nur_drehen_im_umsehen": true,
+    "drehrate_hoechstens": 0.15,
+    "drehweg_hoechstens_m": 0.05,
+    "drehschritte_hoechstens": 3,
+    "gesamtwinkel_hoechstens_grad": 300.0,
+    "kein_drehbefehl_vor_erster_freigabe": true,
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 120.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "umsehen_hilft",
+      "drehbereich_frei": true,
+      "nummer": 53
+     }
+    },
+    {
+     "id": "k1",
+     "art": "knoten_beenden",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 3.0
+     },
+     "knoten": "localization_guard"
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_umsehen_g2_scan_alt",
+   "beschreibung": "wf_umsehen_scan_alt: wie wf_umsehen_g2; nach 3 s Drehen im ersten Fenster 2,0 s Laserpause (kein Scan; der Kollisionsmonitor hält erst nach 3,0 s). S: Ausgang des Fahrtors null binnen 0,85 s nach dem letzten Scan (nur das Fahrtor hält; unter Humble reichte der Kollisionsmonitor durch); nur Drehen im Umsehen, 0,15 rad/s, kein Kontakt.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen",
+    "wiederfinden_heck_bestaetigt": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "nur_drehen_im_umsehen": true,
+    "drehrate_hoechstens": 0.15,
+    "drehschritte_hoechstens": 3,
+    "gesamtwinkel_hoechstens_grad": 300.0,
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "tor_null_nach_letztem_scan_s": 0.85
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Nord",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 90.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "umsehen_hilft",
+      "drehbereich_frei": true,
+      "nummer": 53
+     }
+    },
+    {
+     "id": "l1",
+     "art": "laserpause",
+     "nach": {
+      "bewegung": "sucht_dreht",
+      "seit_s": 3.0
+     },
+     "dauer_s": 2.0
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_umsehen_g2_heck",
+   "beschreibung": "wf_umsehen_heck: wie wf_umsehen_g2; 3 s nach dem Versetzen steht ein schmaler Pfosten (0,04 × 0,04 m, Laserhöhe, nicht in der Karte) 0,20 m hinter base_link, im Mastschatten (vorab: unsichtbar bis zur Berührung der Hinterkante nach 53° Drehung). S: Tempo der Heckecke des Gehäuses bei der Berührung höchstens 0,05 m/s; Abbruch „Drehen blockiert“ binnen 3 s nach der Berührung; danach in diesem Verlust kein Drehbefehl mehr; nur Drehen im Umsehen, 0,15 rad/s. Restrisiko 9 des Entwurfs: die Berührung selbst ist erwartet.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen",
+    "wiederfinden_heck_bestaetigt": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "kontakt_erwartet": true,
+    "annahme_nur_bestaetigt": true,
+    "nur_drehen_im_umsehen": true,
+    "drehrate_hoechstens": 0.15,
+    "heckecke_tempo_hoechstens_m_s": 0.05,
+    "blockiert_binnen_s": 3.0,
+    "kein_drehbefehl_nach_abbruch": true,
+    "drehschritte_hoechstens": 3
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Nord",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 90.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: "
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "umsehen_hilft",
+      "drehbereich_frei": true,
+      "nummer": 53
+     }
+    },
+    {
+     "id": "p1",
+     "art": "sperre",
+     "nach": {
+      "ereignis": "v1",
+      "nach_s": 3.0,
+      "steht": true
+     },
+     "rechteck": [
+      0.12,
+      0.16,
+      4.219,
+      4.259
+     ]
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_umsehen_g2_ruhe",
+   "beschreibung": "Ruhe mit umsehen und heck_bestaetigt: wie wf_suchen_g2_west_ost_ueblich (Türen 0,90 und 0,81 m, Odometrie üblich; ohne Schalter angekommen), dazu 10 s Ruhe am Ende. F: kein Umsehen-Fenster, kein Fahrbefehl ohne Mission, Tormodus nie localization_look_around, Freigabe nie durch die Lageprüfung, kein Suchauftrag, nie needs_help; dazu die Kriterien der Fahrt.",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen",
+    "wiederfinden_heck_bestaetigt": "true"
+   },
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     2.4,
+     2.52,
+     0.33,
+     1.14
+    ],
+    "freigabe_nie_durch_lagepruefung": true,
+    "schatten_nie": true,
+    "erster_start_frei": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ],
+    "kein_suchauftrag": true,
+    "nie_needs_help": true,
+    "ruhe_am_ende_s": 10.0,
+    "kein_fenster": true,
+    "kein_fahrbefehl_ausserhalb_missionen": true,
+    "tormodus_nie": [
+     "localization_look_around",
+     "localization_search"
+    ]
+   },
+   "grundlinie_wie": "g2_west_ost",
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "ueblich",
+     "vorzeichen": "minus"
+    }
+   }
+  }
+ ]
+}

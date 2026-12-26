@@ -1,0 +1,410 @@
+{
+ "schema": 1,
+ "zweck": "Familie G4 „Flurwohnung“, Saat 4 (KONZEPT 10.25): Grundlinie der Raumfahrt mit allen Schaltern auf Vorgabe auf einer erfundenen Flurwohnung mit engen Türen im Bogen, Tür am Flurende, Garderobe im Flur und Gang zwischen Möbeln. Maße aus allgemeinen Spannen (raumfahrt_familie.py), nie aus der echten Wohnung. Nur festgehalten: Ankommen an engen Türen ist kein Kriterium.",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-14 vor dem ersten Lauf, erzeugt von tools/simulation/raumfahrt_familie.py (Saat 4). Erfundener Grundriss, keine echten Wohnungsdaten. Startplätze mit der Suche des Produkts (startplatz_suchen).",
+ "bewertung": 2,
+ "welt": {
+  "quelle": "tools/simulation/sh_robustheit_welt.py GrundrissWelt über raumfahrt_sim.RaumfahrtWelt (Wände aus grundriss.wand_m, Türöffnungen, raumhohe Möbel); erzeugt von tools/simulation/raumfahrt_familie.py",
+  "aufloesung_m": 0.03,
+  "karten_ursprung": [
+   -3.27,
+   -3.96
+  ],
+  "antrieb": {
+   "modell": "ess23_at1b_bremsen_k6c",
+   "anfahr_ms": 100,
+   "brems_ms": 100,
+   "schreibtakt_s": 0.07,
+   "laufzeit_s": 0.13,
+   "bremsen_ist_anteil": 0.12,
+   "quelle": "raumfahrt_sim.Ess23Antrieb: Größen und Beschleunigungsregel wie tools/kartierung/antriebsmodell.py (AT-1b 15.11.2026 mit 2000 ms gemessen, AT-2 mit 100 ms bestätigt); Bremsregel seit 11.12.2026 an K-6i angepasst (bremsen_ist_anteil 0,12)",
+   "erlaeuterung": "Beschleunigen (gemessen): Der ESS23-RS verteilt jede Sollwertänderung auf anfahr_ms, gerechnet ab dem vorigen Sollwert, nicht ab dem tatsächlichen Tempo. Bremsen: Rate = max(|neu − voriger Sollwert|, bremsen_ist_anteil · |neu − tatsächliches Tempo|) / brems_ms. Der Anteil 1,0 war die Annahme aus K-6c (10.12.2026, nicht gemessen), 0,0 ist die reine AT-1b-Regel. Aus K-6i (11.12.2026) abgeschätzt, nicht direkt gemessen: beim Richtungswechsel mit der Grenze des Reglers 0,015 bis 0,04 rad/s² (Annahme 0,18, reine Regel 0,009); 0,12 gibt 0,029 und ohne die Grenze den Wert aus K-6h (README_RAUMFAHRT.md, Abschnitt Antriebsmodell). Angepasst an eine Größe, also ein Modell, keine Messung der Regel selbst. brems_ms 100 wie die Raumfahrt seit K-6j (raumfahrt_basis.launch.py, BREMSEN_MS; base_hardware_params.yaml hat 400 für die anderen Starts); angepasst ist der Anteil nur bei 400 ms, 100 ms ist eine Vorhersage. base_hardware schreibt alle 0,07 s ganzzahlige Motordrehzahlen je Rad, sie wirken 0,13 s nach dem Befehl. (Sperre 0,05 s; seine Schleife lief in K-6n bis K-6x mit 41 bis 45 statt 50 Durchgängen je Sekunde, erst der dritte Durchgang schreibt. Bis K-7 stand hier 0,05 s.) anfahr_ms 100 wie am Roboter seit 3a58f16 (start_raumfahrt.sh gibt hwt601_accel_ms:=100 weiter, raumfahrt_pruefen.ANFAHREN_MS). Bis 10.12.2026 stand hier ein Verzögerungsmodell (tau_auf_s 1,3 s, tau_ab_s 0,15 s), das AT-1b nicht nachbildet: Mit ihm fuhr die Simulation 0,096 m/s, während der Roboter in K-6c mit 2000 ms etwa 1 cm/s kroch."
+  },
+  "starr": true,
+  "grundriss": {
+   "raeume": {
+    "Flur": [
+     0.0,
+     4.98,
+     0.0,
+     1.02
+    ],
+    "NordA": [
+     0.0,
+     2.1,
+     1.26,
+     4.86
+    ],
+    "NordB": [
+     2.34,
+     4.98,
+     1.26,
+     3.72
+    ],
+    "SuedA": [
+     0.0,
+     2.88,
+     -3.42,
+     -0.24
+    ],
+    "SuedB": [
+     3.12,
+     4.98,
+     -2.58,
+     -0.24
+    ],
+    "West": [
+     -2.7,
+     -0.24,
+     -0.45,
+     2.82
+    ],
+    "Ost": [
+     5.22,
+     8.34,
+     -1.35,
+     1.32
+    ]
+   },
+   "durchgaenge": [
+    [
+     -0.24,
+     0.0,
+     0.21,
+     1.02
+    ],
+    [
+     0.72,
+     1.41,
+     1.02,
+     1.26
+    ],
+    [
+     4.29,
+     4.98,
+     1.02,
+     1.26
+    ],
+    [
+     1.29,
+     2.01,
+     -0.24,
+     0.0
+    ],
+    [
+     4.08,
+     4.74,
+     -0.24,
+     0.0
+    ],
+    [
+     4.98,
+     5.22,
+     0.0,
+     0.87
+    ]
+   ],
+   "moebel": [
+    [
+     2.76,
+     3.66,
+     0.78,
+     1.02
+    ],
+    [
+     0.0,
+     0.69,
+     2.28,
+     2.88
+    ],
+    [
+     1.41,
+     2.1,
+     2.28,
+     3.18
+    ],
+    [
+     -2.22,
+     -0.42,
+     2.22,
+     2.82
+    ],
+    [
+     -1.62,
+     -1.17,
+     1.17,
+     1.77
+    ],
+    [
+     2.82,
+     3.72,
+     3.36,
+     3.72
+    ],
+    [
+     0.84,
+     2.34,
+     -3.42,
+     -3.06
+    ],
+    [
+     2.28,
+     2.88,
+     -2.34,
+     -0.84
+    ],
+    [
+     3.12,
+     3.57,
+     -1.8,
+     -1.2
+    ],
+    [
+     6.51,
+     7.41,
+     -1.35,
+     -0.75
+    ]
+   ],
+   "moebel_schraeg": [
+    [
+     -1.95,
+     0.3,
+     0.75,
+     0.6,
+     -15.0
+    ],
+    [
+     3.09,
+     2.01,
+     0.6,
+     0.42,
+     25.0
+    ],
+    [
+     0.75,
+     -1.17,
+     0.6,
+     0.42,
+     35.0
+    ],
+    [
+     4.32,
+     -1.98,
+     0.6,
+     0.42,
+     -35.0
+    ],
+    [
+     7.62,
+     0.15,
+     0.6,
+     0.42,
+     -25.0
+    ]
+   ],
+   "wand_m": 0.24,
+   "legende": "G4 Flurwohnung Saat 4 (erfunden, raumfahrt_familie.py, KONZEPT 10.25): Flur 4.98 × 1.02 m, Wände 24 cm. Türen (lichte Breite, m): West 0.81, NordA 0.69, NordB 0.69, SuedA 0.72, SuedB 0.66, Ost 0.87. NordB 0.00 m und SuedB 0.24 m vor der Stirnwand (im Bogen). Garderobe im Flur, in NordA quer stehende Möbel mit Gang 0.72 m, Fahrziel dahinter. Keine echten Wohnungsdaten."
+  },
+  "fahrziele": {
+   "West": [
+    -0.945,
+    0.645,
+    3.1052
+   ],
+   "NordA": [
+    1.065,
+    4.035,
+    1.5708
+   ],
+   "NordB": [
+    3.795,
+    2.595,
+    2.0944
+   ],
+   "SuedA": [
+    1.455,
+    -1.845,
+    -1.6834
+   ],
+   "SuedB": [
+    4.125,
+    -1.035,
+    -1.8727
+   ],
+   "Ost": [
+    6.675,
+    -0.015,
+    -0.2783
+   ]
+  }
+ },
+ "sensor": {
+  "laser_hz": 10,
+  "strahlen": 2160,
+  "mastmaske": true,
+  "laser_rauschen_m": 0.01,
+  "rauschen_saat": 7,
+  "odometrie": "ideal aus dem Fahrmodell; kein HWT601, kein EKF"
+ },
+ "budgets": {
+  "start_s": 120,
+  "bindung_s": 40,
+  "lokalisierung_s": 120,
+  "fahrt_s": 240,
+  "nachlauf_s": 5
+ },
+ "szenarien": [
+  {
+   "id": "g4s4_west_nordb",
+   "beschreibung": "Familie G4, Saat 4: Start in West, Fahrziel in NordB (enge Tür im Bogen nahe am Flurende). Nur festgehalten (Ankommen an engen Türen ist kein Kriterium); Grundlinie der Familie, KONZEPT 10.25.",
+   "start": [
+    -0.945,
+    0.645,
+    -0.8218
+   ],
+   "raum": "NordB",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     4.29,
+     4.98,
+     1.02,
+     1.26
+    ]
+   }
+  },
+  {
+   "id": "g4s4_nordb_sueda",
+   "beschreibung": "Familie G4, Saat 4: Start in NordB, Fahrziel in SuedA (heraus im Bogen, hinein im Bogen). Nur festgehalten (Ankommen an engen Türen ist kein Kriterium); Grundlinie der Familie, KONZEPT 10.25.",
+   "start": [
+    3.795,
+    2.595,
+    -1.8326
+   ],
+   "raum": "SuedA",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     1.29,
+     2.01,
+     -0.24,
+     0.0
+    ]
+   }
+  },
+  {
+   "id": "g4s4_sueda_ost",
+   "beschreibung": "Familie G4, Saat 4: Start in SuedA, Fahrziel in Ost (Tür am Flurende, gerade Anfahrt). Nur festgehalten (Ankommen an engen Türen ist kein Kriterium); Grundlinie der Familie, KONZEPT 10.25.",
+   "start": [
+    1.755,
+    -1.845,
+    -2.4688
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     4.98,
+     5.22,
+     0.0,
+     0.87
+    ]
+   }
+  },
+  {
+   "id": "g4s4_ost_norda",
+   "beschreibung": "Familie G4, Saat 4: Start in Ost, Fahrziel in NordA (im Bogen hinein, dann Gang zwischen Möbeln). Nur festgehalten (Ankommen an engen Türen ist kein Kriterium); Grundlinie der Familie, KONZEPT 10.25.",
+   "start": [
+    6.675,
+    -0.015,
+    -1.8491
+   ],
+   "raum": "NordA",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     0.72,
+     1.41,
+     1.02,
+     1.26
+    ]
+   }
+  },
+  {
+   "id": "g4s4_norda_west",
+   "beschreibung": "Familie G4, Saat 4: Start in NordA, Fahrziel in West (durch den Möbelgang heraus, an der Garderobe vorbei). Nur festgehalten (Ankommen an engen Türen ist kein Kriterium); Grundlinie der Familie, KONZEPT 10.25.",
+   "start": [
+    1.365,
+    4.035,
+    -2.3562
+   ],
+   "raum": "West",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     -0.24,
+     0.0,
+     0.21,
+     1.02
+    ]
+   }
+  },
+  {
+   "id": "g4s4_west_suedb",
+   "beschreibung": "Familie G4, Saat 4: Start in West, Fahrziel in SuedB (Tür im Bogen am Flurende (Süden)). Nur festgehalten (Ankommen an engen Türen ist kein Kriterium); Grundlinie der Familie, KONZEPT 10.25.",
+   "start": [
+    -0.945,
+    0.645,
+    -0.8218
+   ],
+   "raum": "SuedB",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     4.08,
+     4.74,
+     -0.24,
+     0.0
+    ]
+   }
+  }
+ ]
+}

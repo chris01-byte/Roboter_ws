@@ -56,6 +56,44 @@ verworfen und kontrolliert rebased; Fahrt und Motor werden gesperrt/gestoppt,
 der bestehende Client bleibt erhalten. Eine Abweichung der in H2 verriegelten
 Treiberwerte sperrt ebenfalls sofort und wird nicht durch Reconnects kaschiert.
 
+### Unbeantworteter Stopp und Selbstheilung (21.12.2026)
+
+Ein Stopp gilt als offen, bis beide Motoren ihn bestätigen. Solange er offen
+ist, geht er alle 0,3 s noch einmal hinaus, nach drei Fehlschlägen über einen
+neu geöffneten Port am abgenommenen FTDI-Adapter. Das gilt immer, auch bei
+verriegeltem Encoder-Kern.
+
+`encoder_selbstheilung` (Vorgabe `false`, nur beim Start setzbar, verlangt
+`encoder_timing_recovery_enabled`) hebt die Verriegelung bis zum Neustart auf:
+Jeder Fehler hält weiter sofort an; danach lässt der Knoten den Stopp
+bestätigen und nimmt die Messung mit neuer Zählerbasis wieder auf. Antwortet
+der Bus nicht oder war der Adapter weg, öffnet er den Port neu, mit derselben
+Prüfung wie beim Start (Alias, Trennung vom HWT601, Seriennummer), und schreibt
+die Rampen neu. Gefahren wird erst nach fünf gültigen Messungen. Bleibend
+gesperrt sind abweichende Treiberwerte und ein verlorener Ausgabeprozess. Die
+Pose in `/odom` springt dabei nicht; der kurze Weg während der Lücke fehlt in
+ihr. Gedacht ist der Schalter für die Raumfahrt, wo die Ortung auf der
+gespeicherten Karte diesen Weg ausgleicht (KONZEPT 10.42). Für das Kartieren
+gilt weiter: Eine unterbrochene Odometrie braucht einen neuen Anfang.
+
+Stand der Heilung: `encoder_timing_recovery.heilung` in
+`/base_hardware/state_json`.
+
+Stockt der Rechner länger als `encoder_max_recovery_gap_s` (0,18 s), ist der
+Weg dazwischen nicht belegt. Mit dem Schalter beginnt die Heilung dann sofort:
+Nach 0,2 s Stau fehlt die Messung 0,3 s. Ohne ihn liest der Knoten wie bisher
+noch 2 s zur Diagnose mit und verriegelt dann.
+
+`stillstand_topic` (Vorgabe leer, verlangt `encoder_selbstheilung`): Solange
+die Messung während der Heilung fehlt, meldet der Knoten dort „Tempo 0“, etwa
+alle 0,06 bis 0,2 s. Ohne diese Meldung rechnet der EKF mit dem letzten Tempo
+weiter: 6 s Pause bei 0,10 m/s ergaben 60 cm Weg in `/odom`, den Amadeus nie
+gefahren ist; mit ihr sind es gut 2 cm, gleich wie lang die Pause dauert
+(gemessen am echten `ekf_node`, 22.12.2026). Es ist eine Annahme, keine
+Messung: Antwortet kein Motor und drehen sie trotzdem weiter, stimmt sie
+nicht. Darum ein eigenes Topic, das nur der EKF liest; die Sensorprüfung des
+Fahrtors wartet weiter auf echte Messungen.
+
 Encoder-`/odom` wird nur zu einem neuen gültigen Positionspaar publiziert
 (Ziel etwa 20 Hz); `/base_hardware/state_json` bleibt beim 50-Hz-Node-Takt.
 
@@ -151,3 +189,67 @@ Nach bestandenem aufgebocktem H3-Test:
 2. H5-Fehler- und Wiederanlauftests kontrolliert abnehmen.
 3. Status-/Alarmregister der Motoren ergänzen.
 4. Not-Aus-/Enable-Kette mit `safety_monitor` koppeln.
+
+## Encoder-Shadow: begrenzte Timing-Heilung (30.09.2026)
+
+Die vorhandenen gemeinsamen FC03-Blöcke für Position/RPM bleiben bestehen.
+Diagnose trennt Alias/USB-Prüfung vor und nach dem Zugriff, tatsächlichen
+Modbus-Aufruf, Antwortprüfung, Gesamtpaardauer, Motorzeitversatz,
+Pollstartabstand und Publikationsalter. ROS-Stempel bleiben echte
+Paarmittelpunkte; kein Verschieben zur künstlichen Verjüngung.
+
+Nur die Suche nach den USB-Attributpfaden wird pro Verbindung gespeichert.
+Vor und nach jedem Zugriff werden Aliasbindung, Exklusivität, tty/sysfs-
+Gerätegeneration und die drei USB-Identitätswerte tatsächlich geprüft;
+Modbus behält seine CRC-/Antwortprüfung. Eine neue Gerätegeneration oder
+verlorene Verbindung darf nicht implizit wiederverbunden werden.
+
+Ein isolierter vollständiger Timing-Ausreißer nach mindestens 20 akzeptierten
+Paaren wird verworfen, ohne Baseline/Pose zu verändern. `ready=false`,
+`timing_recovery_pending=true`; der Transport bleibt bei intakter Identität
+offen und liest weiter. Zwei neue gültige vollständige Paare müssen die
+Kontinuität unter derselben 180-ms-Grenze bestätigen. Das erste gültige Paar
+publiziert die vollständig integrierten Zähleränderungen bereits bei weiterhin
+gesperrter Bereitschaft; das zweite stellt diese wieder her. So entsteht weder
+versteckte Nullodometrie noch unterschlagene Bewegung. Der ungültige Ausreißer
+wird nie publiziert. 120-ms-Paargrenze und 180-ms-Lückengrenze bleiben unverändert.
+Erneuter Ausreißer vor 20 weiteren gesunden Paaren ist kein isolierter Fall.
+
+Passive Fusion erkennt ausschließlich diesen expliziten, frischen, identitäts-
+gesicherten Zwischenzustand als HOLD; echte veraltete/unvollständige Daten,
+Port-/Konfigurationsfehler, unplausible Änderungen, Zeitrücksprung und zu lange
+Lücke bleiben terminal. Die bestehende Recoveryvalidierung bleibt notwendig;
+keine automatische aktive Wiederanfahrt. Bei fehlender Kontinuität bleibt die
+letzte akzeptierte Baseline erhalten; nötig ist ein neuer nachgewiesen
+stationärer Initialisierungslauf mit neu zugeordnetem Karten-/Odometriebezug.
+Ein bloßes Löschen eines Faultflags genügt nicht.
+
+Diese Korrektur betrifft den **passiven** Reader. Der aktive Basistreiber hat
+einen eigenen Encoder-/Watchdogvertrag und wird getrennt regressiert;
+seine Frischegrenzen und Fahrparameter bleiben unverändert. Niemals beide
+Prozesse gleichzeitig auf dem Basisbus starten.
+
+
+Der erste gemeinsame Vollstackstart zeigte vor der dritten Probe eine echte
+Datenlücke: Pollstartabstand 197,695 ms, Paarzeit noch unter 120 ms. Der Core
+blieb korrekt terminal und behielt Baseline/Pose (`rebases=0`). Gemessene
+Alias-/USB-Anteile waren während dieses Starts deutlich länger; daraus wird
+kein alleiniger CPU- oder Kabelauslöser behauptet. Der vorhandene passive
+HWT-Launch startet den Reader nun erst 15 s nach Beginn der übrigen Starts
+(`encoder_shadow_start_delay_s`). Dies verschiebt den ersten Lese-/Baseline-
+Beginn, keine Messzeitstempel oder Frischegrenzen. Bis echte Daten vorliegen,
+bleibt Fusion unbereit; der aktive Basistreiber ist von dieser Startstaffelung
+nicht betroffen. Bereits entstandene unüberbrückbare Lücken werden damit
+nicht geheilt oder gelöscht: neue stationäre Initialisierung, kein Flagreset.
+
+Der nachgeordnete passive HWT-Verbraucher verarbeitet die neuesten tatsächlichen
+Quellenproben (Sensordaten depth 1, Radodometrie reliable depth 1). Im passiven
+Missionsgate laufen ausschließlich diese Quellencallbacks in einer eigenen
+seriellen Callbackgruppe mit zweitem Executor-Thread. Befehle, Not-Aus und
+Gate-Timer bleiben untereinander seriell; die bestehende Health-Sperre schützt
+den gemeinsamen Zustand. Anlass waren frisch aufgezeichnete Radproben, während
+das Gate noch eine 189,8 ms alte Probe bewertete. Gerätefreie DDS-Regression
+blockiert den gewöhnlichen Callback 350 ms: Quellen bleiben aktuell, ein
+tatsächlicher Radquellenausfall bleibt über 180 ms terminal. Aktiver Gate-Pfad
+und seine bisherige QoS/Callbackgruppe bleiben erhalten. Keine Stempel werden
+verjüngt und keine alte Verriegelung wird durch diese Korrektur gelöscht.

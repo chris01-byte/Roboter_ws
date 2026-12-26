@@ -1,0 +1,98 @@
+# =====================================================================
+# Paket Annäherung (KONZEPT 10.40, 2.45): weitere Parameterdatei, nur mit
+# annaeherung:=true (raumfahrt_kern.launch.py; nur zusammen mit
+# einparken:=true). Ohne den Schalter lädt sie niemand.
+#
+# Christopher (20.12.2026): „wir müssen die Grenzen, die er um sich
+# einnimmt, zurücknehmen, damit er sich selber mehr Freiraum und Platz
+# gibt“. Zwei Grenzen stehen hier, eine im Kollisionsmonitor
+# (kollisionsmonitor_annaeherung.yaml), eine in der Einparken-Regel
+# (einparken.DREHFORM_KONTUR, dahinter_kontur):
+#
+# 1. Planer (planner_server, globale Kostenkarte): Kreis 0,25 statt 0,28 m.
+#    0,25 m = halbe gemessene Breite 0,23 m plus 2 cm Polster, wie die lokale
+#    Kontur (footprint_padding 0.02 im Realprofil). Die 5 cm „globale
+#    Planungsreserve“ des Realprofils entfallen; lokal bleibt das volle
+#    Polygon mit Polster verbindlich. Gemessen (Simulation, Karte der
+#    Laborwohnung, 2.45): mit 0,28 m fand der Planer durch die engen Türen
+#    der Karte (0,61 bis 0,62 m) oft keinen Weg, mit 0,25 m in 16 Fahrten
+#    immer.
+#
+# 2. Regler „Gerade“ (controller_server) für die Etappe gerade durch die
+#    enge Tür, die der Knoten tuerweg_planer mit diesem Schalter als eigene
+#    Etappe plant (vom Parkpunkt bis hinter die Tür) und für die er diesen
+#    Regler wählt (Thema controller_selector). Wie „Durchfahrt“ derselbe
+#    Regler im Schritttempo und mit kurzem Vorausblick; anders sind zwei
+#    Werte. Erstens dreht er schon ab 0,10 rad (5,7 Grad)
+#    Abweichung auf der Stelle zur Strecke, statt sie im Bogen zu nehmen. Im
+#    Bogen zieht der Regler die Kontur schräg in die Zarge und hält mit
+#    „collision ahead“ an (2.40, 2.45); auf der Stelle dreht Amadeus so gut
+#    wie um seine eigene Achse (Christopher, 20.12.2026).
+#
+#    Zweitens prüft „Gerade“ nicht selbst auf Kollision
+#    (use_collision_detection false). Die gerade Strecke liegt auf der
+#    Mittellinie des Durchgangs, die der Knoten mit dem Laser misst (KONZEPT
+#    2.46). In der Simulation auf der Karte der Laborwohnung stand Amadeus
+#    darauf mittig in der Tür (±1 cm, am Gehäuse 5,6 bis 6,8 cm frei), und
+#    der Regler brach trotzdem mit „collision ahead“ ab: Er prüft die
+#    gepolsterte Kontur gegen Felder von 2,5 cm aus dem verrauschten Laser,
+#    das ist bei wenigen Zentimetern Spielraum zu grob. Geprüft wird die
+#    gerade Strecke weiter: vom Knoten (Dienst is_path_valid, zweimal je
+#    Sekunde: auf der mit dem Laser gemessenen Linie die Breite der Tür und
+#    neue Hindernisse davor und dahinter, auf der Linie der Karte die
+#    gepolsterte Kontur gegen Karte und neue Hindernisse; KONZEPT 10.44) und
+#    vom Kollisionsmonitor als letzter Instanz (Annäherung an der gepolsterten
+#    Kontur mit dem Laser, Rückhalt StopKontur). Nur dieser Regler und nur auf
+#    der geraden Strecke; FollowPath und Durchfahrt prüfen weiter selbst.
+#
+#    Alle anderen Werte wie „Durchfahrt“ (nav2_einparken.yaml); ein
+#    Vertragstest hält das fest.
+#
+# 3. Zweiter Rechenweg des Planers (planner_server, „GridBasedVoll“, KONZEPT
+#    10.44): derselbe Planer mit denselben Werten, aber ohne die Abkürzung
+#    A* (use_astar false). NavFn findet an einzelnen Stellen keinen Weg,
+#    obwohl es einen gibt („Failed to create a plan from potential when a
+#    legal potential was found“; am Roboter in K-6j, in der Simulation in 19
+#    von 116 Läufen), und zwar immer wieder, solange Amadeus dort steht. Am
+#    Roboter scheiterte im August Dijkstra, wo A* gelang
+#    (nav2_params_real.yaml); in der Simulation ist es umgekehrt. Scheitert
+#    der erste, fragt der Knoten tuerweg_planer darum den zweiten. Der erste
+#    bleibt, wie er ist.
+#
+# Rückfall: annaeherung:=false (Vorgabe).
+# =====================================================================
+controller_server:
+  ros__parameters:
+    controller_plugins: ["FollowPath", "Durchfahrt", "Gerade"]
+    Gerade:
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      desired_linear_vel: 0.05
+      use_interpolation: true
+      lookahead_dist: 0.20
+      min_lookahead_dist: 0.20
+      max_lookahead_dist: 0.20
+      use_velocity_scaled_lookahead_dist: false
+      transform_tolerance: 0.2
+      use_rotate_to_heading: true
+      rotate_to_heading_angular_vel: 0.2
+      rotate_to_heading_min_angle: 0.10
+      max_angular_accel: 20.0
+      regulated_linear_scaling_min_radius: 0.4
+      regulated_linear_scaling_min_speed: 0.04
+      # prüft nicht selbst; Knoten und Kollisionsmonitor prüfen (Kopf)
+      use_collision_detection: false
+      allow_reversing: false
+
+planner_server:
+  ros__parameters:
+    planner_plugins: ["GridBased", "GridBasedVoll"]
+    GridBasedVoll:
+      plugin: "nav2_navfn_planner/NavfnPlanner"
+      tolerance: 0.3
+      use_astar: false
+      allow_unknown: false
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      robot_radius: 0.25

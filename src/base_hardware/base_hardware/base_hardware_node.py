@@ -33,17 +33,25 @@
 
 import json
 import math
+import os
 import time
 from dataclasses import dataclass
 from typing import Any
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rcl_interfaces.msg import SetParametersResult
+from rcl_interfaces.msg import ParameterDescriptor
 from geometry_msgs.msg import Twist, TransformStamped
 from nav_msgs.msg import Odometry
 from std_msgs.msg import String
 from tf2_ros import TransformBroadcaster
+
+from .encoder_shadow_reader import (EncoderShadowCore, EncoderPair, shadow_status_payload,
+    CheckedBaseAliases, CheckedUsbIdentity, EncoderShadowError, BASE_ALIAS, HWT601_ALIAS,
+    validate_base_usb_identity)
+from rclpy.time import Time
 
 from .encoder_odometry import (
     EncoderOdometry,
@@ -53,6 +61,7 @@ from .encoder_odometry import (
     decode_position_words,
     u32_to_i32,
 )
+from .encoder_publication import EncoderPublication
 
 ModbusSerialClient: Any
 try:
@@ -61,6 +70,32 @@ except Exception:  # pragma: no cover - auf Entwicklungs-PC evtl. nicht installi
     ModbusSerialClient = None
 else:
     ModbusSerialClient = _ModbusSerialClient
+
+
+# Ein Stopp, den nicht beide Motoren bestaetigt haben, wird so oft wiederholt,
+# bis sie antworten (_stopp_wiederholen). Ein Motor, der den Befehl nicht
+# gehoert hat, dreht sonst mit dem letzten Sollwert weiter.
+STOPP_PAUSE_S = 0.3
+STOPP_NEUER_CLIENT_NACH = 3
+
+# Selbstheilung (KONZEPT 10.42), Parameter encoder_selbstheilung, Vorgabe false.
+# Jeder Fehler der Radsensoren haelt weiter sofort an. Neu ist nur, dass der
+# Knoten danach selbst weitermacht: Stopp bestaetigen lassen, Verbindung und
+# Einstellungen neu pruefen, neue Zaehlerbasis. Bleibend gesperrt sind weiter
+# falsche Encoder-Einstellungen und ein verlorener Ausgabeprozess.
+HEILUNG_PAUSE_S = 0.3           # naechster Versuch: Bus gesund oder Stopp offen
+HEILUNG_BUS_PAUSE_S = 2.0       # naechster Versuch mit neu geoeffnetem Port
+HEILUNG_GUTE_PAARE = 5          # so viele gueltige Messungen vor der Weiterfahrt
+# Fehlt die Messung, rechnet der EKF mit dem letzten Tempo weiter: 6 s Pause
+# waren 60 cm Weg, den Amadeus nie gefahren ist (gemessen am echten ekf_node,
+# 22.12.2026). Darum meldet der Knoten waehrend der Heilung „Stillstand“ auf
+# stillstand_topic (Vorgabe leer: nichts), solange keine Messung kommt: Tempo 0
+# mit der Varianz einer gewoehnlichen Messung. Der Stopp geht der Heilung
+# voraus und wirkt in etwa 0,1 s. Es ist eine Annahme, keine Messung. Darum
+# ein eigenes Topic: Der EKF liest es, die Sensorpruefung des Fahrtors haelt
+# es nie fuer eine Radmessung.
+STILLSTAND_AB_S = 0.1           # so alt ist die letzte Messung mindestens
+STILLSTAND_PAUSE_S = 0.05
 
 
 @dataclass
@@ -81,6 +116,10 @@ class BaseHardware(Node):
         self.declare_parameter('cmd_vel_topic', '/cmd_vel')
         self.declare_parameter('odom_topic', '/odom')
         self.declare_parameter('state_topic', '/base_hardware/state_json')
+        self.declare_parameter('isolate_feedback_output', False,
+                               ParameterDescriptor(read_only=True))
+        self.declare_parameter('feedback_output_cpu_affinity', [-1],
+                               ParameterDescriptor(read_only=True))
 
         # -------------------------------------------------------------------
         # Geometrie / Limits [ANPASSEN]
@@ -176,6 +215,11 @@ class BaseHardware(Node):
         self.declare_parameter('encoder_feedback_period_s', 0.05)
         self.declare_parameter('encoder_stale_timeout_s', 0.30)
         self.declare_parameter('encoder_max_recovery_gap_s', 2.0)
+        self.declare_parameter('encoder_timing_recovery_enabled', False)
+        self.declare_parameter('encoder_selbstheilung', False,
+                               ParameterDescriptor(read_only=True))
+        self.declare_parameter('stillstand_topic', '',
+                               ParameterDescriptor(read_only=True))
         self.declare_parameter('encoder_max_delta_factor', 1.5)
         self.declare_parameter('encoder_failure_stop_count', 5)
 
@@ -195,6 +239,8 @@ class BaseHardware(Node):
         self.cmd_vel_topic = str(gp('cmd_vel_topic').value)
         self.odom_topic = str(gp('odom_topic').value)
         self.state_topic = str(gp('state_topic').value)
+        self.isolate_feedback_output = bool(gp('isolate_feedback_output').value)
+        self.feedback_output_cpu_affinity = list(gp('feedback_output_cpu_affinity').value)
         self.wheel_radius = float(gp('wheel_radius_m').value)
         self.wheel_separation = float(gp('wheel_separation_m').value)
         self.gear_ratio = float(gp('gear_ratio').value)
@@ -243,6 +289,12 @@ class BaseHardware(Node):
         self.encoder_feedback_period_s = float(gp('encoder_feedback_period_s').value)
         self.encoder_stale_timeout_s = float(gp('encoder_stale_timeout_s').value)
         self.encoder_max_recovery_gap_s = float(gp('encoder_max_recovery_gap_s').value)
+        self.encoder_timing_recovery_enabled = bool(gp('encoder_timing_recovery_enabled').value)
+        if self.encoder_timing_recovery_enabled:
+            self.encoder_max_recovery_gap_s = min(self.encoder_max_recovery_gap_s, .18)
+            self.encoder_stale_timeout_s = min(self.encoder_stale_timeout_s, .18)
+        self.encoder_selbstheilung = bool(gp('encoder_selbstheilung').value)
+        self.stillstand_topic = str(gp('stillstand_topic').value).strip()
         self.encoder_max_delta_factor = float(gp('encoder_max_delta_factor').value)
         self.encoder_failure_stop_count = int(gp('encoder_failure_stop_count').value)
         self.odom_frame_id = str(gp('odom_frame_id').value)
@@ -275,6 +327,11 @@ class BaseHardware(Node):
         self.last_modbus_write = 0.0
         self.last_sent_left_rpm = None
         self.last_sent_right_rpm = None
+        # True ab dem ersten Schreiben eines Fahrbefehls und nach jedem nicht
+        # bestaetigten Stopp; False erst, wenn beide Motoren Stopp bestaetigen.
+        self.stopp_offen = False
+        self.stopp_letzter_versuch = -math.inf
+        self.stopp_versuche = 0
         self.rs485_ready = False
         # Gemessene Rueckmeldung (None = noch keine gueltige Messung)
         self.last_feedback_read = 0.0
@@ -300,6 +357,20 @@ class BaseHardware(Node):
                 max_delta_factor=self.encoder_max_delta_factor,
                 max_recovery_gap_s=self.encoder_max_recovery_gap_s,
             )
+        self.encoder_timing_core = (EncoderShadowCore(self.encoder_tracker,
+            max_pair_read_duration_s=.12) if self.encoder_timing_recovery_enabled
+            and self.encoder_tracker else None)
+        self.encoder_owner_aliases = CheckedBaseAliases(BASE_ALIAS,HWT601_ALIAS)
+        self.encoder_owner_usb = CheckedUsbIdentity()
+        self.heilung = None             # laufende Selbstheilung (_heilen)
+        self.heilungen = 0
+        self.heilung_letzte_s = None
+        self.heilung_laengste_s = None
+        self.heilung_letzter_grund = None
+        self.stillstand_pub = None
+        self.stillstand_gemeldet = -math.inf
+        self.encoder_measurement_stamp = None
+        self.encoder_last_ros_measurement_ns = None
         self.encoder_last_poll = 0.0
         self.encoder_last_success = None
         self.encoder_feedback_ok = False
@@ -315,23 +386,51 @@ class BaseHardware(Node):
         self.encoder_resolution_left = None
         self.encoder_resolution_right = None
         self.encoder_poll_left_first = True
+        self.encoder_last_pair_duration_s = None
+        self.encoder_maximum_pair_duration_s = None
+        self.encoder_last_pair_left_first = None
         self.encoder_connection_initialized = False
         self.encoder_new_measurement = False
         self.encoder_config_fault_latched = False
+        self.feedback_output = None
+        self.feedback_output_fault_latched = False
 
         # -------------------------------------------------------------------
         # Publisher / Subscriber
         # -------------------------------------------------------------------
         self.cmd_sub = self.create_subscription(
             Twist, self.cmd_vel_topic, self._on_cmd_vel, 1)
-        self.odom_pub = self.create_publisher(Odometry, self.odom_topic, 10)
-        self.state_pub = self.create_publisher(String, self.state_topic, 10)
+        if self.isolate_feedback_output:
+            output_odom_topic = self.resolve_topic_name(self.odom_topic)
+            output_state_topic = self.resolve_topic_name(self.state_topic)
+            stillstand = ([(self.resolve_topic_name(self.stillstand_topic),
+                            'nav_msgs/msg/Odometry')] if self.stillstand_topic else [])
+            self.feedback_output = EncoderPublication([
+                (output_odom_topic, 'nav_msgs/msg/Odometry'),
+                (output_state_topic, 'std_msgs/msg/String'), *stillstand], .18,
+                node_name='base_hardware_feedback_output',
+                cpu_affinity=(() if self.feedback_output_cpu_affinity == [-1]
+                              else self.feedback_output_cpu_affinity))
+            self.odom_pub = self.feedback_output.publisher(output_odom_topic)
+            self.state_pub = self.feedback_output.publisher(output_state_topic)
+            if stillstand:
+                self.stillstand_pub = self.feedback_output.publisher(stillstand[0][0])
+        else:
+            self.odom_pub = self.create_publisher(Odometry, self.odom_topic, 10)
+            self.state_pub = self.create_publisher(String, self.state_topic, 10)
+            if self.stillstand_topic:
+                self.stillstand_pub = self.create_publisher(
+                    Odometry, self.stillstand_topic, 10)
         self.tf_broadcaster = TransformBroadcaster(self) if self.publish_tf else None
 
         self._parameter_callback = self.add_on_set_parameters_callback(
             self._guard_runtime_parameters)
         self.timer = self.create_timer(1.0 / self.update_rate, self._update)
 
+        if self.encoder_selbstheilung:
+            self.get_logger().info(
+                'Selbstheilung der Radsensoren: Ein Fehler haelt an, sperrt aber '
+                'nicht bis zum Neustart; der Antrieb verbindet sich selbst neu.')
         if not self.dry_run and not self.allow_rs485:
             self.get_logger().error(
                 'dry_run=false, aber allow_rs485=false. RS485 bleibt blockiert. '
@@ -345,6 +444,16 @@ class BaseHardware(Node):
 
     # ======================= Parameter / Sicherheit =====================
     def _validate_parameters(self):
+        if self.isolate_feedback_output:
+            if self.publish_tf or self.odometry_source != 'encoder_position':
+                raise ValueError('Isolated feedback requires encoder_position and no Base TF')
+            affinity = self.feedback_output_cpu_affinity
+            if affinity != [-1]:
+                import os
+                # Online CPUs, not the parent's possibly deliberately restricted mask.
+                if not affinity or any(c < 0 or not os.path.isdir(
+                        f'/sys/devices/system/cpu/cpu{c}') for c in affinity):
+                    raise ValueError('Invalid feedback output CPU affinity')
         positive_finite = {
             'wheel_radius_m': self.wheel_radius,
             'wheel_separation_m': self.wheel_separation,
@@ -390,6 +499,19 @@ class BaseHardware(Node):
             raise ValueError('odometry_source muss encoder_position oder speed sein')
         if self.encoder_failure_stop_count < 1:
             raise ValueError('encoder_failure_stop_count muss >= 1 sein')
+        if self.encoder_selbstheilung and not (
+                self.encoder_timing_recovery_enabled
+                and self.odometry_source == 'encoder_position'):
+            raise ValueError(
+                'encoder_selbstheilung:=true verlangt encoder_timing_recovery_enabled:=true '
+                'und odometry_source encoder_position')
+        if self.stillstand_topic and (
+                not self.encoder_selbstheilung
+                or self.resolve_topic_name(self.stillstand_topic)
+                == self.resolve_topic_name(self.odom_topic)):
+            raise ValueError(
+                'stillstand_topic verlangt encoder_selbstheilung:=true und ein eigenes '
+                'Topic neben odom_topic: Stillstand ist eine Annahme, keine Messung')
         if self.encoder_expected_segment < 0 or self.encoder_expected_resolution < 0:
             raise ValueError('Erwartete Encoderregister muessen >= 0 sein')
         if (not math.isfinite(self.encoder_counts_per_motor_revolution) or
@@ -462,6 +584,7 @@ class BaseHardware(Node):
 
     # ======================= Hauptupdate ===============================
     def _update(self):
+        self._check_feedback_output()
         # Watchdog zuerst und ausschliesslich gegen monotone Echtzeit. Ein
         # stehender/rueckwaerts springender ROS-Clock darf den Motor-Stopp
         # niemals ueberspringen.
@@ -501,6 +624,8 @@ class BaseHardware(Node):
             if self.odometry_source == "encoder_position":
                 if encoder_ready:
                     self._poll_encoder_feedback()
+                self._luecke_sofort_heilen()
+                self._heilung_abschliessen()
                 motion_allowed = self._encoder_motion_allowed()
             else:
                 self._poll_speed_feedback()
@@ -534,7 +659,13 @@ class BaseHardware(Node):
             odom_v, odom_w = 0.0, 0.0
 
         if publish_odom:
-            self._publish_odom(now, odom_v, odom_w)
+            core = getattr(self, 'encoder_timing_core', None)
+            if core is not None and not self.dry_run:
+                self._publish_odom(self.encoder_measurement_stamp,
+                    core.last_update.linear_velocity_mps, core.last_update.angular_velocity_radps)
+            else:
+                self._publish_odom(now, odom_v, odom_w)
+        self._stillstand_melden()
         self._publish_state(now, timed_out)
         self._throttled_log(timed_out)
 
@@ -579,8 +710,34 @@ class BaseHardware(Node):
             tf.transform.rotation = msg.pose.pose.orientation
             self.tf_broadcaster.sendTransform(tf)
 
+    def _stillstand_melden(self):
+        """Waehrend der Heilung ohne Messung: Amadeus steht (STILLSTAND_AB_S)."""
+        if getattr(self, 'stillstand_pub', None) is None or self.heilung is None:
+            return
+        now = time.monotonic()
+        alter = self._encoder_feedback_age()
+        if ((alter is not None and alter < STILLSTAND_AB_S)
+                or now - self.stillstand_gemeldet < STILLSTAND_PAUSE_S):
+            return
+        self.stillstand_gemeldet = now
+        msg = Odometry()
+        # frisch gestempelt: Ein Versuch der Heilung davor kann 0,2 s dauern
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = self.odom_frame_id
+        msg.child_frame_id = self.base_frame_id
+        msg.pose.pose.orientation.w = 1.0
+        for i in range(0, 36, 7):
+            msg.pose.covariance[i] = 1e6
+            msg.twist.covariance[i] = 1e6
+        msg.twist.covariance[0] = self.odom_twist_linear_variance
+        self.stillstand_pub.publish(msg)
+
     def _publish_state(self, stamp, timed_out: bool):
         payload = {
+            'feedback_output_isolated': getattr(self, 'isolate_feedback_output', False),
+            'feedback_output_pid': (self.feedback_output.pid
+                                    if getattr(self, 'feedback_output', None) else None),
+            'feedback_output_fault_latched': getattr(self, 'feedback_output_fault_latched', False),
             'dry_run': self.dry_run,
             'allow_rs485': self.allow_rs485,
             'timed_out': timed_out,
@@ -618,6 +775,9 @@ class BaseHardware(Node):
             'encoder_delta_left': self.encoder_last_update.left_delta_counts,
             'encoder_delta_right': self.encoder_last_update.right_delta_counts,
             'encoder_sample_dt_s': self.encoder_last_update.sample_dt_s,
+            'encoder_pair_read_duration_s': self.encoder_last_pair_duration_s,
+            'encoder_maximum_pair_read_duration_s': self.encoder_maximum_pair_duration_s,
+            'encoder_pair_left_first': self.encoder_last_pair_left_first,
             'encoder_last_reason': self.encoder_last_failure_reason,
             'encoder_consecutive_failures': self.encoder_consecutive_failures,
             'modbus_read_failures': self.modbus_read_failures,
@@ -643,6 +803,24 @@ class BaseHardware(Node):
             'right_motor_id': self.right_motor_id,
             'stamp_sec': stamp.nanoseconds * 1e-9,
         }
+        core = getattr(self, 'encoder_timing_core', None)
+        if core is not None:
+            payload['encoder_timing_recovery'] = shadow_status_payload(core,
+                connected=self.rs485_ready, configuration_valid=not self.encoder_config_fault_latched,
+                port=self.rs485_port, resolved_port=self.rs485_port,
+                left_motor_id=self.left_motor_id, right_motor_id=self.right_motor_id,
+                last_feedback_age_s=self._encoder_feedback_age(), max_feedback_age_s=.18)
+            # This is the shared state contract, not a passive source claim.
+            payload['encoder_timing_recovery']['read_only'] = False
+            payload['encoder_timing_recovery']['actuator_output'] = True
+            if getattr(self, 'encoder_selbstheilung', False):
+                payload['encoder_timing_recovery']['selbstheilung'] = True
+                payload['encoder_timing_recovery']['heilung'] = self._heilung_stand()
+                # Bis zum Ende der Heilung faehrt der Knoten nicht. Das soll das
+                # Fahrtor sehen und die ganze Kette anhalten, statt dass sie nach
+                # 0,3 s mit vollem Tempo weiterschiebt.
+                if self.heilung is not None:
+                    payload['encoder_feedback_ok'] = False
         self.state_pub.publish(String(data=json.dumps(payload)))
 
     # ======================= RS485 / Modbus ============================
@@ -713,6 +891,42 @@ class BaseHardware(Node):
             'RS485 Initialisierung vollstaendig bestaetigt. '
             'Raeder muessen frei drehen, Not-Aus bereithalten.')
 
+    def _modbus_client_schliessen(self):
+        if self.modbus_client is not None:
+            try:
+                self.modbus_client.close()
+            except Exception as exc:
+                self.get_logger().warn(f'Alten RS485-Client schliessen fehlgeschlagen: {exc}')
+            self.modbus_client = None
+
+    def _modbus_client_oeffnen(self):
+        """Neuer, verbundener Client am festen Basisport oder None (nur Stopp)."""
+        if ModbusSerialClient is None:
+            return None
+        client = None
+        try:
+            # Nie auf einen fremden Adapter schreiben: Hinter dem Alias muss
+            # genau der abgenommene FTDI-Adapter (Seriennummer) stecken.
+            validate_base_usb_identity(os.path.realpath(self.rs485_port))
+            client = ModbusSerialClient(
+                port=self.rs485_port, baudrate=self.baudrate, bytesize=8,
+                parity='N', stopbits=1, timeout=self.modbus_timeout_s,
+                retries=self.modbus_retries)
+            if client.connect():
+                return client
+            grund = 'Port nicht zu oeffnen'
+        except Exception as exc:
+            grund = exc
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+        self.get_logger().error(
+            f'Stopp nicht zustellbar, {self.rs485_port}: {grund}',
+            throttle_duration_sec=5.0)
+        return None
+
     def _prepare_encoder_reconnect(self):
         if self.encoder_tracker is not None:
             self.encoder_tracker.reset_baseline()
@@ -741,6 +955,9 @@ class BaseHardware(Node):
             self._handle_bus_read_failure(reason)
 
     def _mark_bus_fault(self, reason):
+        core = getattr(self, 'encoder_timing_core', None)
+        if core is not None:
+            core.latch_fault('basisport_nicht_sicher:' + reason)
         self.rs485_ready = False
         self.encoder_connection_initialized = False
         self.encoder_new_measurement = False
@@ -784,6 +1001,14 @@ class BaseHardware(Node):
         return True
 
     def _ensure_rs485(self):
+        core = getattr(self, 'encoder_timing_core', None)
+        if core is not None and core.fault_reason is not None:
+            self._send_stop_if_needed()
+            if self._heilbar():
+                self._heilen(core)
+            else:
+                self._stopp_wiederholen()
+            return
         """Verbindung selbstheilend halten.
 
         Eine einzelne Modbus-Ausnahme setzt rs485_ready auf False. Ohne diese
@@ -848,6 +1073,7 @@ class BaseHardware(Node):
             last_left_setpoint not in (None, 0) or
             last_right_setpoint not in (None, 0))
 
+        self.stopp_offen = True
         if not self._write_motor_setpoint(self.left_motor_id, left_rpm):
             self._handle_drive_write_failure('sollwert_links')
             return False
@@ -882,7 +1108,8 @@ class BaseHardware(Node):
 
     def _stop_both_motors(self, force=False):
         if (not force and self.last_sent_left_rpm == 0.0 and
-                self.last_sent_right_rpm == 0.0):
+                self.last_sent_right_rpm == 0.0 and
+                not getattr(self, 'stopp_offen', False)):
             return True
         if not self.rs485_ready:
             return False
@@ -891,12 +1118,156 @@ class BaseHardware(Node):
         if left_ok and right_ok:
             self.last_sent_left_rpm = 0.0
             self.last_sent_right_rpm = 0.0
+            self.stopp_offen = False
             return True
+        self.stopp_offen = True
         self.get_logger().error(
             f'Stop nicht von beiden Motoren bestaetigt: '
             f'links={left_ok}, rechts={right_ok}; Reconnect erforderlich')
         self._mark_bus_fault('stop_nicht_bestaetigt')
         return False
+
+    # ------------------- Selbstheilung (KONZEPT 10.42) ------------------
+    def _heilbar(self):
+        return (getattr(self, 'encoder_selbstheilung', False)
+                and not self.encoder_config_fault_latched
+                and not getattr(self, 'feedback_output_fault_latched', False))
+
+    def _luecke_sofort_heilen(self):
+        """Eine Luecke, die kein Warten heilt, gleich als Fehler behandeln.
+
+        Stockt der Rechner laenger als encoder_max_recovery_gap_s, ist der Weg
+        dazwischen nicht belegt. Der Kern liest dann noch
+        timing_recovery_budget_s (2 s) zur Diagnose mit und verriegelt erst
+        danach (encoder_timing_continuity_unproven). Mit der Selbstheilung hiesse
+        das: Jeder Stau von 0,2 s haelt Amadeus gut 2 s an.
+        """
+        core = self.encoder_timing_core
+        if (self._heilbar() and core is not None and core.fault_reason is None
+                and core.timing_recovery_pending
+                and core.odometry_continuity_valid is not True):
+            core.latch_fault('encoder_timing_continuity_unproven')
+
+    def _heilen(self, core):
+        """Ein Versuch, die Radsensoren nach einem Fehler wieder aufzunehmen.
+
+        Zwei Wege: Antwortet der Bus (verspaetete oder unvollstaendige Messung),
+        genuegen ein bestaetigter Stopp und eine neue Zaehlerbasis. Antwortet er
+        nicht oder ist der Adapter weg, wird der Port neu geoeffnet, nach
+        derselben Pruefung wie beim Start (Alias, Trennung vom HWT601,
+        Seriennummer des FTDI-Adapters). Die Fahrt gibt erst
+        _heilung_abschliessen frei.
+        """
+        now = time.monotonic()
+        if self.heilung is None:
+            self.heilung = {'seit': now, 'grund': core.fault_reason,
+                            'versuche': 0, 'letzter': -math.inf}
+            self.get_logger().warn(
+                f'Radsensoren gestoert ({core.fault_reason}): Motoren halten, '
+                'der Antrieb stellt die Messung selbst wieder her.')
+        bus_antwortet = (self.rs485_ready and
+                         not core.fault_reason.startswith('basisport_nicht_sicher'))
+        pause = (HEILUNG_PAUSE_S if bus_antwortet or self.stopp_offen
+                 else HEILUNG_BUS_PAUSE_S)
+        if now - self.heilung['letzter'] < pause:
+            return
+        self._stillstand_melden()       # vor dem Versuch, der den Takt aufhaelt
+        self.heilung['letzter'] = now
+        self.heilung['versuche'] += 1
+        if bus_antwortet:
+            if not self._stop_both_motors(force=True):
+                return              # ab jetzt mit neu geoeffnetem Port
+            self._neuer_encoderkern()
+            self._prepare_encoder_reconnect()
+            return                  # Einstellungen und Basis liest _update sofort
+        aliases = CheckedBaseAliases(BASE_ALIAS, HWT601_ALIAS)
+        usb = CheckedUsbIdentity()
+        try:
+            usb(aliases(self.rs485_port))
+        except EncoderShadowError as fehler:
+            self.get_logger().error(f'Antrieb nicht erreichbar: {fehler}',
+                                    throttle_duration_sec=10.0)
+            self._stopp_wiederholen()
+            return
+        self.encoder_owner_aliases, self.encoder_owner_usb = aliases, usb
+        self._neuer_encoderkern()
+        self._connect_modbus()      # Stopp, Rampen, Einstellungen, Basis
+
+    def _neuer_encoderkern(self):
+        """Unverriegelter Kern an derselben Odometrie; Zaehler laufen weiter."""
+        alt = self.encoder_timing_core
+        neu = EncoderShadowCore(
+            self.encoder_tracker, max_pair_read_duration_s=alt.max_pair_read_duration_s)
+        for name in ('complete_pair_count', 'rejected_pair_count', 'published_count',
+                     'baseline_count', 'diagnostic_pair_count', 'timing_recovered_count',
+                     'startup_overrun_retries', 'first_timing_rejection',
+                     'last_timing_rejection', 'last_rejected_pair_duration_s',
+                     'maximum_pair_duration_s', 'maximum_attempted_pair_duration_s'):
+            setattr(neu, name, getattr(alt, name))
+        self.encoder_timing_core = neu
+
+    def _heilung_abschliessen(self):
+        """Nach HEILUNG_GUTE_PAARE gueltigen Messungen darf wieder gefahren werden."""
+        if getattr(self, 'heilung', None) is None:
+            return
+        core = self.encoder_timing_core
+        if not core.ready or self.stopp_offen or core._healthy_pairs < HEILUNG_GUTE_PAARE:
+            return
+        dauer = time.monotonic() - self.heilung['seit']
+        self.heilungen += 1
+        self.heilung_letzte_s = dauer
+        self.heilung_laengste_s = max(self.heilung_laengste_s or 0.0, dauer)
+        self.heilung_letzter_grund = self.heilung['grund']
+        self.get_logger().warn(
+            f"Radsensoren wieder gesund nach {dauer:.1f} s "
+            f"({self.heilung['versuche']} Versuch(e), Grund: {self.heilung['grund']}).")
+        self.heilung = None
+
+    def _heilung_stand(self):
+        laufend = self.heilung or {}
+        return {
+            'laeuft': self.heilung is not None,
+            'seit_s': (time.monotonic() - laufend['seit'] if laufend else None),
+            'grund': laufend.get('grund'),
+            'versuche': laufend.get('versuche', 0),
+            'stopp_offen': self.stopp_offen,
+            'heilungen': self.heilungen,
+            'letzte_s': self.heilung_letzte_s,
+            'laengste_s': self.heilung_laengste_s,
+            'letzter_grund': self.heilung_letzter_grund,
+        }
+
+    def _stopp_wiederholen(self):
+        """Nicht bestaetigten Stopp wiederholen, bis beide Motoren antworten.
+
+        Mit encoder_timing_recovery verbindet _ensure_rs485 bei verriegeltem
+        Kern nicht mehr neu, und _stop_both_motors schreibt ohne rs485_ready
+        nichts. Bis K-6v blieb es deshalb nach EINEM unbeantworteten Stopp bis
+        zum Neustart dabei. Hier geht nur der Stopp noch einmal hinaus: zuerst
+        ueber den offenen Port, nach mehreren Fehlschlaegen ueber einen neu
+        geoeffneten. Fahren gibt das nicht frei; der Kern bleibt verriegelt.
+        """
+        if not getattr(self, 'stopp_offen', False):
+            return
+        now = time.monotonic()
+        if now - self.stopp_letzter_versuch < STOPP_PAUSE_S:
+            return
+        self.stopp_letzter_versuch = now
+        self.stopp_versuche += 1
+        if (self.modbus_client is None
+                or self.stopp_versuche % STOPP_NEUER_CLIENT_NACH == 0):
+            self._modbus_client_schliessen()
+            self.modbus_client = self._modbus_client_oeffnen()
+            if self.modbus_client is None:
+                return
+        self.rs485_ready = True         # nur fuer diesen Stoppversuch
+        bestaetigt = self._stop_both_motors(force=True)
+        self.rs485_ready = False
+        if bestaetigt:
+            self.get_logger().warn(
+                f'Stopp von beiden Motoren bestaetigt (nach {self.stopp_versuche} '
+                'Wiederholung(en)); Fahren bleibt gesperrt.')
+            self.stopp_versuche = 0
 
     def _handle_drive_write_failure(self, stage):
         self.get_logger().error(
@@ -981,8 +1352,22 @@ class BaseHardware(Node):
             return False
 
         read_started = time.monotonic()
+        left_first = self.encoder_poll_left_first
+        ros_started = self.get_clock().now() if getattr(self, 'encoder_timing_core', None) else None
         pair = self._read_encoder_pair()
-        sample_time = (read_started + time.monotonic()) / 2.0
+        read_finished = time.monotonic()
+        if ros_started is not None:
+            ros_finished = self.get_clock().now()
+            midpoint = (ros_started.nanoseconds+ros_finished.nanoseconds)//2
+            if (ros_finished.nanoseconds <= ros_started.nanoseconds
+                    or (self.encoder_last_ros_measurement_ns is not None
+                        and midpoint <= self.encoder_last_ros_measurement_ns)):
+                self.encoder_timing_core.latch_fault('ros_zeit_nicht_monoton')
+            self.encoder_last_ros_measurement_ns = midpoint
+            self.encoder_measurement_stamp = Time(nanoseconds=midpoint,
+                clock_type=ros_finished.clock_type)
+        self._record_encoder_pair_timing(read_finished - read_started, left_first)
+        sample_time = (read_started + read_finished) / 2.0
         if pair is None:
             self._encoder_failure("baseline_nicht_lesbar")
             return False
@@ -1001,17 +1386,65 @@ class BaseHardware(Node):
         if read_started - self.encoder_last_poll < self.encoder_feedback_period_s:
             return
         self.encoder_last_poll = read_started
+        left_first = self.encoder_poll_left_first
+        ros_started = self.get_clock().now() if getattr(self, 'encoder_timing_core', None) else None
         pair = self._read_encoder_pair()
-        sample_time = (read_started + time.monotonic()) / 2.0
+        read_finished = time.monotonic()
+        if ros_started is not None:
+            ros_finished = self.get_clock().now()
+            midpoint = (ros_started.nanoseconds+ros_finished.nanoseconds)//2
+            if (ros_finished.nanoseconds <= ros_started.nanoseconds
+                    or (self.encoder_last_ros_measurement_ns is not None
+                        and midpoint <= self.encoder_last_ros_measurement_ns)):
+                self.encoder_timing_core.latch_fault('ros_zeit_nicht_monoton')
+            self.encoder_last_ros_measurement_ns = midpoint
+            self.encoder_measurement_stamp = Time(nanoseconds=midpoint,
+                clock_type=ros_finished.clock_type)
+        self._record_encoder_pair_timing(read_finished - read_started, left_first)
+        sample_time = (read_started + read_finished) / 2.0
         if pair is None:
+            core = getattr(self, 'encoder_timing_core', None)
+            if core is not None:
+                core.accept_pair(None,sample_time_s=sample_time,
+                                 pair_read_duration_s=read_finished-read_started)
+                self._send_stop_if_needed()
             self._encoder_failure("encoderpaar_nicht_lesbar")
             return
         self._accept_encoder_pair(pair, sample_time)
         if self.encoder_feedback_ok:
             self.modbus_read_failures = 0
 
+    def _record_encoder_pair_timing(self, duration_s, left_first):
+        """Historical HWT diagnostic; no change to counts, polling or motion."""
+        self.encoder_last_pair_duration_s = float(duration_s)
+        self.encoder_last_pair_left_first = bool(left_first)
+        if (self.encoder_maximum_pair_duration_s is None
+                or duration_s > self.encoder_maximum_pair_duration_s):
+            self.encoder_maximum_pair_duration_s = float(duration_s)
+
     def _accept_encoder_pair(self, pair, timestamp):
         left, right = pair
+        core = getattr(self, 'encoder_timing_core', None)
+        if core is not None:
+            outcome = core.accept_pair(EncoderPair(left, right), sample_time_s=timestamp,
+                pair_read_duration_s=self.encoder_last_pair_duration_s)
+            self.encoder_last_failure_reason = outcome.reason
+            self.encoder_last_update = outcome.update
+            self.encoder_new_measurement = outcome.publish
+            self.encoder_feedback_ok = core.ready
+            self.feedback_ok = core.ready
+            # Never trigger configuration/baseline reinitialization during HOLD.
+            self.encoder_connection_initialized = core.tracker.initialized
+            self.encoder_consecutive_failures = 0 if core.ready else self.encoder_failure_stop_count
+            if outcome.publish or outcome.reason == 'baseline_initialisiert':
+                self.encoder_left_feedback, self.encoder_right_feedback = left, right
+                self.encoder_last_success = timestamp
+                self.meas_motor_rpm_left, self.meas_motor_rpm_right = left.speed_rpm, right.speed_rpm
+                self.x, self.y, self.yaw = core.tracker.x_m, core.tracker.y_m, core.tracker.yaw_rad
+                self.meas_v, self.meas_w = outcome.update.linear_velocity_mps, outcome.update.angular_velocity_radps
+            if not core.ready:
+                self._send_stop_if_needed()
+            return
         update = self.encoder_tracker.update(
             left.position_u32, right.position_u32, timestamp)
         self.encoder_left_feedback = left
@@ -1053,7 +1486,17 @@ class BaseHardware(Node):
         self.encoder_poll_left_first = not self.encoder_poll_left_first
         result = {}
         for motor_id, high_word_first in ids:
-            feedback = self._read_motor_feedback(motor_id, high_word_first)
+            core = getattr(self, 'encoder_timing_core', None)
+            try:
+                if core is not None:
+                    self.encoder_owner_usb(self.encoder_owner_aliases(self.rs485_port))
+                feedback = self._read_motor_feedback(motor_id, high_word_first)
+                if core is not None:
+                    self.encoder_owner_usb(self.encoder_owner_aliases(self.rs485_port))
+            except EncoderShadowError as error:
+                core.latch_fault('basisport_nicht_sicher:' + str(error))
+                self._send_stop_if_needed()
+                return None
             if feedback is None:
                 return None
             result[motor_id] = feedback
@@ -1093,10 +1536,32 @@ class BaseHardware(Node):
         return age is None or age > self.encoder_stale_timeout_s
 
     def _encoder_motion_allowed(self):
+        if getattr(self, 'feedback_output_fault_latched', False):
+            return False
+        if getattr(self, 'heilung', None) is not None:
+            return False
+        core = getattr(self, 'encoder_timing_core', None)
+        if core is not None and not core.ready:
+            return False
         return bool(self.encoder_tracker and self.encoder_tracker.initialized and
                     self.encoder_connection_initialized and
                     not self._encoder_is_stale() and
                     self.encoder_consecutive_failures < self.encoder_failure_stop_count)
+
+    def _check_feedback_output(self):
+        output = getattr(self, 'feedback_output', None)
+        if output is None or output.alive:
+            return
+        first = not self.feedback_output_fault_latched
+        self.feedback_output_fault_latched = True
+        self.active_wheel_cmd = WheelCommand()
+        core = getattr(self, 'encoder_timing_core', None)
+        if core is not None:
+            core.latch_fault('encoder_output_process_lost')
+        if not self.dry_run and self.allow_rs485:
+            self._send_stop_if_needed()
+        if first:
+            self.get_logger().error('Encoder output process lost; motor motion permanently inhibited')
 
     def _encoder_twist(self):
         if self._encoder_is_stale() or not self.encoder_connection_initialized:
@@ -1243,13 +1708,16 @@ class BaseHardware(Node):
 
     def destroy_node(self):
         try:
-            if self.rs485_ready:
+            if self.rs485_ready or (getattr(self, 'stopp_offen', False)
+                                    and self.modbus_client is not None):
                 self._write_motor_stop(self.left_motor_id)
                 self._write_motor_stop(self.right_motor_id)
             if self.modbus_client is not None:
                 self.modbus_client.close()
         except Exception:
             pass
+        if getattr(self, 'feedback_output', None) is not None:
+            self.feedback_output.close()
         super().destroy_node()
 
 
@@ -1258,11 +1726,18 @@ def main(args=None):
     node = BaseHardware()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        # Humble kann einen bereits global beendeten Kontext noch in einem
+        # laufenden Timer-/Publisher-Callback beobachten. Nur dieser
+        # Shutdownfall ist erwartbar; echte Laufzeitfehler bleiben sichtbar.
+        if rclpy.ok():
+            raise
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

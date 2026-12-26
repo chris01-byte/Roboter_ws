@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "zweck": "Neue Szenarien auf der heutigen gespielten Wohnung (Entwurf 3.8): Welt, Sensor und Budgets kommen aus dem Manifest des Auftrags (welt_aus), das unverändert bleibt. Mit „bewertung“ 2 gelten in jedem Lauf die allgemeinen Kriterien (Befehlskette, Vorläufer jedes Fahrbefehls, Abzug des Produkts). Die Pakete bringen ihre Szenarien hier mit.",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-11 vor dem ersten Lauf (Commit S5 des Umbaus der Simulation, Entwurf „Simulation der Raumfahrt anpassen“ 3.8 und 7.3 N2). Gespielte Wohnung des Manifests des Auftrags, keine echten Wohnungsdaten.",
+ "welt_aus": "../raumfahrt_szenarien.json",
+ "bewertung": 2,
+ "szenarien": [
+  {
+   "id": "g0_gleicher_raum",
+   "beschreibung": "Wie gleicher_raum im Manifest des Auftrags (Start im Labor, Fahrziel im Labor mindestens 1,5 m entfernt), mit den allgemeinen Kriterien (bewertung 2). Vergleich für die Szenarien der Pakete auf der heutigen Wohnung; zeigt, dass welt_aus und bewertung 2 den Bestand nicht ändern.",
+   "start": [
+    0.8,
+    0.8,
+    0.0
+   ],
+   "raum": "Labor",
+   "stoerung": null,
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "mindest_strecke_m": 1.5,
+    "keine_eingeschobenen_nullen": true,
+    "tempo_mittel_m_s": [
+     0.04,
+     0.12
+    ]
+   }
+  }
+ ]
+}

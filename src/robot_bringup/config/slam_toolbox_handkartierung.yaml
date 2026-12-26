@@ -1,0 +1,40 @@
+# =====================================================================
+#  slam_toolbox-Einstellung nur fuer die Handkartierung (05.12.2026)
+#  --------------------------------------------------------------------
+#  Werkzeug „Wohnung kartografieren“ (docs/handkartierung/KONZEPT.md,
+#  Abschnitt 6, „Raster und Abstand der Graphknoten zusammen“).
+#
+#  Wird NACH der Basis slam_toolbox_amadeus.yaml geladen, ueber den
+#  Schalter slam_params_overlay von slam_lidar_hwt601.launch.py, und nur
+#  von kartiersitzung.launch.py. Andere Starts laden diese Datei nicht.
+#
+#  Raster 3 cm statt 1 cm: Die Wohnungskarte vom 24.08.2026 entstand bei
+#  3 cm (K-0); Kartenaufbau und App tragen bei 3 cm ein Neuntel der Zellen.
+#  Der Scanabgleich rechnet unabhaengig davon weiter auf 1 cm
+#  (correlation_search_space_resolution in der Basis, unveraendert).
+#  Preis: Enge Tueren erscheinen schmaler (dieselbe Tuer 66 cm bei 3 cm,
+#  68 cm bei 1 cm); das zaehlt erst fuer die Fahrt nach Karte (K-6).
+#
+#  Knotenabstand und Ringschluss: unveraendert die Werte aus
+#  slam_toolbox_self_healing.yaml (SL-1 und X7). Gemessen nur in der
+#  Simulation, auf dem SLAM-Pruefstand und bei SH-3 (autonome Fahrt), nicht
+#  bei einer Handfahrt:
+#    - SL-1: Knoten erst nach 25 cm oder 0,35 rad statt nach 1 cm; Last von
+#      slam_toolbox am Ende 82 % -> 11 % eines Kerns, keine verworfenen Scans.
+#    - X7: Ein Ringschluss braucht eine laengere Kette und klarere
+#      Uebereinstimmung; mit den Standardwerten verbogen falsche Ringe die
+#      Karte in der Simulation um 1,6 bis 3,3 m. Kehrseite: echte Ringe
+#      werden seltener geschlossen.
+#
+#  Rueckfall: kartiersitzung.launch.py nicht verwenden; die Basis und alle
+#  anderen Starts sind unveraendert.
+# =====================================================================
+slam_toolbox:
+  ros__parameters:
+    resolution: 0.03                           # Basis 0.01
+    minimum_travel_distance: 0.25              # Basis 0.01 (SL-1)
+    minimum_travel_heading: 0.35               # Basis 0.15 rad (SL-1)
+    loop_match_minimum_chain_size: 20          # Basis 10 (X7)
+    loop_match_minimum_response_coarse: 0.55   # Basis 0.35 (X7)
+    loop_match_minimum_response_fine: 0.65     # Basis 0.45 (X7)
+    loop_match_maximum_variance_coarse: 2.0    # Basis 3.0 (X7)
