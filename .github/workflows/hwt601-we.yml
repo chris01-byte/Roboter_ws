@@ -74,6 +74,8 @@ jobs:
         run: |
           source /opt/ros/humble/setup.bash
           source install/setup.bash
+          # The gate callback tests refuse to run without a local, separate DDS domain.
+          export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=229
           export PYTHONPATH="${PWD}/src/robot_state_estimation:${PWD}/src/base_hardware:${PYTHONPATH}"
           python3 -m pytest -q src/robot_state_estimation/test src/base_hardware/test \
             src/robot_navigation/test/test_hwt601_gate_integration.py \
