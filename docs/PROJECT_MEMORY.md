@@ -3491,3 +3491,10 @@ durchspielen, auch wenn alle Tests grün sind.** Die Probe zu S-2 fand an einem 
 Stellen, die kein Test gezeigt hatte, darunter einen Sucher, der sich nicht beenden ließ.
 Offen: Der Laser misst auf 0,75 m (Maß vom 11.08.2026, so rechnet die Fahrsoftware) oder
 auf 0,705 m (10.11.2026); S-2 misst nach.
+
+**Nachtrag 25.12.2026 – Rampe an der Küchenschwelle** (Handkartierung, KONZEPT 10.50).
+Christopher hat mit dem Gummi eine kleine Rampe über die Schwelle gebaut; K-7 fährt darum
+jede seiner zwölf Fahrten durch die Küchentür. Ob die Rampe genügt, ist noch nicht geprüft.
+Für später vorgemerkt: gerades Verschieben mit zwei Laserbildern bemerken (Idee aus HomeMY).
+Offen und von einer anderen Session gemessen: ob die Motoren stehen bleiben, wenn die
+Datenleitung ausfällt; bis dahin gilt die Annahme, dass sie weiterdrehen.

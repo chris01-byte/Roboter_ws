@@ -1,5 +1,24 @@
 # Handkartierung in der App – aktueller Status
 
+**25.12.2026: Auftrag für den Roboter: K-7 bauen, prüfen und zwölf Fahrten, jede durch die
+Küchentür über die neue Rampe (KONZEPT 10.49, 10.50). Noch keine Fahrt freigegeben; der
+Antrieb bleibt gesperrt, bis Christopher vor Ort freigibt.**
+- **Auftrag** (Christopher): „Schreibe mir den Prompt für K-7 für den lokalen Agenten“. In
+  [AUFTRAG.md](AUFTRAG.md) heißt er K-6y, weil das Startskript nur die Stufe K-6 mit Antrieb
+  fahren lässt.
+- **Neu am selben Tag, vor dem Start:** Christopher hat mit dem Gummi eine kleine Rampe über
+  die Küchenschwelle gebaut. Ob Amadeus allein hinüberkommt, ist noch nicht geprüft: zuerst
+  von Hand darüber schieben, dann zwölf Durchfahrten als Anfang der neuen Reihe von 30 (10.45).
+- **Probe in der Simulation:** dieselben zwölf Fahrten in einem Start, zwölf von zwölf
+  angekommen, 38 Minuten, keine Berührung. Die Rampe selbst kommt darin nicht vor.
+- **Für später vorgemerkt** (10.50): gerades Verschieben mit zwei Laserbildern bemerken. Was
+  die Motoren tun, wenn die Datenleitung ausfällt, misst eine andere Session; das Ergebnis
+  schickt Christopher.
+- **Nicht gleichzeitig** mit dem Maßband-Test der OAK (S-2, Linie `ki_sehen`): beide brauchen
+  den Jetson.
+- **Nächster Schritt:** Christopher gibt den Prompt an den Agenten am Jetson und lädt danach
+  `handkartierung_bericht_k7.md` hoch.
+
 **24.12.2026 (spät): K-7, vier kleine Verbesserungen an der Software, gebaut und in der
 Simulation geprüft (KONZEPT 10.48, 2.53). Danach gilt das Einfrieren wieder. Am Roboter ist
 nichts geändert, es gibt keinen Auftrag.**
@@ -16,8 +35,8 @@ nichts geändert, es gibt keinen Auftrag.**
   eher zu schlecht dar.
 - **Eingefroren** ist jetzt der Stand mit K-7 (`src/` und `tools/` wie in `7481ec9`, danach
   nur Unterlagen); am Jetson liegt weiter K-6x, dort ist nichts zu tun.
-- **Nächster Schritt:** keiner in dieser Linie. Der erste Realtest von K-7 braucht einen
-  eigenen Auftrag mit neuem Build. Die OAK bekommt eine eigene Linie (`AGENTS.md`).
+- **Nächster Schritt:** der Auftrag vom 25.12.2026 (oben). Die OAK hat eine eigene Linie
+  (`AGENTS.md`).
 
 **24.12.2026 (abends): Software eingefroren, Hardware unverändert (KONZEPT 10.47). Es
 gibt keinen Auftrag.**
