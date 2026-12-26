@@ -17,6 +17,16 @@ Zwei Dinge, unabhängig voneinander, beide ohne Roboter:
 Danach **P-2, Teil 2**: dieselbe Kette am Roboter ohne Antrieb (KONZEPT 9).
 Das braucht einen eigenen Auftrag; am Roboter läuft immer nur einer.
 
+## 26.12.2026: Für beide Roboter; der Auftrag P-1 braucht `~/roboter_ws` nicht mehr
+
+- **Entscheidung** des Projektinhabers (KONZEPT 10): Aufträge in Worten gelten
+  für Amadeus und HomeMY. Bis P-1 gemessen ist, bleibt alles auf diesem Zweig.
+- **AUFTRAG.md geändert:** Der Projektinhaber hat auf seinem lokalen Rechner
+  keine Dateien mehr. Ob das der KI-Rechner ist, ist nicht bekannt. Der lokale
+  Agent legt deshalb eine eigene kleine Kopie an und fragt nach, falls
+  `qwen3.5:9b` fehlt. Am Code, an den Fällen und an der Messlatte ist nichts
+  geändert.
+
 ## 25.12.2026: P-1 vorbereitet – ein Befehl misst alle Modelle, die KI rät nicht mehr
 
 Christophers „ja“ auf die Frage, ob der Modellvergleich als Auftrag für den

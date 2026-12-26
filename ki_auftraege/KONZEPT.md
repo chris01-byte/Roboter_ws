@@ -542,6 +542,22 @@ dass die KI überhaupt nicht unterscheiden kann, welcher Raum jetzt was ist.“
   Idee in `ki_erkundung/KONZEPT.md` (Stufe KI-4, geparkt) und in
   `docs/handkartierung/KONZEPT.md`, Abschnitt 11. Gebaut ist davon nichts.
 
+**Entscheidung des Projektinhabers vom 26.12.2026** (im Gespräch der Sitzung
+„HomeMY-Fahrsimulation“, wörtlich): „Ja, du hast die Freigabe von mir, den
+Plan, den du erstellt hast, durchzuführen.“ Der Plan steht in HomeMy,
+`docs/decisions/2026-12-26-one-repository-per-robot.md`. Für diese Linie:
+
+- Aufträge in Worten gelten für beide Roboter, Amadeus und HomeMY.
+- Bis P-1 gemessen ist, bleiben Zweig und Ordner, wo sie sind.
+- Nach der gelungenen K-7-Fahrt kommt erst die Fahrsoftware (Pull Request 108)
+  nach `main`, dann dieser Zweig, als Merge-Commit. Das macht die Sitzung der
+  Fahrsoftware.
+- Nach P-1 und dem Kameratest S-2 zieht der gemeinsame Teil in ein eigenes
+  Repository für beide Roboter um; jeder bindet eine feste Fassung ein.
+- Dafür wird der Name des Roboters eine Einstellung. Heute steht „Amadeus“ in
+  einigen Texten und Ablagepfaden des Dienstes. Nicht vor P-1, sonst ändert
+  sich der Stand mitten in der Messung.
+
 ## 11. Verhältnis zu den anderen Linien
 
 - **Handkartierung (K-6):** behält den Roboter und den Vorrang. Die Pakete
@@ -550,7 +566,9 @@ dass die KI überhaupt nicht unterscheiden kann, welcher Raum jetzt was ist.“
 - **KI-Erkundung:** bleibt geparkt. Übernommen wird das Muster des Lotsen;
   KI-5 geht in P-4 auf.
 - **`llm_planner`:** bleibt unberührt und unbenutzt.
-- **HomeMy:** keine Änderung; dort ist der Sprachplaner zurückgestellt.
+- **HomeMy:** Aufträge in Worten sind seit dem 26.12.2026 für beide Roboter
+  gedacht (Abschnitt 10). Gebaut ist dort noch nichts; diese Linie ändert in
+  HomeMy selbst nichts.
 
 ## 12. Nicht-Ziele
 
