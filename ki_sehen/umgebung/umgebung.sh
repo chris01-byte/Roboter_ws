@@ -1,4 +1,5 @@
-# ROS-Umgebung für ki_sehen laden, auf dem KI-Rechner und auf dem Jetson:
+# ROS-Umgebung für ki_sehen laden, auf dem KI-Rechner und auf dem Jetson. Nur für
+# Rechner, die nach EINRICHTEN.md eingerichtet sind:
 #
 #   source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
 #
@@ -13,7 +14,7 @@ if [ -d "$_sehen/ki_sehen/umgebung/.pixi/envs/default" ]; then
 elif [ -f /opt/ros/humble/setup.bash ]; then
     source /opt/ros/humble/setup.bash
 else
-    echo "umgebung.sh: kein ROS 2 Humble gefunden (AUFTRAG_S2.md, Schritte 1 und 2)" >&2
+    echo "umgebung.sh: kein ROS 2 Humble gefunden (EINRICHTEN.md)" >&2
 fi
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}" RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 if [ -f "$_netz" ]; then

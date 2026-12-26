@@ -1,39 +1,39 @@
-# Auftrag S-2: Sehen im Stand – Rechner einrichten, Neigung einmessen, Ort gegen das Maßband prüfen
+# Auftrag S-2: Sehen im Stand – Neigung einmessen, Ort gegen das Maßband prüfen
 
 Für den lokalen KI-Agenten auf dem KI-Rechner. Festgehalten am 21.12.2026,
-nach Christophers Auftrag „S-2 bauen“, neu gefasst am 26.12.2026. Hintergrund:
-[KONZEPT.md](KONZEPT.md), Abschnitte 5, 8 und 9.
+nach Christophers Auftrag „S-2 bauen“. Hintergrund: [KONZEPT.md](KONZEPT.md),
+Abschnitte 5, 8 und 9. Ablauf von S-1 zum Vergleich: [AUFTRAG.md](AUFTRAG.md).
 
-**Freigaben von Christopher:**
+**Freigabe:** Christopher hat am 24.12.2026 auf die Frage „Darf für S-2 die
+Kamera auf dem Jetson laufen, während der Antrieb aus bleibt?“ geantwortet:
+„S-2 freigeben“. Freigegeben ist genau das: auf dem Jetson nur die Kamera mit
+ihrer Bildweitergabe. Kein Antrieb, keine Fahrt. Dass die Fahrsoftware
+eingefroren ist (`AGENTS.md`), berührt diesen Auftrag nicht: Von ihr wird
+nichts gestartet.
 
-- **Kamera auf dem Jetson, ohne Antrieb:** ja, 24.12.2026. Auf die Frage „Darf
-  für S-2 die Kamera auf dem Jetson laufen, während der Antrieb aus bleibt?“
-  hat er geantwortet: „S-2 freigeben“. Dass die Fahrsoftware eingefroren ist
-  (`AGENTS.md`), berührt diesen Auftrag nicht: Von ihr wird nichts gestartet.
-- **Einrichten der Rechner (Schritte 1 und 2): steht noch aus.** Solange hier
-  kein Ja mit Datum steht, nur den Teil „Schritt 0“ ausführen.
+Seit dem 24.12.2026 gilt diese Fassung auf dem Zweig
+`claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst. Den Bericht
+bekommt die Session „OAK – Gegenstände finden und anfahren“.
 
-**Stand 26.12.2026:** Christopher hat geschrieben, dass Mac, Jetson und
-KI-Rechner leer sind. Dieser Auftrag setzt darum nichts aus S-1 voraus. Was
-doch noch da ist, wird benutzt. Er gilt auf dem Zweig
-`claude/oak-gegenstaende`; den Bericht bekommt die Session „OAK – Gegenstände
-finden und anfahren“.
+**Stand 26.12.2026:** Auf dem Jetson und dem KI-Rechner ist alles aus S-1 noch
+da (Christopher, 26.12.2026). S-2 benutzt es, wie es ist, und installiert
+nichts.
 
 ## Was erreicht werden soll
 
-1. Beide Rechner haben, was S-2 braucht, und nichts darüber hinaus.
-2. Die Neigung der Mastkamera ist aus dem Boden gemessen, und die Kamera
+1. Die Neigung der Mastkamera ist aus dem Boden gemessen, und die Kamera
    läuft mit genau dieser Neigung.
-3. Der Sucher läuft auf dem KI-Rechner: llmdet base im Knoten
-   `semantic_perception`, unter dem Namen `ki_sehen_sucher`.
-4. An 4 Standplätzen mit je 3 Tassen ist der Ort gegen das Maßband geprüft
+2. Der neue Sucher läuft auf dem KI-Rechner: llmdet base im Knoten
+   `semantic_perception`, als zweite Instanz `ki_sehen_sucher` neben allem,
+   was es schon gibt.
+3. An 4 Standplätzen mit je 3 Tassen ist der Ort gegen das Maßband geprüft
    (Kriterium B3). Der Bericht steht im Chat.
-5. Drei Höhen sind notiert (Tischplatte oben und unten, Laser), für das
+4. Drei Höhen sind notiert (Tischplatte oben und unten, Laser), für das
    spätere Heranfahren.
 
 Christopher stellt die Tasse hin, schiebt Amadeus grob von Standplatz zu
-Standplatz, nimmt dort je ein Maß und tippt auf seinem Handy. Passwörter tippt
-auch er. Alles andere machst du.
+Standplatz, nimmt dort je ein Maß und tippt auf seinem Handy. Alles andere
+machst du.
 
 ## Regeln, die immer gelten
 
@@ -43,10 +43,10 @@ auch er. Alles andere machst du.
    warte. Christopher schiebt Amadeus von Hand; dabei darf kein Fahrstart
    laufen (AGENTS.md).
 
-   **Nie gleichzeitig mit K-7** (`docs/handkartierung/AUFTRAG.md`, dort K-6y).
-   Baut, prüft oder fährt dafür gerade jemand auf dem Jetson, warte, bis diese
-   Sitzung zu Ende ist. Kamera und Sucher würden seine Prüfung vor der Fahrt
-   stören.
+   **Nie gleichzeitig mit K-7.** Seit dem 25.12.2026 gibt es auf dem Jetson
+   auch den Auftrag K-7 (`docs/handkartierung/AUFTRAG.md`, dort K-6y). Baut,
+   prüft oder fährt dort gerade jemand dafür, warte, bis diese Sitzung zu Ende
+   ist. Kamera und Sucher würden seine Prüfung vor der Fahrt stören.
 2. **Du siehst keine Bilder an,** auch keine Tiefenbilder und nicht das
    Live-Bild der Seite: kein Bildbetrachter, kein Screenshot, kein
    Browser-Werkzeug auf der Seite, kein `ros2 topic echo` auf Bildthemen.
@@ -54,199 +54,130 @@ auch er. Alles andere machst du.
    Grund: Dein Modell läuft nicht im Haus, und Bilder der Wohnung verlassen
    das Haus nicht (MASTERPLAN 10.1, Punkt 6).
 3. **Nichts ins Repository.** Nichts committen, nichts pushen. Messwerte und
-   Logs liegen unter `~/amadeus_bilder/`.
-4. **Nur einrichten, was hier steht.** Auf beiden Rechnern gehört dir nur der
-   Ordner `~/roboter_ws_sehen`, dazu das Netzwerkprofil unter
-   `~/.config/amadeus/`. Andere Ordner, etwa `~/roboter_ws` oder die von K-7,
-   und den Dienst `amadeus-ki` nicht anfassen, auch nicht, wenn sie fehlen.
-   Kein Grafiktreiber, keine Systemaktualisierung, keine Firewall. Fehlt so
-   etwas: anhalten und berichten.
-5. **`sudo` nur für die Zeilen, die hier stehen.** Gib sie Christopher zum
-   Eintippen in ein Terminal. Frag nie nach einem Passwort und schreib keines
-   hin.
-6. **Nichts an der Kameraeinstellung im Code ändern.** Kein `oak.launch.py`,
-   keine Parameterdatei. Die gemessene Neigung geht nur als Startargument
-   `cam_pitch:=…` in den Start der Kamera.
-7. **Beende nur, was du selbst gestartet hast**, über die gemerkte
+   Logs liegen unter `~/amadeus_bilder/`. Die Bauordner `build/`, `install/`
+   und `log/` in `~/roboter_ws_sehen` sind von git ausgenommen.
+4. **Nichts am Roboter ändern.** Keine Datei auf dem Jetson, kein
+   `oak.launch.py`, keine Parameterdatei. Die gemessene Neigung geht nur als
+   Startargument `cam_pitch:=…` in den Start der Kamera.
+5. **`amadeus-ki` und `~/roboter_ws` bleiben, wie sie sind.** Den Dienst
+   nicht starten, nicht beenden, nicht umstellen, auch nicht sein
+   Netzwerkprofil. In `~/roboter_ws` nichts bauen und nichts umschalten.
+   Gebaut wird nur in `~/roboter_ws_sehen`.
+6. **Beende nur, was du selbst gestartet hast**, über die gemerkte
    Prozessnummer.
-8. **Fragen nur, wenn nötig,** einzeln, als Ja-Nein-Frage oder mit einer kurzen
-   Wahl. Christopher programmiert nicht.
+7. **Nichts installieren und die Server-Umgebung nicht ändern.**
+   `transformers` ist seit S-1 darin. Fehlt etwas: anhalten und berichten.
+8. **Fragen nur, wenn nötig,** als Ja-Nein-Frage oder mit einer kurzen Wahl.
 
-Adressen und Benutzernamen gehören nicht in den Bericht.
+## Schritt 1: Arbeitskopie, Tests, Bau
 
-## Schritt 0: Nachsehen, was da ist
-
-Das ändert nichts außer einem neuen Ordner. Auf dem KI-Rechner:
-
-```bash
-git clone --depth 1 --branch claude/oak-gegenstaende https://github.com/chris01-byte/Roboter_ws.git ~/roboter_ws_sehen
-bash ~/roboter_ws_sehen/ki_sehen/umgebung/pruefen.sh ki-rechner
-```
-
-Gibt es den Ordner schon, stattdessen den neuesten Stand holen; zeigt
-`status --short` etwas an, vorher anhalten und berichten:
+Zuerst nur nachsehen, ob aus S-1 noch alles da ist:
 
 ```bash
-cd ~/roboter_ws_sehen && git status --short
-git fetch --depth 1 origin claude/oak-gegenstaende && git checkout --detach FETCH_HEAD
+ls -d ~/roboter_ws ~/roboter_ws_sehen ~/.config/amadeus/cyclonedds_lotse.xml \
+  ~/.cache/huggingface/hub/models--iSEE-Laboratory--llmdet_base
 ```
 
-Fehlt `git`: Christopher tippt `sudo apt install git curl`.
+Fehlen `~/roboter_ws`, das Netzwerkprofil, die Pixi-Umgebung oder der Zugang
+zum Jetson: anhalten und Christopher sagen, was fehlt. Nichts davon selbst neu
+aufsetzen; wie das ginge, steht in [umgebung/EINRICHTEN.md](umgebung/EINRICHTEN.md),
+und dafür braucht es sein Ja. `~/roboter_ws_sehen` legt Punkt 1 an, und fehlende
+Gewichte lädt Schritt 4 einmalig nach (etwa 0,9 GB).
 
-**Anhalten und berichten,** wenn das Prüfskript den Grafiktreiber oder den
-Platz bemängelt. Alles andere, was dort fehlt, richtet Schritt 1 ein.
-
-## Schritt 1: KI-Rechner einrichten
-
-1. Pixi, falls es fehlt (nur im eigenen Benutzerordner), dann die Umgebung. Das
-   lädt etwa 5 GB und belegt 9 GB:
+1. Arbeitskopie auf den Stand von S-2 bringen:
 
    ```bash
-   [ -x ~/.pixi/bin/pixi ] || curl -fsSL https://pixi.sh/install.sh | PIXI_NO_PATH_UPDATE=1 PIXI_NO_TELEMETRY=1 bash
-   ~/.pixi/bin/pixi install --frozen --manifest-path ~/roboter_ws_sehen/ki_sehen/umgebung/pixi.toml
+   cd ~/roboter_ws && git fetch origin claude/oak-gegenstaende:refs/remotes/origin/claude/oak-gegenstaende
+   git -C ~/roboter_ws_sehen status --short
+   git -C ~/roboter_ws_sehen checkout --detach origin/claude/oak-gegenstaende
    ```
 
-2. Prüfen. Vor jedem Befehl mit ROS oder Python steht ab jetzt diese erste
-   Zeile, denn deine Shell merkt sich die Umgebung nicht. Dass das
-   Netzwerkprofil noch fehlt, meldet sie bis Schritt 2:
+   Das Auschecken nur, wenn `status --short` leer ist. Gibt es
+   `~/roboter_ws_sehen` nicht, stattdessen
+   `git worktree add --detach ~/roboter_ws_sehen origin/claude/oak-gegenstaende`.
+   Hast du die Punkte 2 bis 5 schon mit `claude/ki-sehen-s2` (`61cbfad`)
+   erledigt, reichen das Auschecken und Punkt 3: Die beiden gebauten Pakete
+   sind gleich geblieben, geändert ist nur die Auswertung.
+2. Server-Umgebung laden wie in S-1 (Pixi, RoboStack Humble, Python 3.12;
+   `src/robot_bringup/README.md`, Abschnitt „Aktueller Ubuntu-26.04-Server
+   ueber Pixi“). Bei `pixi run` oder `pixi shell` die Optionen setzen, die
+   weder Umgebung noch Sperrdatei ändern (`--frozen --no-install`; heißen
+   sie in der installierten Fassung anders: `pixi run --help`). Prüfen:
 
    ```bash
-   source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
-   python3 -c "import rclpy, cv2, transformers, torch; print('Umgebung ok, Grafikkarte:', torch.cuda.is_available())"
+   python3 -c "import rclpy, cv2, numpy, transformers; print('Umgebung ok')"
    ```
 
-   Erwartet: `Umgebung ok, Grafikkarte: True`. Bei `False` anhalten und
-   berichten.
-3. Die zwei nötigen Pakete bauen:
+3. Tests der Werkzeuge, im Ordner `~/roboter_ws_sehen`:
 
    ```bash
-   source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
+   python3 -m unittest discover -s ki_sehen/tests
+   ```
+
+4. Nur die zwei nötigen Pakete bauen, nur in der Arbeitskopie:
+
+   ```bash
    cd ~/roboter_ws_sehen && colcon build --packages-select robot_interfaces semantic_perception \
      --cmake-args -DPython_EXECUTABLE=$(which python3)
+   source ~/roboter_ws_sehen/install/setup.bash
    ```
 
-   Erwartet: „2 packages finished“, keine Fehler.
-4. Tests, die letzten zwei mit echtem ROS:
+   Erwartet: beide Pakete fertig, keine Fehler. Ohne die Angabe zu Python
+   scheiterte der Bau in der Probe mit „Could NOT find Python“, weil auf dem
+   Rechner noch andere Python-Fassungen liegen.
+5. Tests des Knotens, jetzt mit echtem ROS:
 
    ```bash
-   source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
-   cd ~/roboter_ws_sehen && python3 -m unittest discover -s ki_sehen/tests
    python3 -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_erkennung.py
    python3 -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_knoten_s2.py
    ```
 
-   Jeder Lauf muss `OK` melden. Sonst anhalten und die Ausgabe berichten.
-5. Das Modell einmal laden (beim ersten Mal 0,9 GB aus dem Netz, dabei gehen
-   keine Bilder hinaus):
+   Jeder Testlauf muss `OK` melden. Sonst anhalten und die Ausgabe
+   berichten.
+6. Netzwerk für ROS wie in S-1: `ROS_DOMAIN_ID=42`,
+   `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` und als `CYCLONEDDS_URI` das
+   Profil für das WLAN, das du in S-1 benutzt hast (damals
+   `~/.config/amadeus/cyclonedds_lotse.xml`). Nicht das Profil von
+   `amadeus-ki`: das nennt die Kabelkarte `enp4s0`, der KI-Rechner hängt im
+   WLAN. Diese drei Angaben gelten für jeden ROS-Befehl unten.
+
+## Schritt 2: Kamera auf dem Jetson
+
+1. Den Jetson erreichst du wie in S-1. Rate keine Adressen, schreib kein
+   Passwort hin.
+2. `ros2 node list` auf dem Jetson: Stehen dort Knoten von Nav2, des
+   Fahrtors oder des Antriebs, läuft ein Fahrstart: Regel 1.
+3. Christopher fragen: „Steht die Mastkamera noch fest auf etwa 19° nach
+   unten wie in S-1, ist die Linse sauber, und ist der Boden vor Amadeus bis
+   etwa 4 m frei und eben, ohne Tisch, Stühle oder Teppichkante?“ Der Tisch
+   kommt erst in Schritt 5; bis dahin steht Amadeus davon weggedreht. Weiter
+   erst nach seinem Ja.
+4. Kamera starten wie in S-1 (640 × 360, ohne Punktwolke), Prozessnummer
+   merken:
 
    ```bash
-   source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
-   python3 -c "from semantic_perception.erkennung import GroundingErkenner as G; g = G('iSEE-Laboratory/llmdet_base', ['cup'], 0.34); g.laden(); print('Modell geladen auf', g.geraet)"
-   ```
-
-   Erwartet: `Modell geladen auf cuda`.
-
-## Schritt 2: Jetson einrichten, nur für die Kamera
-
-Die Grundeinrichtung des Jetson macht die Session „Amadeus_Cloud“ für K-7.
-Frag darum zuerst: „Ist der Jetson wieder eingerichtet, und läuft dort gerade
-nichts von K-7?“ Weiter erst nach Christophers Ja. Sonst hier aufhören, kurz
-berichten, was auf dem KI-Rechner fertig ist, und später mit diesem Schritt
-weitermachen. Du arbeitest vom KI-Rechner aus über `ssh`.
-
-1. **Zugang.** Frag Christopher nach Benutzername und Adresse des Jetson, falls
-   du sie nicht kennst. Klappt `ssh -o BatchMode=yes <Benutzer>@<Adresse> true`
-   nicht, tippt Christopher auf dem KI-Rechner einmal in ein Terminal (die erste
-   Zeile nur, wenn es noch keinen Schlüssel gibt):
-
-   ```bash
-   ssh-keygen -t ed25519
-   ssh-copy-id <Benutzer>@<Adresse>
-   ```
-
-   Geht `ssh` gar nicht, gib ihm die Befehle dieses Schritts zum Abtippen auf
-   dem Jetson.
-2. **Auf dem Jetson** den Ordner holen und nachsehen, was fehlt (gibt es den
-   Ordner schon: wie in Schritt 0):
-
-   ```bash
-   git clone --depth 1 --branch claude/oak-gegenstaende https://github.com/chris01-byte/Roboter_ws.git ~/roboter_ws_sehen
-   bash ~/roboter_ws_sehen/ki_sehen/umgebung/pruefen.sh jetson
-   ```
-
-   - **Fehlt ROS 2 Humble oder Ubuntu 22.04:** anhalten und berichten. Die
-     Grundeinrichtung des Jetson gehört zu K-7.
-   - **Läuft dort schon etwas:** Regel 1.
-   - **Fehlen Pakete:** Christopher tippt `sudo apt update` und dann genau die
-     Zeile, die das Prüfskript nennt.
-   - **Fehlt die Zugriffsregel für die OAK:** Christopher tippt diese Zeilen und
-     steckt danach das USB-Kabel der Kamera einmal aus und wieder ein:
-
-     ```bash
-     echo 'SUBSYSTEM=="usb", ATTRS{idVendor}=="03e7", MODE="0666"' | sudo tee /etc/udev/rules.d/80-movidius.rules
-     sudo udevadm control --reload-rules && sudo udevadm trigger
-     ```
-
-3. **Auf dem Jetson** bauen:
-
-   ```bash
-   source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
-   cd ~/roboter_ws_sehen && colcon build --base-paths src/robot_interfaces src/semantic_perception src/robot_bringup
-   ```
-
-   Erwartet: „3 packages finished“. Genau so aufrufen: Mit `--packages-select`
-   verlangt colcon auch alle übrigen Pakete des Roboters, und die gibt es hier
-   nicht.
-4. **Netzwerkprofil auf beiden Rechnern.** `ip -br addr` zeigt die
-   WLAN-Schnittstelle (oft `wlo1`, `wlan0` oder `wlP1p1s0`) und die eigene
-   Adresse. Dann auf jedem Rechner einmal, mit der Adresse des **anderen**:
-
-   ```bash
-   bash ~/roboter_ws_sehen/ki_sehen/umgebung/netz.sh <WLAN-Schnittstelle> <Adresse des anderen Rechners>
-   ```
-
-   Hängt einer der beiden am Kabel, dort die Kabel-Schnittstelle nehmen. Mit
-   `ping -c 3 <Adresse>` prüfen, ob sie sich erreichen.
-5. Das Prüfskript auf beiden Rechnern noch einmal: Es muss `Bereit: nichts
-   fehlt.` melden.
-
-## Schritt 3: Kamera auf dem Jetson
-
-1. Christopher fragen: „Steht die Mastkamera fest auf etwa 19° nach unten, ist
-   die Linse sauber, und ist der Boden vor Amadeus bis etwa 4 m frei und eben,
-   ohne Tisch, Stühle oder Teppichkante?“ Der Tisch kommt erst in Schritt 6; bis
-   dahin steht Amadeus davon weggedreht. Weiter erst nach seinem Ja.
-2. **Auf dem Jetson** die Kamera starten (640 × 360, ohne Punktwolke),
-   Prozessnummer merken:
-
-   ```bash
-   source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh; mkdir -p ~/amadeus_kamera_s2
+   mkdir -p ~/amadeus_kamera_s2
    nohup env --default-signal=INT ros2 launch robot_bringup oak.launch.py pointcloud:=false \
      params_file:=$(ros2 pkg prefix robot_bringup)/share/robot_bringup/config/oak_params_slam.yaml \
      > ~/amadeus_kamera_s2/oak.log 2>&1 < /dev/null & echo $! > ~/amadeus_kamera_s2/oak.pid
    ```
 
-3. Nach etwa 25 Sekunden **auf dem KI-Rechner** prüfen:
+5. Nach etwa 25 Sekunden auf dem KI-Rechner prüfen:
 
    ```bash
-   source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
    ros2 topic echo /oak/semantic/stream_status_json --once --full-length
    timeout -s INT 12 ros2 topic hz /oak/semantic/depth/compressed
    ```
 
    Erwartet: `ready` wahr, 640 × 360, `codec_errors` 0, etwa 2 Bilder je
-   Sekunde. Kommt gar nichts an, zuerst denselben Befehl auf dem Jetson
-   versuchen: Klappt er dort, liegt es am Netz (Schritt 2.4), sonst an der
-   Kamera (`tail ~/amadeus_kamera_s2/oak.log`). Einmal neu starten, dann
-   anhalten und berichten.
+   Sekunde. Sonst wie in S-1 einmal neu starten, dann anhalten und berichten.
 
-## Schritt 4: Neigung messen
+## Schritt 3: Neigung messen
 
-Auf dem KI-Rechner:
+Auf dem KI-Rechner, im Ordner `~/roboter_ws_sehen`:
 
 ```bash
-source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
-cd ~/roboter_ws_sehen && mkdir -p ~/amadeus_bilder
+mkdir -p ~/amadeus_bilder
 python3 ki_sehen/werkzeuge/neigung_messen.py
 ```
 
@@ -264,22 +195,22 @@ Zahlen ab (`~/amadeus_bilder/s2_neigung.json`).
 
 Danach die Kamera mit der gemessenen Neigung neu starten: eigene Kamera
 beenden (`kill -INT` auf `~/amadeus_kamera_s2/oak.pid`, warten, bis der
-Prozess weg ist), dann denselben Befehl wie in Schritt 3 mit
+Prozess weg ist), dann denselben Befehl wie in Schritt 2 mit
 `cam_pitch:=<Wert aus der Ausgabe>` am Ende, Prozessnummer wieder merken,
-Prüfung aus Schritt 3, Punkt 3 wiederholen. Für den ganzen Rest von S-2
+Prüfung aus Schritt 2, Punkt 5 wiederholen. Für den ganzen Rest von S-2
 läuft die Kamera mit diesem Wert.
 
-## Schritt 5: Sucher starten
+## Schritt 4: Sucher starten
 
 Vorher mit `nvidia-smi` nachsehen: Rechnet dort gerade der Modellvergleich P-1
 (`ki_auftraege/`), Christopher fragen, ob du warten sollst. Beides zugleich
 verfälscht beide Messungen.
 
-Prozessnummer merken. Das Programm direkt starten, nicht mit `ros2 run`: Das
-gibt ein `kill -INT` nicht weiter, der Sucher liefe dann unbemerkt weiter.
+In der Umgebung aus Schritt 1 (mit `install/setup.bash`), Prozessnummer
+merken. Das Programm direkt starten, nicht mit `ros2 run`: Das gibt ein
+`kill -INT` nicht weiter, der Sucher liefe dann unbemerkt weiter.
 
 ```bash
-source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
 nohup env --default-signal=INT "$(ros2 pkg prefix semantic_perception)/lib/semantic_perception/semantic_perception" \
   --ros-args -r __node:=ki_sehen_sucher \
   --params-file ~/roboter_ws_sehen/src/semantic_perception/config/semantic_perception_s2_params.yaml \
@@ -289,33 +220,29 @@ nohup env --default-signal=INT "$(ros2 pkg prefix semantic_perception)/lib/seman
 Nach etwa 30 Sekunden prüfen:
 
 ```bash
-source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh
 grep -E "bereit|Grounding-Modell|nicht ladbar" ~/amadeus_bilder/s2_sucher.log
 ros2 service list | grep /ki_sehen/get_object_pose
 ```
 
 Erwartet: „Grounding-Modell geladen: iSEE-Laboratory/llmdet_base auf cuda“
-und der Dienst in der Liste. Steht dort „nicht ladbar“ oder „auf cpu“:
-anhalten und die Zeile berichten.
+und der Dienst in der Liste. Die Gewichte liegen seit S-1 im
+Zwischenspeicher von Hugging Face. Steht dort „nicht ladbar“ oder „auf
+cpu“: anhalten und die Zeile berichten. Der Dienst `amadeus-ki` wird dabei
+nicht gebraucht und nicht berührt.
 
-## Schritt 6: Ort prüfen
+## Schritt 5: Ort prüfen
 
-Die Seite starten:
+Im Ordner `~/roboter_ws_sehen` die Seite starten:
 
 ```bash
-source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh; cd ~/roboter_ws_sehen
 nohup env --default-signal=INT python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0 \
   > ~/amadeus_bilder/s2_ort.log 2>&1 < /dev/null & echo $! > ~/amadeus_bilder/s2_ort.pid
 sleep 3; cat ~/amadeus_bilder/s2_ort.log
 ```
 
-Im Log steht ein Link. Darin `<Adresse dieses Rechners>` durch die
-WLAN-Adresse des KI-Rechners ersetzen und ihn nur Christopher geben, am besten
-als QR-Code fürs Handy (gleiches WLAN):
-
-```bash
-source ~/roboter_ws_sehen/ki_sehen/umgebung/umgebung.sh; segno --compact "<fertiger Link>"
-```
+Den Link wie in S-1 fertig machen (`<Adresse dieses Rechners>` durch die
+WLAN-Adresse ersetzen) und nur Christopher geben. Ist `qrencode` installiert,
+zusätzlich als QR-Code fürs Handy: `qrencode -t ansiutf8 "<fertiger Link>"`.
 
 Sag Christopher, wie es geht:
 
@@ -353,7 +280,7 @@ Danach wartest du. Fragt Christopher nach dem Stand:
 cd ~/roboter_ws_sehen && python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht
 ```
 
-## Schritt 7: Beenden und Bericht
+## Schritt 6: Beenden und Bericht
 
 1. Nach „fertig“: beide Berichte holen.
 
@@ -376,9 +303,9 @@ cd ~/roboter_ws_sehen && python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht
    - welcher `cam_pitch` galt;
    - was nicht lief oder auffiel (Neustarts, verworfene Messungen,
      Fehlermeldungen aus `s2_sucher.log`, nur Textzeilen);
-   - was in den Schritten 1 und 2 auf welchem Rechner eingerichtet wurde;
-   - dass Kamera, Sucher und Seite beendet sind und nichts im Repository liegt
-     (`git -C ~/roboter_ws_sehen status --short` leer).
+   - dass Kamera, Sucher und Seite beendet sind, `amadeus-ki` unberührt ist
+     und nichts im Repository liegt (`git -C ~/roboter_ws_sehen status --short`
+     leer).
 
 Ist B3 nicht erfüllt, nichts verstellen und nichts wiederholen, was nicht
 in diesem Auftrag steht. Die Hinweise im Bericht gehen an Christopher; was

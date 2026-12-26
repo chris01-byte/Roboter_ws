@@ -17,11 +17,11 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `werkzeuge/ort_pruefen.py` | S-2: Seite, die den Sucher nach der Tasse fragt und den Ort mit dem Maßband vergleicht, Kriterium B3 (braucht ROS 2 und `robot_interfaces`) |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
-| `umgebung/` | die beiden Rechner für S-2 einrichten: Pixi-Umgebung mit festen Fassungen (`pixi.toml`, `pixi.lock`), `pruefen.sh` (nur nachsehen, was fehlt), `netz.sh` (Netzwerkprofil), `umgebung.sh` (vor jedem Befehl laden) |
+| `umgebung/` | auf Vorrat: KI-Rechner und Jetson von null an einrichten, falls einer neu aufgesetzt werden muss ([EINRICHTEN.md](umgebung/EINRICHTEN.md)). S-2 benutzt die Umgebung aus S-1 |
 | `probe/` | nachgestellte Mastkamera und Sucher ohne Modell, um S-2 mit echtem ROS ohne Roboter durchzuspielen |
 | `tests/` | Tests ohne Grafikkarte, ohne Netz, ohne ROS |
 | `AUFTRAG.md` | Auftrag S-1 für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
-| `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Rechner einrichten, Kamera einmessen, Sucher starten, B3 prüfen |
+| `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Kamera einmessen, Sucher starten, B3 prüfen |
 
 ## Auf dem KI-Rechner
 

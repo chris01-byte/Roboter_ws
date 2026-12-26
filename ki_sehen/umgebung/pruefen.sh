@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Nur nachsehen, was auf diesem Rechner für S-2 noch fehlt. Ändert nichts.
+# Nur nachsehen, was auf diesem Rechner für ki_sehen noch fehlt. Ändert nichts.
+# Gehört zu EINRICHTEN.md (Rechner von null an einrichten).
 #
 #   bash ki_sehen/umgebung/pruefen.sh ki-rechner
 #   bash ki_sehen/umgebung/pruefen.sh jetson
@@ -56,7 +57,7 @@ ki_rechner() {
 jetson() {
     system=$(. "$wurzel/etc/os-release" 2> /dev/null; echo "${VERSION_ID:-unbekannt}")
     if [ "$system" = 22.04 ]; then ok "Ubuntu 22.04"; else fehlt "Ubuntu 22.04 (hier: $system)"; fi
-    if [ -f "$wurzel/opt/ros/humble/setup.bash" ]; then ok "ROS 2 Humble"; else fehlt "ROS 2 Humble (Grundeinrichtung, gehört zu K-7)"; fi
+    if [ -f "$wurzel/opt/ros/humble/setup.bash" ]; then ok "ROS 2 Humble"; else fehlt "ROS 2 Humble (Grundeinrichtung)"; fi
     pakete=()
     for p in ros-humble-depthai-ros-driver ros-humble-depth-image-proc ros-humble-cv-bridge \
         ros-humble-rmw-cyclonedds-cpp python3-colcon-common-extensions python3-numpy python3-opencv; do
@@ -66,7 +67,7 @@ jetson() {
     if grep -qs 03e7 "$wurzel"/etc/udev/rules.d/*.rules "$wurzel"/lib/udev/rules.d/*.rules; then
         ok "Zugriffsregel für die OAK"
     else
-        fehlt "Zugriffsregel für die OAK (AUFTRAG_S2.md, Schritt 2)"
+        fehlt "Zugriffsregel für die OAK (EINRICHTEN.md, Abschnitt 3)"
     fi
     if da lsusb && lsusb -d 03e7: > /dev/null 2>&1; then ok "OAK am USB"; else fehlt "OAK am USB nicht zu sehen: Kabel und Strom prüfen"; fi
     if laeuft=$(pgrep -a -f 'ros2 launch|component_container|base_hardware|controller_server|colcon build'); then
@@ -81,6 +82,6 @@ jetson() {
 case $rolle in
     ki-rechner) ki_rechner ;;
     jetson) jetson ;;
-    *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 if [ "$fehlt" -eq 0 ]; then echo "Bereit: nichts fehlt."; else echo "Noch offen: $fehlt"; exit 1; fi
