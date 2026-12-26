@@ -8,7 +8,9 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 **S-2 ist freigegeben, aber noch nicht am Roboter gelaufen.** Christopher am
 24.12.2026: „S-2 freigeben“. Auf dem Jetson läuft dafür nur die Kamera, kein
-Antrieb. Christopher bereitet den Aufbau vor. Der lokale Agent
+Antrieb. **S-2 läuft nur allein:** nicht zusammen mit K-7 (braucht den Jetson)
+und nicht mit dem Modellvergleich P-1 (braucht die Grafikkarte). K-7 und P-1
+stören sich nicht. Christopher bereitet den Aufbau vor. Der lokale Agent
 richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
 Instanz des Suchers starten, mit Christopher an 4 Standplätzen je 3 Tassen
 B3 messen (Ausrichten nicht nötig). Erst
@@ -16,6 +18,19 @@ wenn B3 erfüllt ist: die gemessene Neigung als eigener Sensor-Schritt in
 `oak.launch.py` eintragen und den Dienst `amadeus-ki` auf llmdet umstellen.
 Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
 KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
+
+## 26.12.2026: Drei offene Aufträge abgeglichen, Plan für beide Roboter
+
+- **K-7** ist seit dem 25.12. auf dem Jetson beauftragt, **P-1** auf dem
+  KI-Rechner. Der Auftrag S-2 nennt jetzt beide und prüft am Anfang, ob aus S-1
+  noch alles da ist. Grund: Christopher schrieb am 26.12. in einer anderen
+  Session „Auf meinem lokalen Rechner habe ich keine Dateien mehr“. Ob er damit
+  den KI-Rechner meint, ist offen.
+- **Plan für beide Roboter:** Nach S-2 und P-1 bekommt der gemeinsame Teil ein
+  eigenes Repository (KONZEPT 14). Bis dahin bleibt alles hier.
+- Die Hauptlinie (`abe7c8e8`) ist in diesen Zweig geholt, nur Unterlagen.
+- Am Code und am Roboter ist nichts geändert. Ein Bericht zu S-2 liegt noch
+  nicht vor.
 
 ## 24.12.2026 (spät): S-2 freigegeben und mit echtem ROS durchgespielt
 

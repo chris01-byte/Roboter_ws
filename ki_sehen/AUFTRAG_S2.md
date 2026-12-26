@@ -38,6 +38,11 @@ machst du.
    Erkundung. Läuft einer, beende ihn nicht selbst: melde es Christopher und
    warte. Christopher schiebt Amadeus von Hand; dabei darf kein Fahrstart
    laufen (AGENTS.md).
+
+   **Nie gleichzeitig mit K-7.** Seit dem 25.12.2026 gibt es auf dem Jetson
+   auch den Auftrag K-7 (`docs/handkartierung/AUFTRAG.md`, dort K-6y). Baut,
+   prüft oder fährt dort gerade jemand dafür, warte, bis diese Sitzung zu Ende
+   ist. Kamera und Sucher würden seine Prüfung vor der Fahrt stören.
 2. **Du siehst keine Bilder an,** auch keine Tiefenbilder und nicht das
    Live-Bild der Seite: kein Bildbetrachter, kein Screenshot, kein
    Browser-Werkzeug auf der Seite, kein `ros2 topic echo` auf Bildthemen.
@@ -61,6 +66,18 @@ machst du.
 8. **Fragen nur, wenn nötig,** als Ja-Nein-Frage oder mit einer kurzen Wahl.
 
 ## Schritt 1: Arbeitskopie, Tests, Bau
+
+Zuerst nur nachsehen, ob aus S-1 noch alles da ist:
+
+```bash
+ls -d ~/roboter_ws ~/roboter_ws_sehen ~/.config/amadeus/cyclonedds_lotse.xml \
+  ~/.cache/huggingface/hub/models--iSEE-Laboratory--llmdet_base
+```
+
+Fehlen `~/roboter_ws`, das Netzwerkprofil, die Pixi-Umgebung oder der Zugang
+zum Jetson: anhalten und Christopher sagen, was fehlt. Nichts davon selbst neu
+aufsetzen. `~/roboter_ws_sehen` legt Punkt 1 an, und fehlende Gewichte lädt
+Schritt 4 einmalig nach (etwa 0,9 GB).
 
 1. Arbeitskopie auf den Stand von S-2 bringen:
 
@@ -179,6 +196,10 @@ Prüfung aus Schritt 2, Punkt 5 wiederholen. Für den ganzen Rest von S-2
 läuft die Kamera mit diesem Wert.
 
 ## Schritt 4: Sucher starten
+
+Vorher mit `nvidia-smi` nachsehen: Rechnet dort gerade der Modellvergleich P-1
+(`ki_auftraege/`), Christopher fragen, ob du warten sollst. Beides zugleich
+verfälscht beide Messungen.
 
 In der Umgebung aus Schritt 1 (mit `install/setup.bash`), Prozessnummer
 merken. Das Programm direkt starten, nicht mit `ros2 run`: Das gibt ein

@@ -341,12 +341,29 @@ Regeln:
   `sehen/neigung.py`; die beiden wichtigen lassen sich mit `--front-x` und
   `--kamerahoehe` ändern. Der Rest wird getrennt, wenn HomeMY an der Reihe ist.
 - Karten, Fotos und Maße wandern nie von einem Roboter zum anderen.
-- Zuerst Amadeus. HomeMY übernimmt, was dort geprüft ist, mit einem Eintrag in
-  seinem Repository (`integration/roboter_ws/TRANSFER_MANIFEST.md`; Angabe der
-  Session „KI-Integration“, hier nicht nachgesehen).
+- Zuerst Amadeus. Bis dahin bleibt alles in diesem Repository; nach HomeMY wird
+  nichts kopiert.
 
-Offen für HomeMY: Kamerahöhe und Neigung, ROS-Fassung (Amadeus: Humble) und
-wie seine Fahrsoftware ein Ziel annimmt.
+**Wohin der gemeinsame Teil umzieht** (Plan der Session „HomeMY Roboter
+Fahrsimulation“, dort von Christopher am 26.12.2026 freigegeben: „Ja, du hast
+die Freigabe von mir, den Plan, den du erstellt hast, durchzuführen.“):
+
+1. Nach K-7 kommt zuerst die Hauptlinie nach `main` (PR 108), dann
+   `claude/ki-auftraege`, dann dieser Zweig, immer als Merge-Commit. Das macht
+   die Session „Amadeus_Cloud“.
+2. Nach S-2 und dem Modellvergleich P-1 ziehen „Gegenstände finden“ und
+   „Aufträge in Worten“ in ein gemeinsames Repository um, wie beim Arm. Jeder
+   Roboter bindet es in einer festen Version ein.
+
+**Über HomeMY bekannt** (Angaben derselben Session, hier nicht geprüft):
+
+- Kamera oben am Roboter, laut CAD etwa 1,24 bis 1,33 m über dem Boden. Die
+  Neigung stellt Christopher von Hand ein; gemessen wird sie dann wie in S-2.
+- ROS 2 Jazzy (Amadeus: Humble).
+- Seine Fahrsoftware nimmt Ziele als Auftrag an (`go_to_room`, `go_to_table`).
+
+Vor dem Umzug zu lösen: `semantic_perception` braucht heute `robot_interfaces`,
+das Nachrichtenpaket von Amadeus.
 
 ## 15. Aufteilung und Schnittstelle mit `ki_auftraege/`
 
