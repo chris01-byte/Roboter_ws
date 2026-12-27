@@ -6,6 +6,7 @@ Werkzeug misst eine Weile lang nur lesend
 
 - wie viele Kerne belegt sind und welche Programme sie brauchen (``/proc``),
 - Temperatur und freien Speicher,
+- wie viele Netzpakete verloren gingen, weil ein Empfangspuffer voll war,
 - ob wichtige Meldungen pünktlich kommen: die längste Lücke je Thema gegen
   eine Frist, ab der die Fahrsoftware anhält.
 
@@ -56,6 +57,8 @@ def programm_name(befehl: Sequence[str], kurz: str) -> str:
         return kurz
     erstes = os.path.basename(befehl[0])
     if erstes.startswith('python'):
+        if '-c' in befehl[1:3]:
+            return 'python -c'
         skript = next((t for t in befehl[1:] if not t.startswith('-')), None)
         return os.path.basename(skript) if skript else erstes
     return erstes or kurz
@@ -102,6 +105,16 @@ def temperatur_c(waerme: Path = Path('/sys/class/thermal')) -> Optional[float]:
     return max(werte) if werte else None
 
 
+def udp_verworfen(proc: Path = Path('/proc')) -> Optional[int]:
+    """UDP-Pakete, für die im Empfangspuffer kein Platz war, seit dem Einschalten."""
+    try:
+        zeilen = [z.split() for z in (proc / 'net' / 'snmp').read_text(encoding='utf-8').splitlines()
+                  if z.startswith('Udp:')]
+        return int(dict(zip(*zeilen[:2]))['RcvbufErrors'])
+    except (OSError, KeyError, ValueError, TypeError):
+        return None
+
+
 def messen(sekunden: float, proc: Path = Path('/proc'), waerme: Path = Path('/sys/class/thermal'),
            schlafen: Callable[[float], None] = time.sleep, uhr: Callable[[], float] = time.monotonic,
            takte_je_s: Optional[int] = None) -> dict:
@@ -110,6 +123,7 @@ def messen(sekunden: float, proc: Path = Path('/proc'), waerme: Path = Path('/sy
     kerne = sum(1 for z in (proc / 'stat').read_text(encoding='utf-8').splitlines() if re.match(r'cpu\d', z))
     beginn, anfang, vorher = uhr(), prozesse(proc), kerne_takte(proc)
     start, spitze, warm, frei, letzter = vorher, 0.0, [], [], anfang
+    pakete = udp_verworfen(proc)
     summe: Dict[str, int] = {}
     while True:
         rest = sekunden - (uhr() - beginn)
@@ -127,10 +141,12 @@ def messen(sekunden: float, proc: Path = Path('/proc'), waerme: Path = Path('/sy
         frei.append(speicher_frei_mb(proc))
     dauer = max(uhr() - beginn, 1e-6)
     warm, frei = [w for w in warm if w is not None], [f for f in frei if f is not None]
+    pakete = None if pakete is None else udp_verworfen(proc) - pakete
     je = sorted(((n, t / takte_je_s / dauer) for n, t in summe.items()), key=lambda x: (-x[1], x[0]))
     return {'sekunden': round(dauer, 1), 'kerne': kerne,
             'belegt': kerne * (vorher[0] - start[0]) / max(vorher[1] - start[1], 1), 'spitze': spitze,
             'temperatur_c': max(warm) if warm else None, 'frei_mb': min(frei) if frei else None,
+            'udp_verworfen': pakete,
             'programme': [[n, round(k, 3)] for n, k in je[:PROGRAMME] if k >= 0.005]}
 
 
@@ -217,6 +233,8 @@ def _zeile(name: str, p: dict, erste: Optional[dict]) -> List[str]:
         kopf += f'; {de(p["temperatur_c"], 0)} °C'
     if p.get('frei_mb') is not None:
         kopf += f'; {p["frei_mb"]} MB frei'
+    if p.get('udp_verworfen') is not None:
+        kopf += f'; {p["udp_verworfen"]} Netzpakete verworfen'
     zeilen = [kopf]
     for thema, s in p.get('themen', {}).items():
         if not s['anzahl']:

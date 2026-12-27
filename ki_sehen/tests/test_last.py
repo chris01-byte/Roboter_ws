@@ -30,6 +30,10 @@ class Rechner:
             takte = int(kerne * self.t * self.takte)
             (ordner / 'stat').write_text(f'{pid} (ein (Name)) S ' + '0 ' * 10 + f'{takte} 0 0 0', encoding='utf-8')
             (ordner / 'cmdline').write_bytes(b'\0'.join(t.encode() for t in befehl) + b'\0')
+        (self.proc / 'net').mkdir(exist_ok=True)
+        (self.proc / 'net' / 'snmp').write_text(
+            'Ip: Forwarding\nIp: 1\nUdp: InDatagrams NoPorts InErrors OutDatagrams RcvbufErrors\n'
+            f'Udp: 9 0 0 9 {100 + int(3 * self.t)}\nUdpLite: InDatagrams\nUdpLite: 0\n', encoding='utf-8')
         zone = self.waerme / 'thermal_zone0'
         zone.mkdir(parents=True, exist_ok=True)
         (zone / 'temp').write_text(str(int(self.heiss * 1000)), encoding='utf-8')
@@ -52,6 +56,7 @@ class Last(hilfe.MitOrdner):
         e = r.messen(60)
         self.assertEqual((e['sekunden'], e['kerne'], e['temperatur_c'], e['frei_mb']), (60.0, 2, 60.0, 2000))
         self.assertAlmostEqual(e['belegt'], 1.0, places=2)
+        self.assertEqual(e['udp_verworfen'], 180)
         self.assertEqual({n: round(k, 2) for n, k in e['programme']}, {'amcl': 0.5, 'tor.py': 0.5})
 
     def test_programm_startet_und_endet_mittendrin(self):
@@ -73,6 +78,7 @@ class Last(hilfe.MitOrdner):
         self.assertEqual(last.programm_name(['/usr/bin/python3', 'x.py', '-r', '__node:=/ns/such'], 'python3'), 'such')
         self.assertEqual(last.programm_name(['python3.10', '-u', '/a/b.py'], 'python3'), 'b.py')
         self.assertEqual(last.programm_name([], 'kworker'), 'kworker')
+        self.assertEqual(last.programm_name(['python3', '-c', 'from multiprocessing.spawn import x'], 'python3'), 'python -c')
 
 
 class Puenktlich(unittest.TestCase):
@@ -103,7 +109,7 @@ class Werkzeug(hilfe.MitOrdner):
         with redirect_stdout(aus), redirect_stderr(fehler):
             code = last.main([*argumente, '--ablage', str(self.ordner / 'last.json')], horchen=horchen,
                              last=lambda s: {'sekunden': s, 'kerne': 6, 'belegt': belegt, 'spitze': belegt + 1,
-                                             'temperatur_c': warm, 'frei_mb': frei, 'programme': [['amcl', 0.4]]})
+                                             'temperatur_c': warm, 'frei_mb': frei, 'udp_verworfen': 7, 'programme': [['amcl', 0.4]]})
         return code, aus.getvalue(), fehler.getvalue()
 
     def test_phasen_gegen_die_erste(self):
@@ -119,6 +125,7 @@ class Werkzeug(hilfe.MitOrdner):
         text = self.lauf('--bericht')[1]
         self.assertIn('Phase A „allein“ (120 s): 2,0 von 6 Kernen belegt', text)
         self.assertIn('längste Lücke 0,10 s (Frist 0,18) pünktlich', text)
+        self.assertIn('7 Netzpakete verworfen', text)
         self.assertEqual(list(json.loads((self.ordner / 'last.json').read_text(encoding='utf-8'))['phasen']), ['A', 'B'])
 
     def test_falsche_angaben(self):

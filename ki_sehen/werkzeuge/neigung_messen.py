@@ -3,9 +3,8 @@
 
 Amadeus steht still auf ebenem Boden. Vor ihm ist ein Streifen Boden frei,
 etwa 1 m breit und von 1,5 bis 3 m vor der Front; Möbel daneben stören nicht.
-Das Werkzeug liest einige Tiefenbilder der Bildweitergabe
-(``/oak/semantic/depth/compressed`` und ``/oak/semantic/camera_info``),
-sucht darin die Bodenebene und gibt Neigung, Rollwinkel und Kamerahöhe aus.
+Das Werkzeug liest einige Tiefenbilder der Mastkamera
+(``/oak/stereo/image_raw/compressed`` und ``/oak/rgb/camera_info``), sucht darin die Bodenebene und gibt Neigung, Rollwinkel und Kamerahöhe aus.
 
 Tiefe und Kenndaten müssen aus Sicht derselben Kamera kommen. Die OAK rechnet
 die Tiefe wahlweise für die Farbkamera oder für eine Seitenkamera; mit fremden
@@ -45,16 +44,16 @@ sys.path.insert(0, str(ORDNER))
 from sehen.bildsatz import im_repository  # noqa: E402
 from sehen.neigung import (CAM_PITCH_EINGETRAGEN, KAMERAHOEHE_M, bericht, ein_bild,  # noqa: E402
                            tiefe_massstab, zusammenfassen)
-from sehen.ros import im_hintergrund  # noqa: E402
+from sehen.ros import KENNDATEN, TIEFE, im_hintergrund  # noqa: E402
 
-TIEFE_THEMA = '/oak/semantic/depth/compressed'
-INFO_THEMA = '/oak/semantic/camera_info'
+TIEFE_THEMA = TIEFE
+INFO_THEMA = KENNDATEN
 STANDARD_ABLAGE = Path('~/amadeus_bilder/s2_neigung.json')
 STANDARD_BILDER = 10
 
 
 def tiefe_aus_png(daten: bytes):
-    """16-bit-PNG der Weitergabe (Millimeter) -> numpy-Feld."""
+    """16-bit-PNG der Kamera (Millimeter) -> numpy-Feld."""
     import cv2
     import numpy as np
 
@@ -194,7 +193,7 @@ def main(argv=None, sammeln: Optional[Callable[[Sammler, float], None]] = None) 
         return 2
     if sammler.k is None:
         print(f'Fehler: Keine Kameradaten von {INFO_THEMA}. Läuft die Kamera auf dem Jetson, '
-              'und kommt die Weitergabe hier an?', file=sys.stderr)
+              'mit dem Profil oak_sehen.yaml, und kommen ihre Bilder hier an?', file=sys.stderr)
         return 2
     if sammler.fremd:
         print(f'Fehler: Die Tiefenbilder kommen aus Sicht einer anderen Kamera ({sammler.fremd}) als die '

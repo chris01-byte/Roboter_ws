@@ -1,26 +1,46 @@
-"""Befehle im Auftrag S-2, die von Dateien an anderer Stelle abhängen."""
-import re
-import subprocess
+"""Das Kameraprofil dieser Linie: was es von dem der Fahrsoftware unterscheidet, und dass Sucher
+und Werkzeuge genau die Themen lesen, die der Treiber damit schickt."""
+import copy
 import unittest
 
 from hilfe import ORDNER
 
-PROFIL = ORDNER.parent / 'src' / 'robot_bringup' / 'config' / 'oak_params_slam.yaml'
+import aufnehmen
+from sehen import ros
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+PROFIL = ORDNER / 'kamera' / 'oak_sehen.yaml'
+FAHRSOFTWARE = ORDNER.parent / 'src' / 'robot_bringup' / 'config' / 'oak_params_slam.yaml'
+SUCHER = ORDNER.parent / 'src' / 'semantic_perception' / 'config' / 'semantic_perception_s2_params.yaml'
 
 
+def oak(pfad):
+    return yaml.safe_load(pfad.read_text(encoding='utf-8'))['/oak']['ros__parameters']
+
+
+@unittest.skipIf(yaml is None, 'PyYAML fehlt')
 class Kameraprofil(unittest.TestCase):
 
-    def test_genau_eine_zeile_anders(self):
-        """Schritt 2: Die OAK soll die Tiefe für die Farbkamera (0) rechnen, sonst bleibt alles gleich."""
-        auftrag = (ORDNER / 'AUFTRAG_S2.md').read_text(encoding='utf-8')
-        ersetzung = re.search(r"sed '(s/[^']+/)' \"\$VORLAGE\"", auftrag).group(1)
-        neu = subprocess.run(['sed', ersetzung, str(PROFIL)], check=True, stdout=subprocess.PIPE, text=True,
-                             encoding='utf-8').stdout.splitlines()
-        alt = PROFIL.read_text(encoding='utf-8').splitlines()
-        anders = [(a.strip(), n.strip()) for a, n in zip(alt, neu) if a != n]
-        self.assertEqual(anders, [('i_board_socket_id: 2', 'i_board_socket_id: 0')],
-                         'Ist die Datei der Fahrsoftware berichtigt, braucht S-2 kein eigenes Profil mehr')
-        self.assertEqual(len(alt), len(neu))
+    def test_nur_die_beschriebenen_unterschiede(self):
+        soll = copy.deepcopy(oak(FAHRSOFTWARE))
+        soll['stereo']['i_board_socket_id'] = 0             # Tiefe aus Sicht der Farbkamera
+        for linse in ('rgb', 'left', 'right'):
+            soll[linse]['i_fps'] = 5.0
+        ist = oak(PROFIL)
+        klein = ist.pop('oak')
+        self.assertEqual(ist, soll)
+        self.assertEqual(klein['stereo']['image_raw'], {'format': 'png', 'png_level': 1}, 'JPEG zerstört die Tiefe')
+        self.assertEqual(klein['rgb']['image_raw'], {'format': 'jpeg', 'jpeg_quality': 80}, 'wie die Fotos aus S-1')
+
+    def test_alle_lesen_dieselben_themen(self):
+        sucher = yaml.safe_load(SUCHER.read_text(encoding='utf-8'))['/**']['ros__parameters']
+        self.assertEqual((sucher['rgb_topic'], sucher['depth_topic'], sucher['camera_info_topic']),
+                         (ros.FARBE, ros.TIEFE, ros.KENNDATEN))
+        self.assertEqual(aufnehmen.STANDARD_THEMA, ros.FARBE)
 
 
 if __name__ == '__main__':

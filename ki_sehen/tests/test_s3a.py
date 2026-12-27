@@ -67,7 +67,7 @@ class S3a(MitOrdner):
         lauf = subprocess.run(
             ['bash', str(SKRIPT), *angaben], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
             env={'PATH': os.environ['PATH'], 'HOME': str(self.heim), 'PROTOKOLL': str(self.protokoll), 'S3A_BAU': 'HEAD',
-                 'S3A_SEKUNDEN': '1', 'S3A_HOCHFAHREN': '1', 'S3A_PAUSE': '0', 'S3A_VORLAUF': '0', **umgebung})
+                 'ROS_DOMAIN_ID': '42', 'RMW_IMPLEMENTATION': 'x', 'CYCLONEDDS_URI': 'x', 'S3A_SEKUNDEN': '1', 'S3A_HOCHFAHREN': '1', 'S3A_PAUSE': '0', 'S3A_VORLAUF': '0', **umgebung})
         return lauf.returncode, lauf.stdout
 
     def aufrufe(self):
@@ -79,6 +79,10 @@ class S3a(MitOrdner):
         code, aus = self.lauf('vorher', AMENT_PREFIX_PATH='/home/p/roboter_ws/install/x:/opt/ros/humble')
         self.assertEqual(code, 3)
         self.assertIn('frische Shell', aus)
+        for name in ('ROS_DOMAIN_ID', 'RMW_IMPLEMENTATION', 'CYCLONEDDS_URI'):
+            code, aus = self.lauf('vorher', **{name: ''})
+            self.assertEqual(code, 3)
+            self.assertIn(f'{name} ist nicht gesetzt', aus)
         (self.stand / 'src' / 'datei').write_text('2', encoding='utf-8')
         code, aus = self.lauf('vorher')
         self.assertEqual(code, 3)

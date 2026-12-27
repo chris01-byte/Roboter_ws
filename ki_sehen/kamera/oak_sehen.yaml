@@ -1,0 +1,62 @@
+# =====================================================================
+#  oak_sehen.yaml  -  OAK-Profil der Linie „Gegenstände finden“ (ki_sehen)
+# =====================================================================
+#  Für oak.launch.py, ohne Punktwolke, Entzerrer und Bildweitergabe:
+#    ros2 launch robot_bringup oak.launch.py pointcloud:=false \
+#      semantic_relay:=false external_rectifier:=false params_file:=<diese Datei>
+#
+#  Der Treiber verkleinert die Bilder selbst und schickt sie nur, wenn jemand
+#  zuhört. Der Sucher auf dem KI-Rechner liest sie direkt:
+#    /oak/rgb/image_raw/compressed      JPEG
+#    /oak/stereo/image_raw/compressed   16-Bit-PNG in mm, verlustfrei
+#    /oak/rgb/camera_info
+#
+#  WARUM NICHT MEHR ÜBER semantic_stream_relay: Die Weitergabe holt sich die
+#  rohen Bilder über das Netz des Jetson. Ein Farbbild hat 691 kB, der
+#  Empfangspuffer 212 kB (net.core.rmem_max). Neben der Fahrsoftware ging
+#  darum fast jedes Bild verloren (S-3a, 27.12.2026: 7 von 7 Starts).
+#
+#  Unterschiede zu robot_bringup/config/oak_params_slam.yaml:
+#    * stereo.i_board_socket_id 0 statt 2: Tiefe aus Sicht der Farbkamera
+#    * 5 statt 10 Bilder je Sekunde
+#    * der Block „oak“ am Ende: Format der verkleinerten Bilder
+# =====================================================================
+/oak:
+  ros__parameters:
+    camera:
+      i_nn_type: none
+      i_enable_imu: true
+
+    left:
+      i_fps: 5.0
+    right:
+      i_fps: 5.0
+
+    stereo:
+      i_align_depth: true
+      i_board_socket_id: 0         # 0 = Farbkamera, 2 = rechte Seitenkamera
+      i_subpixel: true
+      i_depth_preset: HIGH_ACCURACY
+      i_enable_speckle_filter: true
+      i_width: 640
+      i_height: 360
+
+    rgb:
+      i_fps: 5.0
+      i_set_isp_scale: true        # 1920 x 1080 / 3 = 640 x 360
+      i_isp_num: 1
+      i_isp_den: 3
+      i_width: 640
+      i_height: 360
+
+    # Einstellungen von compressed_image_transport; ihr Name ist das Thema
+    # /oak/rgb/image_raw bzw. /oak/stereo/image_raw mit Punkten.
+    oak:
+      rgb:
+        image_raw:
+          format: jpeg
+          jpeg_quality: 80
+      stereo:
+        image_raw:
+          format: png              # JPEG würde die Tiefe zerstören
+          png_level: 1

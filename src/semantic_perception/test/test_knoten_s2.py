@@ -279,7 +279,9 @@ class ParameterS2(unittest.TestCase):
         self.assertEqual(self.p['global_frame'], 'base_link')
         self.assertEqual(self.p['depth_mode'], 'flaeche')
         self.assertTrue(self.p['compressed_input'])
-        self.assertEqual(self.p['rgb_topic'], '/oak/semantic/rgb/compressed')
+        self.assertEqual((self.p['rgb_topic'], self.p['depth_topic'], self.p['camera_info_topic']),
+                         ('/oak/rgb/image_raw/compressed', '/oak/stereo/image_raw/compressed',
+                          '/oak/rgb/camera_info'), 'direkt vom Kameratreiber, ohne Weitergabe (S-3a)')
         self.assertIn(self.p['depth_mode'], knoten.TIEFEN_ARTEN)
 
 

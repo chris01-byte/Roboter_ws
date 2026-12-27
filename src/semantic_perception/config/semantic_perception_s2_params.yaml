@@ -1,5 +1,5 @@
 # =====================================================================
-#  semantic_perception_s2_params.yaml  -  Stufe S-2 der Linie ki_sehen
+#  semantic_perception_s2_params.yaml  -  Sucher der Linie ki_sehen (seit S-2)
 # ---------------------------------------------------------------------
 #  Zweite Instanz des Knotens fuer die Probe im Stand (Ort gegen Massband,
 #  ki_sehen/AUFTRAG_S2.md). Laeuft NEBEN dem Dienst amadeus-ki und stoert
@@ -23,10 +23,14 @@
     text_threshold: 0.25
     service_name: "/ki_sehen/get_object_pose"
 
+    # Direkt vom Kameratreiber (Profil ki_sehen/kamera/oak_sehen.yaml), der
+    # seine Bilder selbst verkleinert. Nicht mehr ueber semantic_stream_relay:
+    # Neben der Fahrsoftware gingen dort auf dem Jetson fast alle Bilder
+    # verloren (S-3a, 27.12.2026).
     compressed_input: true
-    rgb_topic: "/oak/semantic/rgb/compressed"
-    depth_topic: "/oak/semantic/depth/compressed"
-    camera_info_topic: "/oak/semantic/camera_info"
+    rgb_topic: "/oak/rgb/image_raw/compressed"
+    depth_topic: "/oak/stereo/image_raw/compressed"
+    camera_info_topic: "/oak/rgb/camera_info"
     global_frame: "base_link"
     camera_frame: "oak_rgb_camera_optical_frame"
     # Massstab der Tiefe, ein Wert DIESER Kamera (Amadeus), kein Wert der

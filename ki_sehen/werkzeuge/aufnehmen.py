@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Fotos der Mastkamera aufnehmen (Stufe S-1), auf dem KI-Rechner.
 
-Speichert Bilder genau so, wie der Sucher sie bekommt: das JPEG, das die
-Bildweitergabe des Jetson 2-mal je Sekunde schickt
-(``/oak/semantic/rgb/compressed``). Dafür muss auf dem Jetson nur die Kamera
-laufen; kein Antrieb, keine Fahrt.
+Speichert Bilder genau so, wie der Sucher sie bekommt: das JPEG, das der
+Kameratreiber auf dem Jetson 5-mal je Sekunde schickt
+(``/oak/rgb/image_raw/compressed``). Dafür muss auf dem Jetson nur die Kamera
+laufen (Profil ``ki_sehen/kamera/oak_sehen.yaml``); kein Antrieb, keine Fahrt.
 
 Ohne weitere Angabe startet eine Seite für den Browser, auch fürs Handy:
 Live-Bild der Kamera, der Fotoplan je Platz und ein großer Knopf mit
@@ -54,7 +54,7 @@ from sehen.ros import im_hintergrund  # noqa: E402
 from sehen.seite import (Abgelehnt, Grundbearbeiter, adresse_fuer_menschen, neuer_schluessel,  # noqa: E402
                          schluessel_passt)
 
-STANDARD_THEMA = '/oak/semantic/rgb/compressed'
+STANDARD_THEMA = '/oak/rgb/image_raw/compressed'     # wie sehen/ros.py: FARBE
 STANDARD_PORT = 8771
 MAX_ALTER_S = 2.0            # wie max_input_age_s im Knoten semantic_perception
 WARTEN_AUF_NEUES_S = 2.5     # nach dem Auslösen höchstens so lange auf ein neues Bild warten

@@ -22,7 +22,8 @@ Erkennungen, der Median geht in die Wertung.
     # Bericht aus den abgelegten Zahlen (ohne ROS)
     python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht
 
-    # Kurz nachsehen: eine Tasse, Maßband 2,96 m, ohne Seite und ohne Ablage
+    # Kurz nachsehen: eine Tasse, ohne Seite und ohne Ablage; mit Maßband 2,96 m
+    python3 ki_sehen/werkzeuge/ort_pruefen.py --einmal
     python3 ki_sehen/werkzeuge/ort_pruefen.py --einmal 2.96
 
 Abgelegt werden nur Zahlen (Vorgabe ``~/amadeus_bilder/s2_ort.json``), keine
@@ -51,14 +52,14 @@ from sehen.ort import (ABSTAND_MARKEN_M, FRONT_X_M, MARKEN, STANDARD_PLAETZE, Ab
                        Messung, Probe, abstand_pruefen, auswerten, bericht, de, grenze_m, hinweise, laden,
                        marke_name, messung_aus_proben, plaetze_lesen, proben_sammeln, speichern,
                        zahl_lesen)
-from sehen.ros import im_hintergrund  # noqa: E402
+from sehen.ros import FARBE, im_hintergrund  # noqa: E402
 from sehen.seite import (Abgelehnt, Grundbearbeiter, adresse_fuer_menschen, neuer_schluessel,  # noqa: E402
                          schluessel_passt)
 
 STANDARD_DIENST = '/ki_sehen/get_object_pose'
 STANDARD_KLASSE = 'Tasse'
 STANDARD_RAHMEN = 'base_link'
-STANDARD_BILD = '/oak/semantic/rgb/compressed'
+STANDARD_BILD = FARBE
 STANDARD_ABLAGE = Path('~/amadeus_bilder/s2_ort.json')
 STANDARD_PORT = 8772
 PROBEN_JE_STELLE = 5
@@ -358,15 +359,19 @@ def ros_starten(eingang: Eingang, dienst_name: str = STANDARD_DIENST, klasse: st
     return RosDienst(), beenden
 
 
-def einmal(dienst: Dienst, mass: float, front_x: float = FRONT_X_M, frist_s: float = FRIST_S,
+def einmal(dienst: Dienst, mass: Optional[float], front_x: float = FRONT_X_M, frist_s: float = FRIST_S,
            sammeln: Callable[..., list] = proben_sammeln, wanduhr: Callable[[], float] = time.time) -> int:
-    """Eine Tasse gegen ein Maß, ohne Seite: Entfernung drucken, 0 heißt in der Grenze."""
+    """Eine Tasse ohne Seite: Entfernung drucken. 0 heißt gefunden, mit Maß auch in der Grenze."""
     messung = messung_aus_proben(0, 0, sammeln(dienst.frage, wanduhr(), anzahl=PROBEN_JE_STELLE, frist_s=frist_s))
     if messung is None:
         print(f'Keine Tasse gemessen (weniger als 3 frische Erkennungen in {frist_s:g} s). '
               f'{dienst.meldung or "Steht sie ganz im Bild?"}', file=sys.stderr)
         return 1
-    entfernung, grenze = messung.entfernung(front_x), grenze_m(mass)
+    entfernung = messung.entfernung(front_x)
+    if mass is None:
+        print(f'Tasse gefunden, {de(entfernung)} m von der Gehäusefront (ohne Maßband).')
+        return 0
+    grenze = grenze_m(mass)
     ok = abs(entfernung - mass) <= grenze + 1e-9
     print(f'Tasse {de(entfernung)} m von der Gehäusefront, Maßband {de(mass)} m, Abweichung '
           f'{de(100 * (entfernung - mass), 1)} cm, Grenze {de(100 * grenze, 0)} cm: {"passt" if ok else "PASST NICHT"}')
@@ -390,14 +395,15 @@ def main(argv=None) -> int:
                    help='Vorgabe 127.0.0.1 (nur dieser Rechner); 0.0.0.0 macht die Seite im WLAN erreichbar')
     p.add_argument('--port', type=int, default=STANDARD_PORT)
     p.add_argument('--bericht', action='store_true', help='nur den Bericht aus der Ablage zeigen (ohne ROS)')
-    p.add_argument('--einmal', metavar='MASS', help='eine Tasse gegen dieses Maß in m messen, ohne Seite')
+    p.add_argument('--einmal', metavar='MASS', nargs='?', const='',
+                   help='eine Tasse ohne Seite messen, auf Wunsch gegen dieses Maß in m')
     p.add_argument('--gespraechig', action='store_true', help='jede Anfrage an die Seite melden')
     a = p.parse_args(argv)
     ablage = Path(a.ablage).expanduser()
     try:
         ablage_pruefen(ablage)
         plaetze = plaetze_lesen(a.plaetze)
-        mass = None if a.einmal is None else abstand_pruefen(zahl_lesen(a.einmal, 'Maß'))
+        mass = abstand_pruefen(zahl_lesen(a.einmal, 'Maß')) if a.einmal else None
         if not 0.0 <= a.front_x <= 1.0:
             raise ValueError('--front-x: 0 bis 1 m erwartet')
         if not 0.1 <= a.abstand_marken <= 1.0:
@@ -422,7 +428,7 @@ def main(argv=None) -> int:
               'des KI-Rechners starten, in der robot_interfaces gebaut ist.', file=sys.stderr)
         return 2
     try:
-        if mass is not None:
+        if a.einmal is not None:
             ende = time.monotonic() + 10.0
             while not dienst.bereit() and time.monotonic() < ende:
                 time.sleep(0.2)

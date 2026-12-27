@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Nachgestellte Mastkamera für eine Probe ohne Roboter (braucht ROS 2, numpy).
 
-Sendet rohe Bilder unter denselben Namen wie der Treiber der OAK. Alles
-dahinter (Bildweitergabe, Sucher, Werkzeuge) ist die echte Software. Die Szene
+Sendet wie der Treiber der OAK mit ``kamera/oak_sehen.yaml``: roh und
+verkleinert (JPEG, 16-Bit-PNG), jede Form nur, wenn jemand zuhört. Alles
+dahinter (Sucher, Werkzeuge) ist die echte Software. Die Szene
 ist erfunden: Boden, Wand, ein Tisch, darauf ein roter Zylinder als Tasse. Die
 Tiefe rauscht wie bei der OAK und hat Lücken.
 
@@ -111,31 +112,42 @@ def main():
     from rclpy.executors import ExternalShutdownException
     from rclpy.node import Node
     from rclpy.qos import qos_profile_sensor_data
-    from sensor_msgs.msg import CameraInfo, Image
+    from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 
     class Kamera(Node):
         def __init__(self, datei):
             super().__init__('oak_probe')
             self.datei, self.text, self.zufall = Path(datei), None, np.random.default_rng(3)
-            self.farbbild = self.create_publisher(Image, '/oak/rgb/image_raw', qos_profile_sensor_data)
-            self.tiefenbild = self.create_publisher(Image, '/oak/stereo/image_raw', qos_profile_sensor_data)
+            self.bilder = {(linse, art): self.create_publisher(typ, f'/oak/{linse}/image_raw{ende}', 10)
+                           for linse in ('rgb', 'stereo')
+                           for art, typ, ende in (('roh', Image, ''), ('klein', CompressedImage, '/compressed'))}
             self.angaben = self.create_publisher(CameraInfo, '/oak/rgb/camera_info', qos_profile_sensor_data)
             self.angaben_tiefe = self.create_publisher(CameraInfo, '/oak/stereo/camera_info', qos_profile_sensor_data)
-            self.create_timer(0.1, self.senden)
+            self.create_timer(0.2, self.senden)
 
         def kopf(self, nachricht, stempel, linse='rgb'):
             nachricht.header.frame_id = f'oak_{linse}_camera_optical_frame'
             nachricht.header.stamp = stempel.to_msg()
-            nachricht.width, nachricht.height = BREITE, HOEHE
             return nachricht
 
-        def bild(self, sender, feld, kodierung, bytes_je_punkt, stempel, linse='rgb'):
-            m = self.kopf(Image(), stempel, linse)
-            m.encoding, m.step, m.data = kodierung, BREITE * bytes_je_punkt, feld.tobytes()
-            sender.publish(m)
+        def bild(self, name, feld, kodierung, bytes_je_punkt, stempel, linse='rgb'):
+            if self.bilder[name, 'roh'].get_subscription_count():
+                m = self.kopf(Image(), stempel, linse)
+                m.width, m.height = BREITE, HOEHE
+                m.encoding, m.step, m.data = kodierung, BREITE * bytes_je_punkt, feld.tobytes()
+                self.bilder[name, 'roh'].publish(m)
+            if self.bilder[name, 'klein'].get_subscription_count():
+                import cv2
+                m = self.kopf(CompressedImage(), stempel, linse)
+                m.format, endung, wie = (('bgr8; jpeg compressed bgr8', '.jpg', [cv2.IMWRITE_JPEG_QUALITY, 80])
+                                         if name == 'rgb' else
+                                         ('16UC1; png compressed ', '.png', [cv2.IMWRITE_PNG_COMPRESSION, 1]))
+                m.data = cv2.imencode(endung, feld, wie)[1].tobytes()
+                self.bilder[name, 'klein'].publish(m)
 
         def kenndaten(self, sender, fx, stempel, linse='rgb'):
             m = self.kopf(CameraInfo(), stempel, linse)
+            m.width, m.height = BREITE, HOEHE
             m.k = [fx, 0.0, CX, 0.0, fx, CY, 0.0, 0.0, 1.0]
             sender.publish(m)
 
@@ -156,8 +168,8 @@ def main():
             linse = 'right' if self.rechts else 'rgb'
             self.kenndaten(self.angaben, FX, jetzt)
             self.kenndaten(self.angaben_tiefe, RECHTS_FX if self.rechts else FX, spaeter, linse)
-            self.bild(self.farbbild, self.farbe, 'bgr8', 3, jetzt)
-            self.bild(self.tiefenbild, np.clip(z * 1000, 0, 65000).astype('<u2'), '16UC1', 2, spaeter, linse)
+            self.bild('rgb', self.farbe, 'bgr8', 3, jetzt)
+            self.bild('stereo', np.clip(z * 1000, 0, 65000).astype('<u2'), '16UC1', 2, spaeter, linse)
 
     rclpy.init()
     knoten = Kamera(sys.argv[1])

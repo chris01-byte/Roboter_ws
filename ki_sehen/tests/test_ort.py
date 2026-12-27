@@ -285,6 +285,10 @@ class Einmal(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('Abweichung -6,0 cm, Grenze 5 cm: PASST NICHT', aus)
 
+    def test_ohne_massband_genuegt_gefunden(self):
+        code, aus, _ = self.lauf(2.04, None)
+        self.assertEqual((code, aus), (0, 'Tasse gefunden, 2,04 m von der Gehäusefront (ohne Maßband).\n'))
+
     def test_ohne_erkennung(self):
         code, aus, fehler = self.lauf(1.5, 1.5, antwortet=False)
         self.assertEqual((code, aus), (1, ''))

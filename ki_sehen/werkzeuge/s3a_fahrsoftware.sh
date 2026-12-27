@@ -44,6 +44,9 @@ laden() {
     mkdir -p "$D" && cd "$STAND" || exit 3
     # shellcheck disable=SC1090
     source "$UMGEBUNG"
+    local v
+    for v in ROS_DOMAIN_ID RMW_IMPLEMENTATION CYCLONEDDS_URI; do    # sonst misst man ins Leere (S-3a, D2)
+        [ -n "${!v:-}" ] || ablehnen "$v ist nicht gesetzt; über SSH wird die .bashrc nicht geladen"; done
 }
 
 laeuft() {                                # der eigene Start, an seiner Befehlszeile erkannt
