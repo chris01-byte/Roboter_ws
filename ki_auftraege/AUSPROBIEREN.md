@@ -10,7 +10,8 @@ Wohnung auf der Karte. Der echte Amadeus bleibt aus.
    und danach auf „Fahren“                 2. ein gespielter Amadeus fährt als Punkt
 ```
 
-Vorher sollte die Nachmessung ([AUFTRAG.md](AUFTRAG.md)) gut ausgegangen sein.
+Die KI ist dafür gemessen: 98 % der Testsätze versteht sie richtig
+([STATUS.md](STATUS.md), 27.12.2026).
 
 ## 1. Die neue App aufs iPhone (am Mac, einmal)
 

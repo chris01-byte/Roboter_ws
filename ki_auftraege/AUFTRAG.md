@@ -1,5 +1,8 @@
 # Auftrag P-1b: Versteht `qwen3.5:9b` die Aufträge jetzt besser?
 
+**Erledigt am 27.12.2026:** 439 von 448 Antworten richtig, alle Kriterien erfüllt
+([STATUS.md](STATUS.md)). Als Nächstes: [AUSPROBIEREN.md](AUSPROBIEREN.md).
+
 Für den lokalen KI-Agenten auf dem KI-Rechner. Festgehalten am 27.12.2026,
 nachdem Christopher `qwen3.5:9b` gewählt hat. Hintergrund:
 [KONZEPT.md](KONZEPT.md), Abschnitte 6.1 und 8. Der Modellvergleich P-1 ist

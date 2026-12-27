@@ -27,7 +27,7 @@ Handkartierung (`docs/handkartierung/AUFTRAG.md`).
 | `auftrag/namensprobe.py` | Welcher beschriftete Raum ist gemeint? Sonst Rückfrage (fester Code, keine KI) |
 | `auftrag/planen.py` | Aus den Orten der nächste Schritt: Vorschlag, Rückfrage, fertig oder geht nicht (keine KI) |
 | `auftrag/entscheider.py` | Der Ablauf: feste Regeln, Modell (ein zweiter Versuch), Plan, Rückfall |
-| `AUFTRAG.md` | Auftrag für den lokalen KI-Agenten auf dem KI-Rechner (heute: nachmessen, P-1b) |
+| `AUFTRAG.md` | Auftrag für den lokalen KI-Agenten auf dem KI-Rechner (zuletzt: nachmessen, P-1b, erledigt am 27.12.2026) |
 | `faelle/fallsatz.json` | 224 Fälle auf 22 erfundenen Wohnungen mit den erlaubten Antworten |
 | `werkzeuge/modelle_vergleichen.py` | Alle passenden Modelle in Ollama messen, ein Bericht mit Empfehlung |
 | `werkzeuge/fallsatz_auswerten.py` | Ein Modell am Fallsatz messen, jede Antwort einzeln (Kriterien K1 bis K6, Antwortzeit, Kosten; auch Claude) |

@@ -2,7 +2,7 @@
 
 **Entwurf 0.4 · 27.12.2026 · Stufe P-1 am KI-Rechner gemessen, Modell gewählt.
 Seitdem versteht die KI nur noch den Auftrag, die Fahrten plant ein festes
-Programm (6.1). Stufe P-2, Teil 1 (App) gebaut und ohne Roboter geprüft. Am
+Programm (6.1); nachgemessen: 98 % richtig. Stufe P-2, Teil 1 (App) gebaut und ohne Roboter geprüft. Am
 Roboter nichts geändert, nichts freigegeben.** Stand der Linie:
 [STATUS.md](STATUS.md).
 
@@ -492,7 +492,8 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   Amadeus nicht kann, und 8 mit fehlendem oder unklarem Raum. Angesehen wurden
   sie erst, als die Anweisung feststand und gemessen war. Zu Sätzen mit
   mehreren Räumen gehört jetzt auch der Schritt danach: Der erste Raum ist
-  erreicht, der nächste muss kommen.
+  erreicht, der nächste muss kommen. Ergebnis am KI-Rechner vom 27.12.2026: 439
+  von 448 richtig (98 %), alle Kriterien erfüllt.
 - Die Fälle und Ergebnisse enthalten keine Wohnungsdaten und dürfen ins
   Repository.
 
@@ -505,7 +506,7 @@ und stören die Handkartierung nicht.
 | Stufe | Inhalt | Bewegung | Braucht | Zeigt |
 |---|---|---|---|---|
 | **P-0** | Dieses Konzept, die Entscheidungen E1 bis E5, Ordner `ki_auftraege/` mit Stand und Auftrag | keine | Entscheidungen | worauf gebaut wird |
-| **P-1** | Auftragsdienst mit Attrappe und lokalem Modell; Fallsatz und Auswertung; Modellvergleich (Software gebaut 11.12.2026; am KI-Rechner gemessen 26.12.2026, Umbau 27.12.2026, Nachmessung P-1b offen) | keine | KI-Rechner oder Cloud-Prüfung mit Attrappe | ob ein Modell die Auswahl verlässlich trifft |
+| **P-1** | Auftragsdienst mit Attrappe und lokalem Modell; Fallsatz und Auswertung; Modellvergleich (Software gebaut 11.12.2026; am KI-Rechner gemessen 26.12.2026, Umbau und Nachmessung P-1b 27.12.2026: alle Kriterien erfüllt) | keine | KI-Rechner oder Cloud-Prüfung mit Attrappe | ob ein Modell die Auswahl verlässlich trifft |
 | **P-2** | App: Regeln, Client, Oberfläche. Teil 1 ohne Roboter (gespielter Dienst, gespielte App-Verbindung; gebaut 24.12.2026). Teil 2 am Roboter **ohne Antrieb** (`start_raumfahrt.sh` ohne `--antrieb`): Auftrag, Vorschlag, „Fahren“, Mission läuft ohne Bewegung, Ergebnis geht an die KI; dazu Dienst aus, NOT-AUS, Abriss | keine | neuer App-Build; Roboter-Build unverändert | die Kette von der Eingabe bis zum Ergebnis |
 | **P-3** | Erste Aufträge in Worten **mit Antrieb**, jede Fahrt einzeln bestätigt, in einer Sitzung des freien Erprobens | Raumfahrt | P-2 bestanden; festgehaltene Freigabe der Sitzung | ob Aufträge in Worten im Alltag tragen |
 | **P-3b** | Ein Auftrag wird einmal bestätigt, mehrere Fahrten folgen ohne Einzelbestätigung | Raumfahrt | eigene Entscheidung; „Lage laufend prüfen“ gebaut und bestanden; Fehlercode im Status | erste echte Selbstständigkeit |

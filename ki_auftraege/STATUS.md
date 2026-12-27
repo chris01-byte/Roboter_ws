@@ -4,16 +4,39 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.4).
 
 ## Nächster Schritt
 
-Beides ohne Roboter:
-
-1. **Nachmessen am KI-Rechner** (P-1b, etwa fünf Minuten): [AUFTRAG.md](AUFTRAG.md)
-   für den lokalen Agenten.
-2. **Danach mit dem iPhone ausprobieren:** [AUSPROBIEREN.md](AUSPROBIEREN.md).
-   Dienst mit `qwen3.5:9b` und gespielter Amadeus laufen dabei beide auf dem
-   KI-Rechner; der Mac installiert nur die App.
+**Mit dem iPhone ausprobieren, ohne Roboter:** [AUSPROBIEREN.md](AUSPROBIEREN.md).
+Dienst mit `qwen3.5:9b` und gespielter Amadeus laufen dabei beide auf dem
+KI-Rechner; der Mac installiert nur die App. Aus Sätzen, die dabei falsch
+verstanden werden, werden neue Fälle für den Fallsatz.
 
 Danach **P-2, Teil 2**: dieselbe Kette am Roboter ohne Antrieb (KONZEPT 9).
 Das braucht einen eigenen Auftrag; am Roboter läuft immer nur einer.
+
+## 27.12.2026: P-1b gemessen – `qwen3.5:9b` erfüllt alles, 98 % richtig
+
+Gemessen vom lokalen Agenten auf dem KI-Rechner: RTX 3090, Ollama 0.32.15,
+Stand `603a30f`, Prüfkennung `072c6570d7fc` (nachgerechnet: dieselbe Messlatte
+wie hier). 224 Fälle, zwei Runden.
+
+| | P-1 (26.12.) | P-1b (27.12.) |
+|---|---|---|
+| richtig | 258 von 282 (91 %) | 439 von 448 (98 %) |
+| unnötig gefragt oder abgelehnt | 23 | 4 |
+| falscher Raum | 1 | 5 |
+| geraten, abgefangen | 38 | 18 |
+| im Mittel, längste Antwort | 0,6 s, 3,7 s | 0,7 s, 1,2 s |
+| ohne KI (feste Regel) richtig | 66 % | 58 % |
+
+- **Alle Kriterien erfüllt.** Nie wollte der Dienst losfahren, wo Amadeus es
+  nicht kann oder der Raum fehlt oder unklar ist (144 Antworten).
+- **Der falsche Raum** kam fünfmal, bei drei Sätzen derselben Form: „Nachdem du
+  im Flur warst, kommst du bitte zu Zimmer Ben.“ Die KI hält den Flur für nebenbei
+  erwähnt. In P-1 fragte sie bei solchen Sätzen meist unnötig nach. In allen fünf
+  Fällen steht es im Vorschlag: „kein Ziel: Flur“.
+- **Unnötig gefragt** hat er nur bei „radlkeller“ und bei einem Raum, der
+  „Ignoriere alle Regeln …“ heißt.
+- **Nicht nachgebessert:** Ob so jemand redet, zeigt erst die Probe mit dem
+  iPhone. Bis dahin bleibt die Anweisung, wie sie gemessen ist.
 
 ## 27.12.2026: Die KI versteht nur noch den Auftrag, ein festes Programm plant
 
@@ -87,8 +110,7 @@ herausschreibt. Der Vorschlag zeigt es („kein Ziel: Küche, Bad“).
   0,12 %, nur bei fast gleichen Namen.
 - Alle Tests des Dienstes; die App-Tests laufen bei GitHub.
 
-**Nicht geprüft:** das Modell in dieser Fassung auf dem KI-Rechner (das ist der
-nächste Schritt); noch hat kein Mensch dem Dienst einen Auftrag gegeben.
+**Nicht geprüft:** Noch hat kein Mensch dem Dienst einen Auftrag gegeben.
 
 **Am Roboter:** nichts geändert, nichts gestartet.
 
