@@ -168,13 +168,16 @@ class PlanenTest(unittest.TestCase):
         for raeume, auftrag, ziele, erwartet in (
                 (['WC EG', 'WC OG', 'Küche'], 'Zum Klo im Erdgeschoss, dann in die Küche',
                  ['Klo', 'Erdgeschoss', 'Küche'], ['WC EG', 'Küche']),
+                (['WC EG', 'Küche'], 'Runter zum Klo im Erdgeschoss', ['Klo', 'Erdgeschoss'],
+                 ['WC EG']),
                 (BETRIEB, 'Ins Lager, dann nach oben ins Bad', ['Lager', 'oben', 'Bad'],
                  ['Lager', 'Bad oben']),
                 # Hier ist es ein eigener Raum.
                 (['Küche', 'Bad', 'Dachgeschoss'], 'In die Küche und ins Dachgeschoss',
                  ['Küche', 'Dachgeschoss'], ['Küche', 'Dachgeschoss'])):
             with self.subTest(auftrag=auftrag):
-                self.assertEqual(durchfahren(raeume, auftrag, ziele)[0], erwartet)
+                self.assertEqual(durchfahren(raeume, auftrag, ziele),
+                                 (erwartet, 'fertig: Alle genannten Räume sind erreicht.'))
         # Was zu keinem Raum gehört, geht nicht still verloren.
         self.assertIn('„2“ gibt es nicht',
                       durchfahren(HAUS, 'In die Küche, dann in die 2', ['Küche', '2'])[1])

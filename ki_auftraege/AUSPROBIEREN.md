@@ -24,6 +24,9 @@ Vorher sollte die Nachmessung ([AUFTRAG.md](AUFTRAG.md)) gut ausgegangen sein.
    open ~/Desktop/Amadeus-App/ios/Robotersteuerung/Robotersteuerung.xcodeproj
    ```
 
+   Meldet die erste, dass es den Ordner schon gibt, stattdessen
+   `git -C ~/Desktop/Amadeus-App pull`.
+
 2. In Xcode links oben das Projekt anklicken, **Signing & Capabilities**, bei
    **Team** dein Apple-Konto wählen.
 3. iPhone anschließen, oben als Ziel wählen, auf **▶** drücken.

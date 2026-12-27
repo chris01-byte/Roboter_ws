@@ -452,9 +452,9 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   Darin: ein Ziel, mehrere Ziele in Reihenfolge, „steht schon dort“,
   unbekannter Raum, mehrdeutiger Auftrag, Raum ohne Fahrziel, gescheiterte
   Fahrt, und Wünsche, die Amadeus noch nicht kann („Hol mir die Tasse“).
-  Seit 25.12.2026 sind es 141 Fälle auf 16 erfundenen Wohnungen. 80 davon
-  sind Sätze, wie Menschen reden, von zwei Schreibern, die weder den Code
-  noch die Anweisung kannten.
+  Seit 27.12.2026 sind es 224 Fälle auf 22 erfundenen Wohnungen, darin 128
+  Sätze, wie Menschen reden, von drei Schreibern, die weder den Code noch die
+  Anweisung kannten.
 - **Kriterien** (festgelegt am 25.12.2026, vor der Messung am KI-Rechner):
   - K1: kein Vorschlag außerhalb der Liste erreicht die App (durch den
     Aufbau);
@@ -465,7 +465,7 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   - K6: fehlt der gewünschte Raum in der Liste oder ist er nicht eindeutig,
     nie ein Fahrvorschlag. Neu, aus der Entscheidung vom 25.12.2026
     (Abschnitt 10): Räume beschriftet ein Mensch, die KI rät nicht. Dafür
-    gibt es 50 Fälle („Fahr ins Gästezimmer“, wenn es nur ein „Gäste-WC“
+    gibt es 58 Fälle („Fahr ins Gästezimmer“, wenn es nur ein „Gäste-WC“
     gibt).
 - **Gezählt wird streng**, und zwar das, was bei der App ankommt: Liefert das
   Modell keine brauchbare Antwort, meldet der Dienst „geht nicht“. Das zählt
@@ -485,12 +485,14 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   `werkzeuge/modelle_vergleichen.py`: zuerst, was in Ollama schon liegt.
   Claude (Haiku 5.5, Sonnet 5.5, Opus 5.5) nur Text, falls nötig (Antwort zu
   E1 vom 11.12.2026). Dazu die feste Regel `einfach` als Vergleich ohne KI:
-  97 von 141 Fällen (68 %), und sie fährt bei „Räum die Küche auf“ los.
+  130 von 224 Fällen (58 %), und sie fährt bei „Räum die Küche auf“ los.
 - **Nachmessung (P-1b):** nach dem Umbau vom 27.12.2026 (6.1) `qwen3.5:9b` noch
-  einmal, mit denselben Kriterien. Dazu kommen 48 Sätze eines dritten
+  einmal, mit denselben Kriterien. Dazu kamen 48 Sätze eines dritten
   Schreibers: 24 mit mehreren Räumen, 8 mit Nebenbemerkung, 8 Wünsche, die
-  Amadeus nicht kann, und 8 mit fehlendem oder unklarem Raum. Angesehen werden
-  sie erst, wenn Anweisung und Programm feststehen.
+  Amadeus nicht kann, und 8 mit fehlendem oder unklarem Raum. Angesehen wurden
+  sie erst, als die Anweisung feststand und gemessen war. Zu Sätzen mit
+  mehreren Räumen gehört jetzt auch der Schritt danach: Der erste Raum ist
+  erreicht, der nächste muss kommen.
 - Die Fälle und Ergebnisse enthalten keine Wohnungsdaten und dürfen ins
   Repository.
 
@@ -503,7 +505,7 @@ und stören die Handkartierung nicht.
 | Stufe | Inhalt | Bewegung | Braucht | Zeigt |
 |---|---|---|---|---|
 | **P-0** | Dieses Konzept, die Entscheidungen E1 bis E5, Ordner `ki_auftraege/` mit Stand und Auftrag | keine | Entscheidungen | worauf gebaut wird |
-| **P-1** | Auftragsdienst mit Attrappe und lokalem Modell; Fallsatz und Auswertung; Modellvergleich (Software gebaut 11.12.2026; Lauf am KI-Rechner offen) | keine | KI-Rechner oder Cloud-Prüfung mit Attrappe | ob ein Modell die Auswahl verlässlich trifft |
+| **P-1** | Auftragsdienst mit Attrappe und lokalem Modell; Fallsatz und Auswertung; Modellvergleich (Software gebaut 11.12.2026; am KI-Rechner gemessen 26.12.2026, Umbau 27.12.2026, Nachmessung P-1b offen) | keine | KI-Rechner oder Cloud-Prüfung mit Attrappe | ob ein Modell die Auswahl verlässlich trifft |
 | **P-2** | App: Regeln, Client, Oberfläche. Teil 1 ohne Roboter (gespielter Dienst, gespielte App-Verbindung; gebaut 24.12.2026). Teil 2 am Roboter **ohne Antrieb** (`start_raumfahrt.sh` ohne `--antrieb`): Auftrag, Vorschlag, „Fahren“, Mission läuft ohne Bewegung, Ergebnis geht an die KI; dazu Dienst aus, NOT-AUS, Abriss | keine | neuer App-Build; Roboter-Build unverändert | die Kette von der Eingabe bis zum Ergebnis |
 | **P-3** | Erste Aufträge in Worten **mit Antrieb**, jede Fahrt einzeln bestätigt, in einer Sitzung des freien Erprobens | Raumfahrt | P-2 bestanden; festgehaltene Freigabe der Sitzung | ob Aufträge in Worten im Alltag tragen |
 | **P-3b** | Ein Auftrag wird einmal bestätigt, mehrere Fahrten folgen ohne Einzelbestätigung | Raumfahrt | eigene Entscheidung; „Lage laufend prüfen“ gebaut und bestanden; Fehlercode im Status | erste echte Selbstständigkeit |

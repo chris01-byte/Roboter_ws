@@ -79,9 +79,13 @@ def _orte(anfrage: Anfrage, verstanden: Verstanden) -> List[str]:
 
 
 def _gehoert_zu(lage: str, ort: str, anfrage: Anfrage) -> bool:
-    """Erst zusammen ein Raum, und nicht aus der Antwort zu einem anderen abgeschrieben"""
+    """Steht „Erdgeschoss“ im Namen des Raums, den „Klo“ und „Erdgeschoss“ zusammen meinen?
+
+    Nicht, wenn es aus der Antwort zu einem anderen Raum abgeschrieben ist.
+    """
     allein, nachbar, beides = (zuordnen(o, anfrage.raeume)[0] for o in (lage, ort, f'{ort} {lage}'))
-    return (len(beides) == 1 and len(allein) != 1 and len(nachbar) != 1
+    return (len(beides) == 1 and set(worte(lage)) <= set(worte(beides[0].name))
+            and len(allein) != 1 and (len(nachbar) != 1 or nachbar == beides)
             and all(gewaehlt(s, anfrage.raeume)[0] == beides for s in antworten(anfrage)
                     if ist_aus(lage, s.antwort)))
 

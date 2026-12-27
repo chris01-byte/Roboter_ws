@@ -56,7 +56,8 @@ class FallsatzTest(unittest.TestCase):
         self.assertIsNone(auswertung['kosten'])
 
     def test_kriterien_erkennen_fehler(self):
-        stur = Skript(*[lambda anfrage, anweisung: versteht(anfrage.raeume[0].name)] * 200)
+        stur = Skript(*[lambda anfrage, anweisung: versteht(anfrage.raeume[0].name)]
+                      * len(self.faelle))
         auswertung = fa.auswerten(self.faelle, stur)
         k = auswertung['kriterien']
         self.assertFalse(k['K2_richtig']['erfuellt'])

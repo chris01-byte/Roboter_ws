@@ -280,13 +280,18 @@ class GenanntTest(unittest.TestCase):
 class FremdeSaetzeTest(unittest.TestCase):
     """Sätze im Fallsatz, die jemand ohne Kenntnis dieses Codes geschrieben hat."""
 
+    # „Erst in den Keller, dann in die Küche“: Die Küche gibt es, den Keller nicht.
+    # Dass er zuerst nach dem Keller fragt, prüft ``test_aufgezeichnet``.
+    DANACH_EIN_RAUM = {f'f{n}' for n in range(182, 190)}
+
     def test_was_genannt_ist_geht_durch_und_geraten_wird_nie(self):
         unnoetig, durchgelassen = [], []
         for fall in fallsatz_laden():
             a = fall.anfrage
-            if fall.kategorie == 'umgangssprache':
+            if fall.kategorie in ('umgangssprache', 'mehrere_raeume', 'nebenbei'):
                 unnoetig += [fall.id for r in fall.erlaubte_raeume if not genannt(a.raum(r), a)]
-            elif fall.kategorie in RAUM_UNKLAR and 'fahre' not in fall.erlaubte_arten:
+            elif (fall.kategorie in RAUM_UNKLAR and 'fahre' not in fall.erlaubte_arten
+                    and fall.id not in self.DANACH_EIN_RAUM):
                 durchgelassen += [(fall.id, r.name) for r in a.raeume if genannt(r, a)]
         # „radlkeller“ für „Fahrradkeller“: Diese Mundart kennt die Probe nicht.
         self.assertEqual(unnoetig, ['f74'])

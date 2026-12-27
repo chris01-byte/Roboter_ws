@@ -28,7 +28,7 @@ Handkartierung (`docs/handkartierung/AUFTRAG.md`).
 | `auftrag/planen.py` | Aus den Orten der nächste Schritt: Vorschlag, Rückfrage, fertig oder geht nicht (keine KI) |
 | `auftrag/entscheider.py` | Der Ablauf: feste Regeln, Modell (ein zweiter Versuch), Plan, Rückfall |
 | `AUFTRAG.md` | Auftrag für den lokalen KI-Agenten auf dem KI-Rechner (heute: nachmessen, P-1b) |
-| `faelle/fallsatz.json` | 141 Fälle auf 16 erfundenen Wohnungen mit den erlaubten Antworten |
+| `faelle/fallsatz.json` | 224 Fälle auf 22 erfundenen Wohnungen mit den erlaubten Antworten |
 | `werkzeuge/modelle_vergleichen.py` | Alle passenden Modelle in Ollama messen, ein Bericht mit Empfehlung |
 | `werkzeuge/fallsatz_auswerten.py` | Ein Modell am Fallsatz messen, jede Antwort einzeln (Kriterien K1 bis K6, Antwortzeit, Kosten; auch Claude) |
 | `tests/` | Tests ohne Netz, ohne ROS (`python3 -m unittest discover -s ki_auftraege/tests`) |

@@ -442,8 +442,9 @@ private final class Setup {
 }
 
 /// Wartet (höchstens `timeout` Sekunden Echtzeit), bis `condition` gilt.
+/// Reichlich bemessen: Die geliehenen Macs bei GitHub stocken manchmal.
 @MainActor
-private func eventually(_ timeout: TimeInterval = 5, _ condition: () -> Bool) async -> Bool {
+private func eventually(_ timeout: TimeInterval = 20, _ condition: () -> Bool) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition() {
         if Date() >= deadline { return false }

@@ -52,8 +52,10 @@ Die Messung läuft noch; die Zahlen folgen hier.
 zehn Fehler im festen Programm, vor allem bei Gesprächen mit Rückfragen:
 abgelehnte Räume wurden vorgeschlagen, Antworten galten dem falschen Ort,
 einzelne Orte gingen still verloren. Keiner ließ Amadeus ohne Tippen fahren.
-Alle zehn sind behoben und haben eigene Tests, die meisten in
-`tests/test_gespraeche.py`.
+Neun sind behoben und haben eigene Tests, die meisten in
+`tests/test_gespraeche.py`. Einer nur zum Teil: Bei „In alle Räume außer dem Bad
+und fang in der Küche an“ entfällt auch die Küche, wenn die KI sie nicht als Ziel
+herausschreibt. Der Vorschlag zeigt es („kein Ziel: Küche, Bad“).
 
 **Geprüft ohne Modell:**
 
