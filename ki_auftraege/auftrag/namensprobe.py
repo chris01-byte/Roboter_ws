@@ -34,15 +34,23 @@ from .vertrag import MAX_TEXT_ZEICHEN, Anfrage, Raum, Schritt
 
 _EINER = 'Meinst du {}?'
 _MEHRERE = 'Welchen Raum meinst du: {}?'
-_NEIN = {'nein', 'ne', 'nee', 'noe', 'no', 'nicht', 'falsch'}
-_JA = {'ja', 'jo', 'jap', 'jep', 'jup', 'jau', 'jawohl', 'genau', 'richtig', 'stimmt',
-       'korrekt', 'yes', 'ok', 'okay', 'klar'}
-_ALLE_RAEUME = re.compile(
-    r'\b(alle[nr]?|jede[nmrs]?|saemtliche[nr]?|ganze[nr]?|every|each|all)'
-    r'( andere[nr]?| uebrigen?| restlichen?)?'
-    r' (raum|raeumen?|zimmern?|rooms?|wohnung|haus)\b|\bueberall\b')
-_AUSSER = re.compile(r'\b(?:ausser|ohne|nicht|bis auf) (.*)')
+_NEIN = {'nein', 'ne', 'nee', 'noe', 'no', 'falsch', 'quatsch', 'stopp', 'stop'}
+_NICHT = {'nicht', 'nie', 'niemals', 'weder', 'kein', 'keine', 'keinen', 'keinem', 'keiner',
+          'keins', 'keinesfalls'}
+_JA = {'ja', 'jo', 'joa', 'jap', 'jep', 'jup', 'jau', 'jawohl', 'genau', 'exakt', 'richtig',
+       'stimmt', 'korrekt', 'yes', 'ok', 'okay', 'klar', 'sicher', 'passt', 'gern', 'gerne',
+       'natuerlich'}
+# Sagt in einer Antwort nichts Neues: „na, dann bitte ins Bad“
+_FUELLWORT = {'', 'bitte', 'danke', 'na', 'ach', 'also', 'mal', 'dann', 'doch', 'eben', 'halt',
+              'lieber', 'ich', 'meine', 'meinte', 'fahr', 'fahre', 'geh', 'hin', 'dahin'}
 _ALLE = {'alle', 'allen', 'beide', 'beiden', 'jede', 'jeden', 'jeder', 'jedes'}
+_ALLE_RAEUME = re.compile(
+    r'\b(?:(?:alle[nr]?|jede[nmrs]?|saemtliche[nr]?|ganze[nrs]?|every|each|all)'
+    r'(?: andere[nr]?| uebrigen?| restlichen?)?'
+    r' (?:raum|raeumen?|zimmern?|rooms?|wohnung|haus)|ueberall(?: hin)?)\b')
+# „alle Räume außer dem Bad“, „alle anderen“, aber nicht „vergiss nicht das Bad“
+_AUSNAHME = re.compile(r'\b(?:ausser|ohne|bis auf|nur|aber|kein\w*|(?<!vergiss )nicht'
+                       r'|andere[nr]?|uebrigen?|restlichen?)\b')
 
 # Gleichbedeutendes; damit rät die Probe nicht.
 _WORTSCHATZ = {
@@ -59,14 +67,18 @@ _LAGE = {'oben', 'unten', 'vorne', 'hinten', 'links', 'rechts', 'eg', 'og', 'dg'
 
 _ARTIKEL = re.compile(r'(?:de[rnms]?|die|das|ein(?:e[nmrs]?)?|ne[nmr]|nummer|nr'
                       r'|(?:mein|dein|sein|ihr|unser|euer|eur)(?:e[nmrs]?)?)$')
-_OHNE = {'ausser', 'ohne'}
-_BEZUG = _OHNE | {'neben', 'gegenueber', 'hinter'}   # „neben der Küche“ ist nicht die Küche
+# „neben der Küche“ ist nicht die Küche, „außer der Küche“ auch nicht.
+_BEZUG = {'neben', 'gegenueber', 'hinter', 'ausser', 'ohne'}
 _ZUSATZ = {'im', 'in', 'am', 'an', 'auf', 'von', 'vom', 'beim', 'mit', 'unter', 'ueber'}
 _DAVOR = _BEZUG | _ZUSATZ | {'ins', 'zu', 'zum', 'zur', 'nach', 'aufs', 'ans', 'bei', 'durch',
                              'bis', 'vor', 'aus', 'fuer'}
 # Kein Zusatz zum Raum: „ab ins Büro mit dir“, „am besten“
 _HARMLOS = {'mir', 'dir', 'uns', 'euch', 'ihm', 'ihnen', 'mich', 'dich', 'da', 'dort', 'hier',
             'ende', 'schluss', 'moment', 'besten', 'amadeus'}
+
+# In einem Ort: „Raum vor der Küche“, „Zimmer links vom Bad“
+_RELATIV = re.compile(r'\b(?:neben|gegenueber|hinter|vor|vorm|ueber|unter|zwischen'
+                      r'|(?:links|rechts) (?:von|vom|neben)) \w')
 
 _KOPF = 'zimmer|raum|kammer|keller|kueche|stube|garten|bad|buero|flur|wc'
 _RAUMWORT = re.compile(rf'(.*?)({_KOPF})$')
@@ -81,7 +93,8 @@ def _zerlegen(text: str) -> List[Tuple[str, bool]]:
     """Worte und Zahlen, dazu: Gehört es als Name oder Zusatz zum Wort davor?
 
     So ist es bei „Zimmer Lena“ und „Gäste-WC“, nicht bei „Zimmer, Lena“ und
-    „ins Zimmer bitte“. Kleingeschriebenes lässt sich so nicht erkennen.
+    „ins Zimmer bitte“. Kleingeschriebenes lässt sich so nicht erkennen. Ein
+    Satzzeichen wird zum leeren Wort: Es trennt, was nicht zusammengehört.
     """
     text = ' '.join(unicodedata.normalize('NFKC', text).split())
     text = re.sub(r'(?<=\w )(?=[A-ZÄÖÜ][a-zäöüß])|(?<=\w[-/])(?=\w)', '^', text).casefold()
@@ -90,12 +103,14 @@ def _zerlegen(text: str) -> List[Tuple[str, bool]]:
     text = _VERKUERZT.sub(r'\1\3 \2\3', text)
     text = re.sub(r'([^\W\d_]{3})(klo|toilette|wc)\b', r'\1 ^\2', text)   # „Gästeklo“
     return [(_WORTSCHATZ.get(wort, wort), bool(gehoert_dazu))
-            for gehoert_dazu, wort in re.findall(r'(\^?)(\d+|[^\W\d_]+)', text)]
+            for gehoert_dazu, wort in (
+                (m[1], '' if m[2] in ',;.!?' else m[2])
+                for m in re.finditer(r'(\^?)(\d+|[^\W\d_]+|[,;!?]|(?<!\d)\.)', text))]
 
 
 def worte(text: str) -> List[str]:
     """Kleingeschriebene Worte und Zahlen, Gleichbedeutendes gleich geschrieben."""
-    return [wort for wort, _ in _zerlegen(text)]
+    return [wort for wort, _ in _zerlegen(text) if wort]
 
 
 def abstand(a: str, b: str) -> int:
@@ -186,7 +201,7 @@ def _lesen(text: str, aus_antwort: bool = False) -> List[Wort]:
     gelesen, davor = [], ''
     for wort, dazu in _zerlegen(text):
         if wort in _DAVOR:
-            davor = davor if davor in _OHNE else wort   # „außer in der Küche“
+            davor = davor if davor in _BEZUG else wort   # „außer in der Küche“
         elif _ARTIKEL.match(wort):
             if davor in ('in', 'an', 'auf') and wort in ('die', 'den', 'das'):
                 davor = 'ins'   # wohin, nicht wo: „in die Küche“
@@ -207,7 +222,7 @@ class Fund(NamedTuple):
 
 
 def _namensworte(name: str) -> List[str]:
-    return [w.wort for w in _lesen(name)] or worte(name)
+    return [w.wort for w in _lesen(name) if w.wort] or worte(name)
 
 
 def _suchen(text: List[Wort], raeume: Sequence[Raum]) -> Dict[str, Fund]:
@@ -219,7 +234,7 @@ def _suchen(text: List[Wort], raeume: Sequence[Raum]) -> Dict[str, Fund]:
 def _fund(text: List[Wort], name: List[str], bekannt: Set[str]) -> Fund:
     # Je Wort des Namens: die Stellen, die es ausdrücken
     je_wort: List[List[FrozenSet[int]]] = [[] for _ in name]
-    brauchbar = [i for i, w in enumerate(text) if w.davor not in _BEZUG]
+    brauchbar = [i for i, w in enumerate(text) if w.wort and w.davor not in _BEZUG]
     for i in brauchbar:
         wort = text[i].wort
         for k, teil in enumerate(name):
@@ -272,7 +287,7 @@ def _zusatz_dagegen(text: List[Wort], stellen: FrozenSet[int], i: int) -> bool:
         wort = text[j].wort
         # „ins Zimmer Mia“, „in Kims Büro“: sagt nur „Raum“.
         nur_raum = _ZIMMER.match(wort) and not _RAUMWORT.match(text[i].wort)
-        return j not in stellen and wort not in _HARMLOS and not nur_raum
+        return bool(wort) and j not in stellen and wort not in _HARMLOS and not nur_raum
 
     if i and ist_zusatz(i - 1) and text[i - 1].davor and not text[i].davor:
         return True
@@ -317,47 +332,75 @@ def _gemeint(text: List[Wort], raeume: Sequence[Raum]) -> List[Raum]:
     return [r for r in raeume if ist_gemeint(r)]
 
 
-# ------------------------------------------------------- Auftrag und Orte
+# --------------------------------------------------------- Orte und Räume
 
-def _antworten(anfrage: Anfrage) -> List[Schritt]:
+def antworten(anfrage: Anfrage) -> List[Schritt]:
+    """Die beantworteten Rückfragen."""
     return [s for s in anfrage.verlauf if s.art == 'frage' and s.antwort]
 
 
-def alle_raeume(anfrage: Anfrage) -> List[Raum]:
-    """„Einmal in jeden Raum“, „überall hin, nur nicht ins Bad“; sonst leer."""
-    satz = ' '.join(worte(' '.join([anfrage.auftrag] + [s.antwort for s in _antworten(anfrage)])))
+def _bejaht(antwort: str) -> str:
+    """Die Antwort ohne das, was sie ablehnt: „nein, unten, nicht oben“ wird „unten“."""
+    nein = '|'.join(_NEIN)
+    teile = re.split(rf'[,;.!?]|\b(?:sondern|aber|und|{nein})\b', antwort, flags=re.I)
+    return ', '.join(t for t in teile if not _NICHT & set(worte(t)))
+
+
+def _ohne_bezug(text: str) -> List[Wort]:
+    """„außer dem Bad“ erwähnt das Bad, auch wenn es kein Ziel ist."""
+    return [w._replace(davor='') if w.davor in _BEZUG else w for w in _lesen(text)]
+
+
+def meint_alle(ort: str) -> bool:
+    """„alle Räume“, „jeder Raum außer dem Bad“; nicht „alle Räume oben“"""
+    satz = ' '.join(worte(ort))
+    fund = _ALLE_RAEUME.search(satz)
+    return bool(fund) and bool(re.match(r'$|(?:ausser|ohne|bis|nur|aber)\b',
+                                        satz[fund.end():].strip()))
+
+
+def rundfahrt(ziele: Sequence[Raum], nebenbei: Sequence[str], anfrage: Anfrage) -> List[Raum]:
+    """Alle Räume, wenn der Auftrag das sagt, ohne die ausgenommenen; sonst leer.
+
+    Ausgenommen ist, was er nennt, ohne dass es ein Ziel ist: „In jeden Raum, nur
+    nicht ins Bad“, „Das Baby schläft im Schlafzimmer, fahr in alle anderen“.
+    """
+    text = ', '.join([anfrage.auftrag] + [_bejaht(s.antwort) for s in antworten(anfrage)])
+    satz = ' '.join(worte(text))
     if not _ALLE_RAEUME.search(satz):
         return []
-    ausser = _AUSSER.search(satz)
-    text = _lesen(ausser[1]) if ausser else []
-    # „nicht so schnell“, „ohne Pause“: nimmt keinen Raum aus
-    ohne = _nennt(text, anfrage.raeume) if _nennt(text[:1], anfrage.raeume) else []
-    return [r for r in anfrage.raeume if r not in ohne]
+    ohne = [r for ort in nebenbei for r in zuordnen(ort, anfrage.raeume)[0]]
+    if _AUSNAHME.search(satz):
+        ohne += _gemeint(_ohne_bezug(anfrage.auftrag), anfrage.raeume)
+    return [r for r in anfrage.raeume if r in ziele or r not in ohne]
 
 
 def genannt(raum: Raum, anfrage: Anfrage) -> bool:
-    """Nennt der Nutzer diesen Raum, im Auftrag oder auf eine Rückfrage hin?"""
-    alle = alle_raeume(anfrage)
-    if alle:
-        return raum in alle
+    """Nennt der Nutzer diesen Raum, im Auftrag oder in einer Antwort?"""
     text = _lesen(anfrage.auftrag)
-    for s in _antworten(anfrage):
-        antwort = _lesen(s.antwort, aus_antwort=True)
-        text += antwort
-        in_der_frage = _suchen(_lesen(s.frage), anfrage.raeume)
-        gefragt = [r for r in anfrage.raeume if in_der_frage[r.id].am_stueck]
-        if not antwort or raum not in gefragt or antwort[0].wort in _NEIN:
-            continue
-        # „Oben oder unten?“ – „unten“: Nennt die Antwort selbst einen Raum,
-        # gilt sie und nicht, was in der Frage zur Wahl stand. Und „ja“ wählt
-        # unter zweien keinen aus.
-        if not _nennt(antwort, anfrage.raeume) and (
-                len(gefragt) == 1 or any(w.wort not in _JA for w in antwort)):
+    for s in antworten(anfrage):
+        if raum in gewaehlt(s, anfrage.raeume)[0]:
             return True
+        text += _lesen(', ' + _bejaht(s.antwort), aus_antwort=True)
     return raum in _gemeint(text, anfrage.raeume)
 
 
-def zuordnen(ort: str, anfrage: Anfrage) -> Tuple[List[Raum], List[Raum]]:
+def beim_namen(anfrage: Anfrage) -> List[Raum]:
+    """Räume, die der Auftrag beim vollen Namen nennt, ob als Ziel oder nebenbei."""
+    text = _ohne_bezug(anfrage.auftrag)
+    funde = _suchen(text, anfrage.raeume)
+    return [r for r in _gemeint(text, anfrage.raeume) if funde[r.id].ganz]
+
+
+def einzelne(ort: str, raeume: Sequence[Raum]) -> List[str]:
+    """„Küche und Garage“ sind zwei Orte, „Wohn- und Esszimmer“ oder „Bad und WC“ einer."""
+    if (any(worte(ort) == worte(r.name) for r in raeume) or meint_alle(ort)
+            or _RELATIV.search(' '.join(worte(ort))) or re.search(r'-\s*(?:und\b|/)', ort)):
+        return [ort]
+    return [teil for teil in re.split(r'\s+und\s+|\s*[,;]\s*', ort) if teil] or [ort]
+
+
+def zuordnen(ort: str, raeume: Sequence[Raum]) -> Tuple[List[Raum], List[Raum]]:
     """Welcher Raum ist so beschriftet, wie der Nutzer diesen Ort nennt?
 
     Zurück kommt, wohin es geht: ein Raum, bei „beide Kinderzimmer“ mehrere.
@@ -365,27 +408,38 @@ def zuordnen(ort: str, anfrage: Anfrage) -> Tuple[List[Raum], List[Raum]]:
     mehrere, die gleich gut passen, oder einer, dem ein Zusatz widerspricht
     („roter Salon“ bei „Blauer Salon“).
     """
-    if _ALLE_RAEUME.search(' '.join(worte(ort))):
-        return alle_raeume(anfrage), []
-    text, raeume = _lesen('in ' + ort), anfrage.raeume   # „in“: „blauer“ gehört zu „Salon“
+    if (_RELATIV.search(' '.join(worte(ort)))
+            and not any(worte(ort) == worte(r.name) for r in raeume)):
+        return [], []
+    text = _lesen('in ' + ort)   # „in“: „blauer“ gehört zu „Salon“
+    alle = next((i for i, w in enumerate(text) if w.wort in _ALLE), None)
+    if alle is not None and text[alle + 1:]:
+        return _mehrere(text[alle], text[alle + 1:], raeume)
     funde = _suchen(text, raeume)
     gemeint = _gemeint(text, raeume)
-    if len(gemeint) == 1 or any(_von_mehreren(text, funde[r.id]) for r in gemeint):
+    if len(gemeint) == 1:
         return gemeint, []
     # Wer am meisten Worte trifft, zählt; dazu, was auf dasselbe Wort endet
     # („Keller“: „Hobbyraum Keller“ und „Waschkeller“).
     beste = [r for r in raeume if funde[r.id].stellen
              and not any(funde[r.id].stellen < f.stellen for f in funde.values())]
     stellen = frozenset().union(*(funde[r.id].stellen for r in beste))
-    passend = gemeint or [r for r in raeume if r in beste
-                          or funde[r.id].endung and funde[r.id].endung >= stellen]
-    if len(passend) > 1:
-        # „Bad“ und auf Nachfrage „unten“
-        for s in _antworten(anfrage):
-            text = text + _lesen(s.antwort, aus_antwort=True)
-        geklaert = [r for r in _gemeint(text, raeume) if r in passend]
-        if len(geklaert) == 1:
-            return geklaert, []
+    return [], gemeint or [r for r in raeume if r in beste
+                           or funde[r.id].endung and funde[r.id].endung >= stellen]
+
+
+def _mehrere(alle: Wort, danach: List[Wort], raeume: Sequence[Raum]
+             ) -> Tuple[List[Raum], List[Raum]]:
+    """„beide Bäder“ (Bad und Gästebad), „alle drei Kinderzimmer“; stimmt die Zahl?"""
+    zahl = 2 if alle.wort in ('beide', 'beiden') else None
+    if danach[0].wort.isdigit() and danach[1:]:
+        zahl, danach = int(danach[0].wort), danach[1:]
+    form = _form(danach[0].wort)
+    passend = [r for r in raeume if any(
+        _form(w) == form or form not in ('zimer', 'raum') and _form(w).endswith(form)
+        for w in _namensworte(r.name))]
+    if passend and not danach[1:] and zahl in (None, len(passend)):
+        return passend, []
     return [], passend
 
 
@@ -407,23 +461,38 @@ def frage_welchen(raeume: Sequence[Raum]) -> str:
     return frage
 
 
-def gewaehlt(schritt: Schritt, anfrage: Anfrage) -> Optional[Raum]:
-    """Der Raum, den die Antwort auf eine dieser Rückfragen eindeutig wählt.
+def ist_aus(ort: str, antwort: str) -> bool:
+    """„das unten“, „2“, „genau“: Der Ort ist nur aus der Antwort abgeschrieben."""
+    kurz, voll = ({w.wort for w in _lesen(text)} - _FUELLWORT - _JA for text in (ort, antwort))
+    return kurz == voll and all(w in _LAGE or w.isdigit() for w in kurz)
 
-    Sie nennt genau einen der angebotenen Räume („unten“, „das von Mia“,
-    „Büro 2“) oder sagt Ja zu dem einen, nach dem gefragt war.
+
+def gleiche_frage(a: str, b: str) -> bool:
+    """Der Grund dahinter zählt nicht: „Meinst du „Bad“? …“"""
+    return a.partition('?')[0] == b.partition('?')[0]
+
+
+def gewaehlt(schritt: Schritt, raeume: Sequence[Raum]) -> Tuple[List[Raum], bool]:
+    """Welche Räume wählt die Antwort auf eine Rückfrage, und sagt sie sonst nichts?
+
+    „Meinst du „Gäste-WC“?“ – „ja“; „„Bad oben“ oder „Bad unten“?“ – „unten“,
+    „in beide“. War nach irgendeinem Raum gefragt, zählt nur eine Antwort, die
+    nichts als einen Raum nennt; alles andere versteht das Modell besser.
     """
-    antwort = _lesen(schritt.antwort, aus_antwort=True)
-    if not antwort or any(w.wort in _NEIN for w in antwort):
-        return None
     angeboten: List[Raum] = []
     for form in (_EINER, _MEHRERE):
         anfang, ende = form.split('{}')
         if schritt.frage.startswith(anfang):
             namen = schritt.frage[len(anfang):].partition(ende)[0].split(' oder ')
-            angeboten = [r for r in anfrage.raeume if f'„{r.name}“' in namen]
-    nennt = _nennt(antwort, anfrage.raeume)
-    if len(angeboten) == 1 and antwort[0].wort in _JA and (
-            not nennt or angeboten[0] in nennt):
-        return angeboten[0]
-    return nennt[0] if len(nennt) == 1 and nennt[0] in angeboten else None
+            angeboten = [r for r in raeume if f'„{r.name}“' in namen]
+    antwort = _lesen(schritt.antwort, aus_antwort=True)
+    gesagt = {w.wort for w in antwort}
+    wahl = _gemeint(_lesen(_bejaht(schritt.antwort), aus_antwort=True), angeboten or raeume)
+    if not wahl and not gesagt & (_NEIN | _NICHT):
+        if len(angeboten) == 1 and gesagt & _JA or len(angeboten) > 1 and gesagt & _ALLE:
+            wahl = angeboten
+    stellen = frozenset().union(*(f.stellen for f in _suchen(antwort, wahl).values()))
+    nur = all(i in stellen or w.wort in _JA | _ALLE | _FUELLWORT for i, w in enumerate(antwort))
+    if not angeboten and not (nur and len(wahl) == 1):
+        return [], False
+    return wahl, nur and bool(wahl)

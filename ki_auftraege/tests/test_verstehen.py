@@ -4,7 +4,7 @@ import unittest
 
 from hilfe import beispiel, versteht
 
-from auftrag.verstehen import MAX_ZIELE, SYSTEM, Verstanden, anweisung, lesen
+from auftrag.verstehen import MAX_ORTE, SYSTEM, Verstanden, anweisung, lesen
 from auftrag.vertrag import MAX_TEXT_ZEICHEN, VertragsFehler, anfrage_lesen
 
 
@@ -54,18 +54,19 @@ class LesenTest(unittest.TestCase):
         return lesen(antwort if isinstance(antwort, str) else json.dumps(antwort), self.anfrage)
 
     def test_brauchbares(self):
-        self.assertEqual(self.lies(versteht('Bad', ' ', 'die\nKüche', raum='R1')),
-                         Verstanden('fahren', ('Bad', 'die Küche'), 'bad', ''))
+        self.assertEqual(
+            self.lies(versteht('Bad', ' ', 'die\nKüche', nebenbei=['Flur'], raum='R1')),
+            Verstanden('fahren', ('Flur',), ('Bad', 'die Küche'), 'bad', ''))
         self.assertEqual(self.lies('```json\n' + json.dumps(versteht()) + '\n```'),
-                         Verstanden('fahren', (), None, ''))
+                         Verstanden('fahren', (), (), None, ''))
         for raum in ('R4', 'R0', 'kueche', 7):
             self.assertIsNone(self.lies(versteht(raum=raum)).aehnlich)
         viel = self.lies(versteht(*['Bad ' * 90] * 40, text='x' * 999))
-        self.assertEqual((len(viel.ziele), len(viel.text)), (MAX_ZIELE, MAX_TEXT_ZEICHEN))
+        self.assertEqual((len(viel.ziele), len(viel.text)), (MAX_ORTE, MAX_TEXT_ZEICHEN))
 
     def test_unbrauchbares_wird_abgelehnt(self):
         for schlecht in ('', 'kein json', '[]', versteht(verlangt='fliegen'), {'ziele': []},
-                         dict(versteht(), ziele='Bad'), versteht(1)):
+                         dict(versteht(), ziele='Bad'), versteht(1), versteht(nebenbei=[None])):
             with self.subTest(antwort=schlecht), self.assertRaises(VertragsFehler):
                 self.lies(schlecht)
         with self.assertRaises(VertragsFehler):

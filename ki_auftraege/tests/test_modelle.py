@@ -71,10 +71,10 @@ class LokalTest(unittest.TestCase):
 
 class ClaudeTest(unittest.TestCase):
     def test_parameter_mit_schema_aufwand_und_rueckfall(self):
-        client = ClaudeAttrappe(json.dumps(versteht('Küche')))
+        client = ClaudeAttrappe(json.dumps(versteht('Bad', 'Küche')))
         modell = Claude('claude-opus-5-5', client=client)
         entscheidung = entscheide(anfrage_lesen(beispiel()), modell)
-        self.assertEqual(entscheidung.raum_id, 'kueche')
+        self.assertEqual(entscheidung.raum_id, 'bad')
         weg, parameter = client.aufrufe[0]
         self.assertEqual(weg, 'beta')
         self.assertEqual(parameter['betas'], ['server-side-fallback-2026-07-01'])
@@ -144,7 +144,7 @@ class ClaudeTest(unittest.TestCase):
                 'id': 'msg_1', 'type': 'message', 'role': 'assistant',
                 'model': 'claude-opus-5-5', 'stop_reason': 'end_turn', 'stop_sequence': None,
                 'content': [{'type': 'text',
-                             'text': json.dumps(versteht('Küche'))}],
+                             'text': json.dumps(versteht('Bad', 'Küche'))}],
                 'usage': {'input_tokens': 800, 'output_tokens': 30}})
 
         client = anthropic.Anthropic(
@@ -152,7 +152,7 @@ class ClaudeTest(unittest.TestCase):
             http_client=httpx.Client(transport=httpx.MockTransport(antworte)))
         entscheidung = entscheide(anfrage_lesen(beispiel()), Claude('claude-opus-5-5',
                                                                     client=client))
-        self.assertEqual((entscheidung.art, entscheidung.raum_id), ('fahre', 'kueche'))
+        self.assertEqual((entscheidung.art, entscheidung.raum_id), ('fahre', 'bad'))
         kopf, inhalt = gesehen[0]
         self.assertEqual(kopf.get('anthropic-beta'), 'server-side-fallback-2026-07-01')
         self.assertEqual(inhalt['fallbacks'], 'default')

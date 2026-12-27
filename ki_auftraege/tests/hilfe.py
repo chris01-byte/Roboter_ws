@@ -30,9 +30,10 @@ BEISPIEL = {
 }
 
 
-def versteht(*ziele, verlangt='fahren', raum='', text='') -> dict:
+def versteht(*ziele, verlangt='fahren', nebenbei=(), raum='', text='') -> dict:
     """Antwort des Modells: was verlangt ist und wohin es der Reihe nach geht."""
-    return {'verlangt': verlangt, 'ziele': list(ziele), 'raum': raum, 'text': text}
+    return {'verlangt': verlangt, 'nebenbei': list(nebenbei), 'ziele': list(ziele),
+            'raum': raum, 'text': text}
 
 
 NICHTS = versteht(verlangt='nichts')

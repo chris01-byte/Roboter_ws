@@ -63,12 +63,14 @@ def regel_vorher(anfrage: Anfrage, max_schritte: int) -> Optional[Entscheidung]:
 
 
 def aus_der_antwort(anfrage: Anfrage) -> Optional[Entscheidung]:
-    """Der Raum, den Christopher auf die letzte Rückfrage hin gewählt hat."""
+    """Hat Christopher auf die letzte Rückfrage nur einen Raum gewählt: dorthin."""
     letzter = anfrage.verlauf[-1] if anfrage.verlauf else None
-    raum = gewaehlt(letzter, anfrage) if letzter and letzter.art == 'frage' else None
-    if raum is None or anfrage.steht_in(raum):
+    if letzter is None or letzter.art != 'frage':
         return None
-    entscheidung = fahrt(anfrage, raum, [])
+    raeume, sagt_sonst_nichts = gewaehlt(letzter, anfrage.raeume)
+    if not sagt_sonst_nichts or anfrage.steht_in(raeume[0]):
+        return None
+    entscheidung = fahrt(anfrage, raeume[0], [], [])
     if entscheidung.art == 'fahre':
         entscheidung.text = 'von dir bestätigt'
     entscheidung.quelle = 'namensprobe'
@@ -96,7 +98,7 @@ def entscheide(anfrage: Anfrage, modell: Modell,
 
     fehler = []
     meta: dict = {}
-    hinweis = None
+    verstanden = hinweis = None
     versuche = 0
     for versuche in (1, 2):
         roh = modell.beantworte(anfrage, anweisung(anfrage, hinweis))
@@ -108,21 +110,20 @@ def entscheide(anfrage: Anfrage, modell: Modell,
             continue
         try:
             verstanden = lesen(roh.text, anfrage)
+            break
         except VertragsFehler as falsch:
             fehler.append(f'{falsch.feld}: {falsch.grund}')
             hinweis = falsch.grund
-            continue
-        # Fürs Protokoll und den Bericht: Woran lag es, wenn etwas nicht stimmt?
-        meta['verstanden'] = {'verlangt': verstanden.verlangt, 'ziele': list(verstanden.ziele)}
-        entscheidung = naechster_schritt(anfrage, verstanden, max_fragen)
-        entscheidung.modell = modell.name
-        entscheidung.versuche = versuche
-        entscheidung.fehler = fehler
-        entscheidung.meta = meta
-        entscheidung.dauer_s = time.monotonic() - beginn
-        return entscheidung
 
-    text = _RUECKFALL_TEXT.get(fehler[-1] if fehler else '', 'Kein gültiger Vorschlag der KI.')
-    return Entscheidung('geht_nicht', text, quelle='rueckfall', modell=modell.name,
-                        versuche=versuche, dauer_s=time.monotonic() - beginn,
-                        fehler=fehler, meta=meta)
+    if verstanden is None:
+        text = _RUECKFALL_TEXT.get(fehler[-1] if fehler else '', 'Kein gültiger Vorschlag der KI.')
+        entscheidung = Entscheidung('geht_nicht', text, quelle='rueckfall')
+    else:
+        # Fürs Protokoll und den Bericht: Woran lag es, wenn etwas nicht stimmt?
+        meta['verstanden'] = {'verlangt': verstanden.verlangt, 'ziele': list(verstanden.ziele),
+                              'nebenbei': list(verstanden.nebenbei)}
+        entscheidung = naechster_schritt(anfrage, verstanden, max_fragen)
+    entscheidung.modell, entscheidung.versuche = modell.name, versuche
+    entscheidung.fehler, entscheidung.meta = fehler, meta
+    entscheidung.dauer_s = time.monotonic() - beginn
+    return entscheidung

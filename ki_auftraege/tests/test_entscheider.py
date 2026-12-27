@@ -29,6 +29,19 @@ class EntscheiderTest(unittest.TestCase):
                          ('geht_nicht', 'rueckfall', None))
         self.assertEqual(len(entscheidung.fehler), 2)
 
+    def test_der_vorschlag_zeigt_was_verstanden_wurde(self):
+        """Jeder Raum, den der Auftrag nennt, kommt vor: als Ziel, danach oder als keines."""
+        anfrage = anfrage_lesen(beispiel())
+        for modell, text in ((versteht('Bad', 'Küche'), 'danach: Küche'),
+                             (versteht('Küche'), 'kein Ziel: Bad'),
+                             (versteht('Küche', 'Flur', nebenbei=['Bad']),
+                              'danach: Flur · kein Ziel: Bad')):
+            with self.subTest(modell=modell):
+                self.assertEqual(entscheide(anfrage, Skript(modell)).text, text)
+        in_der_kueche = anfrage_lesen(beispiel(standort={'raum_id': 'kueche', 'bestaetigt': True}))
+        self.assertEqual(entscheide(in_der_kueche, Skript(versteht('Küche'))).text,
+                         'Fertig. Nicht angefahren: Bad.')
+
     def test_dienst_weg_ohne_zweiten_versuch(self):
         modell = Skript(Rohantwort(None, 0.1, 'nicht_erreichbar'), versteht('Bad'))
         entscheidung = entscheide(anfrage_lesen(beispiel()), modell)
@@ -56,11 +69,11 @@ class EntscheiderTest(unittest.TestCase):
 
     def test_antwort_fuer_die_app(self):
         anfrage = anfrage_lesen(beispiel())
-        antwort = entscheide(anfrage, Skript(versteht('Küche'))).als_antwort(anfrage)
+        antwort = entscheide(anfrage, Skript(versteht('Küche', nebenbei=['Bad']))).als_antwort(anfrage)
         self.assertEqual({k: antwort[k] for k in ('schema_version', 'auftrag_id', 'schritt', 'art',
                                                   'raum_id', 'raum_name', 'text')},
                          {'schema_version': 1, 'auftrag_id': 'a-1', 'schritt': 1, 'art': 'fahre',
-                          'raum_id': 'kueche', 'raum_name': 'Küche', 'text': 'im Auftrag genannt'})
+                          'raum_id': 'kueche', 'raum_name': 'Küche', 'text': 'kein Ziel: Bad'})
         json.dumps(antwort)
         ohne_fahrt = entscheide(anfrage, Skript(NICHTS))
         self.assertNotIn('raum_id', ohne_fahrt.als_antwort(anfrage))

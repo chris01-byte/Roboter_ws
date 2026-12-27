@@ -327,6 +327,6 @@ class Einfach(Modell):
         kann_nicht = any(f' {wort}' in auftrag for wort in _KANN_NICHT)
         stellen = [(auftrag.find(f' {_normal(r.name)} '), r.name) for r in anfrage.raeume]
         daten = {'verlangt': 'anderes' if kann_nicht else 'fahren',
-                 'ziele': [name for stelle, name in sorted(stellen) if stelle >= 0],
+                 'nebenbei': [], 'ziele': [name for stelle, name in sorted(stellen) if stelle >= 0],
                  'raum': '', 'text': ''}
         return Rohantwort(json.dumps(daten, ensure_ascii=False), time.monotonic() - beginn)

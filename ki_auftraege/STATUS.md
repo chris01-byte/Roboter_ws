@@ -25,13 +25,16 @@ auf einmal: verstehen, Räume zuordnen und entscheiden.
 
 **Umgebaut** (KONZEPT 6.1):
 
-- Das Modell schreibt nur noch heraus, ob bloß Fahren verlangt ist und welche
-  Orte der Reihe nach genannt sind (`auftrag/verstehen.py`). Den Raum dazu
-  findet der Namensvergleich, den nächsten Schritt macht `auftrag/planen.py`.
+- Das Modell schreibt nur noch heraus, ob bloß Fahren verlangt ist, wohin es der
+  Reihe nach gehen soll und welche Orte nur nebenbei vorkommen
+  (`auftrag/verstehen.py`). Den Raum dazu findet der Namensvergleich, den
+  nächsten Schritt macht `auftrag/planen.py`.
 - Keinen Ort, den die KI herausschreibt, übergeht das Programm: Gibt es den
   Raum nicht, fragt es nach, auch mitten im Auftrag.
-- Der Vorschlag sagt, was danach kommt („danach: Küche“). Überliest die KI
-  einen Ort, fehlt er auch dort; so sieht man es vor dem ersten „Fahren“.
+- Der Vorschlag zeigt, wie der Auftrag verstanden ist: „danach: Flur · kein Ziel:
+  Bad“. Versteht die KI etwas falsch, sieht man es vor dem ersten „Fahren“.
+- Eine Antwort auf eine Rückfrage gilt nur dem Ort, nach dem gefragt war, und
+  was sie ablehnt („nicht oben“), wird nicht vorgeschlagen.
 - „In jeden Raum, nur nicht ins Bad“ geht ebenfalls.
 - Das Protokoll auf dem KI-Rechner hält fest, was die KI verstanden hat.
 - `mit_auftragsdienst.py --modell lokal:qwen3.5:9b` startet Dienst und
@@ -45,15 +48,22 @@ dem Prozessor. Es zählt nur, was richtig war, nicht die Zeit:
 
 Die Messung läuft noch; die Zahlen folgen hier.
 
+**Gegengeprüft:** Eine unabhängige Prüfung der ersten Fassung (`6c923427`) fand
+zehn Fehler im festen Programm, vor allem bei Gesprächen mit Rückfragen:
+abgelehnte Räume wurden vorgeschlagen, Antworten galten dem falschen Ort,
+einzelne Orte gingen still verloren. Keiner ließ Amadeus ohne Tippen fahren.
+Alle zehn sind behoben und haben eigene Tests, die meisten in
+`tests/test_gespraeche.py`.
+
 **Geprüft ohne Modell:**
 
-- Der Namensvergleich urteilt nach dem Umbau wie vorher: 184 000 Vergleiche,
-  kein Unterschied.
-- 23 000 Paare üblicher Raumnamen: nie der falsche, nie unnötig gefragt. 88 000
+- 8 400 zufällige Gespräche mit Rückfragen und gescheiterten Fahrten: kein
+  Fehler mehr (vorher in 4 von 100). 33 000 zufällige Entscheidungen: nur
+  genannte Räume, nie der Standort, kein dritter Versuch, höchstens zwei
+  Rückfragen, keine doppelt.
+- 23 000 Paare üblicher Raumnamen: nie der falsche, nie unnötig gefragt. 44 000
   zufällige Tippfehler: 88 % erkannt, sonst eine Rückfrage; der falsche Raum in
-  0,12 %, nur bei fast gleichen Namen.
-- 21 000 zufällige Aufträge mit mehreren Orten, jede Fahrt gelungen: Jeder Ort
-  wurde der Reihe nach angefahren oder erfragt.
+  0,13 %, nur bei fast gleichen Namen.
 - Alle Tests des Dienstes; die App-Tests laufen bei GitHub.
 
 **Nicht geprüft:** das Modell in dieser Fassung auf dem KI-Rechner (das ist der
@@ -61,9 +71,8 @@ nächste Schritt); noch hat kein Mensch dem Dienst einen Auftrag gegeben.
 
 **Am Roboter:** nichts geändert, nichts gestartet.
 
-**Rückfall:** Dienst beenden; die App arbeitet dann wie ohne KI. Der Umbau steckt
-in zwei aufeinanderfolgenden Commits (`61564bff` und der nächste) und lässt sich
-zurücknehmen.
+**Rückfall:** Dienst beenden; die App arbeitet dann wie ohne KI. Der Umbau beginnt
+mit `61564bff`; der Stand davor ist `07bd8274`.
 
 ## 26.12.2026: P-1 gemessen – empfohlen wird `qwen3.5:9b`
 

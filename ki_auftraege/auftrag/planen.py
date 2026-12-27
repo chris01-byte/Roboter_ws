@@ -12,13 +12,16 @@ zweimal gescheitertes Ziel, nicht mehr Rückfragen als erlaubt.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import List, NamedTuple, Optional
 
-from .namensprobe import alle_raeume, frage_ob, frage_welchen, genannt, gewaehlt, zuordnen
+from .namensprobe import (antworten, beim_namen, einzelne, frage_ob, frage_welchen, genannt,
+                          gewaehlt, gleiche_frage, ist_aus, meint_alle, rundfahrt, zuordnen)
 from .vertrag import MAX_FEHLVERSUCHE_JE_RAUM, Anfrage, Entscheidung, Raum
 from .verstehen import Verstanden
 
 WOHIN = 'In welchen Raum soll Amadeus fahren?'
+UNGENANNT = 'Dieser Name steht nicht in deinem Auftrag.'
 MAX_DANACH_ZEICHEN = 120
 
 
@@ -27,54 +30,96 @@ class Ziel(NamedTuple):
     raum: Optional[Raum]     # so beschriftet und eindeutig, sonst ``None``
     frage: str = ''          # ohne Raum: was zu fragen ist
     geraten: bool = False    # Den Raum nennt nur das Modell, nicht der Nutzer.
+    reihum: bool = False     # aus „alle Räume“
+    erfragt: bool = False    # aus der Antwort auf eine Rückfrage
 
 
 def plan(anfrage: Anfrage, verstanden: Verstanden) -> List[Ziel]:
     """Alle Ziele des Auftrags der Reihe nach, auch schon erreichte."""
-    zugeordnet = [(ort, *zuordnen(ort, anfrage)) for ort in verstanden.ziele]
+    raeume = anfrage.raeume
+    orte = [einer for ort in verstanden.ziele for einer in einzelne(ort, raeume)]
+    zugeordnet = {ort: zuordnen(ort, raeume) for ort in orte if not meint_alle(ort)}
+    als_ziel = [r for gemeint, _ in zugeordnet.values() for r in gemeint]
+    alle = rundfahrt(als_ziel, verstanden.nebenbei, anfrage)
+    if alle and all(ort.split()[-1].casefold() in ('wohnung', 'haus') for ort in zugeordnet):
+        # „Einmal durch die ganze Wohnung“: Das Modell nennt „Wohnung“ oder nichts.
+        orte, zugeordnet = ['alle Räume'], {}
+    # Zählt das Modell selbst alle auf, müssen sie nicht einzeln im Auftrag stehen.
+    aufgezaehlt = bool(alle) and set(alle) <= set(als_ziel)
     aehnlich = anfrage.raum(verstanden.aehnlich)
-    if any(aehnlich in raeume for _, raeume, _ in zugeordnet):
+    if aehnlich in als_ziel:
         aehnlich = None   # „In die Garage, dann in die Küche“: nicht nach der Küche fragen
-    bestaetigt = [r for r in (gewaehlt(s, anfrage) for s in anfrage.verlauf) if r]
     ziele: List[Ziel] = []
-    for ort, raeume, passend in zugeordnet:
-        geraten = [r for r in raeume if not genannt(r, anfrage)]
-        if (geraten or not raeume) and bestaetigt:
-            raeume, geraten = bestaetigt[:1], []
-        bestaetigt = [r for r in bestaetigt if r not in raeume]
-        if geraten:
-            frage = frage_ob(geraten[0], 'Dieser Name steht nicht in deinem Auftrag.')
-            ziele.append(Ziel(ort, None, frage, geraten=True))
-        elif raeume:
-            schon = [z.raum for z in ziele] if len(raeume) > 1 else []
-            ziele += [Ziel(ort, r) for r in raeume if r not in schon]
+    for ort in orte:
+        if alle and ort not in zugeordnet:
+            ziele += [Ziel(ort, r, reihum=True) for r in alle if r not in als_ziel]
+            continue
+        gemeint, passend = zugeordnet.get(ort) or ([], [])
+        if gemeint and (aufgezaehlt or all(genannt(r, anfrage) for r in gemeint)):
+            ziele += [Ziel(ort, r, reihum=aufgezaehlt) for r in gemeint]
         else:
-            ziele.append(Ziel(ort, None, _frage(ort, passend, aehnlich)))
+            frage = _frage(ort, gemeint, passend, aehnlich)
+            ziele += ([Ziel(ort, r, erfragt=True) for r in _antwort(ort, frage, anfrage, ziele)]
+                      or [Ziel(ort, None, frage, geraten=bool(gemeint))])
         aehnlich = None       # das Modell nennt ihn nur zum ersten Ziel
-    if not any(z.raum for z in ziele):
-        # „Einmal durch die ganze Wohnung“: „Wohnung“ ist kein Raum.
-        ziele = [Ziel(r.name, r) for r in alle_raeume(anfrage)] or ziele
     return ziele
 
 
-def _frage(ort: str, passend: List[Raum], aehnlich: Optional[Raum]) -> str:
-    if len(passend) > 1:
-        return frage_welchen(passend)
+def _frage(ort: str, gemeint: List[Raum], passend: List[Raum], aehnlich: Optional[Raum]) -> str:
+    if len(gemeint) == 1:
+        return frage_ob(gemeint[0], UNGENANNT)
+    if len(gemeint or passend) > 1:
+        return frage_welchen(gemeint or passend)
     fehlt = f'Einen Raum „{ort}“ gibt es nicht.'
     vorschlag = passend[0] if passend else aehnlich
     return frage_ob(vorschlag, fehlt) if vorschlag else f'{fehlt} {WOHIN}'
 
 
+def _antwort(ort: str, frage: str, anfrage: Anfrage, bisher: List[Ziel]) -> List[Raum]:
+    """Was der Nutzer gewählt hat, als er nach genau diesem Ort gefragt wurde."""
+    # „Erst ins eine Bad, dann ins andere“: Die Antwort galt nur dem ersten.
+    vergeben = [z.raum for z in bisher if z.erfragt and z.ort != ort]
+    beantwortet = antworten(anfrage)
+    for passende in (
+            [s for s in beantwortet if gleiche_frage(s.frage, frage)
+             or f'„{ort}“ gibt es nicht.' in s.frage],
+            sorted((s for s in beantwortet if ist_aus(ort, s.antwort)),
+                   key=lambda s: s.antwort != ort)):
+        for s in passende:
+            wahl = [r for r in gewaehlt(s, anfrage.raeume)[0] if r not in vergeben]
+            if wahl:
+                return wahl
+    return []
+
+
 def offene(anfrage: Anfrage, ziele: List[Ziel]) -> List[Ziel]:
-    """Was noch zu tun ist: alles nach dem zuletzt erreichten Ziel."""
-    ab = 0
-    for schritt in anfrage.verlauf:
-        if schritt.art == 'fahre' and schritt.ergebnis == 'angekommen':
-            ab = next((i + 1 for i in range(ab, len(ziele))
-                       if ziele[i].raum and ziele[i].raum.id == schritt.raum_id), ab)
-    while ab < len(ziele) and ziele[ab].raum and anfrage.steht_in(ziele[ab].raum):
-        ab += 1
-    return ziele[ab:]
+    """Was noch zu tun ist: Der Verlauf wird nachgespielt und Erledigtes gestrichen.
+
+    Eine Fahrt streicht ihr Ziel, wenn sie gelang, und davor nur, wo er schon
+    stand. Hat eine spätere Antwort etwas davor gesetzt („unten, aber vorher noch
+    in die Küche“), bleibt es offen.
+    """
+    offen, stand = list(ziele), None   # Wo er anfangs stand, weiß hier niemand.
+    for k, s in enumerate(anfrage.verlauf):
+        if s.art != 'fahre':
+            continue
+        hier = next((i for i, z in enumerate(offen) if z.raum and z.raum.id == s.raum_id), None)
+        if hier is None and k and anfrage.verlauf[k - 1].art == 'frage':
+            # Die Fahrt folgte auf eine Rückfrage: Sie galt dem Ort, der unklar war.
+            hier = next((i for i, z in enumerate(offen) if z.raum is None), None)
+        if hier is None:
+            continue
+        damals = replace(anfrage, verlauf=anfrage.verlauf[:k])
+        davor = offen[:hier]
+        while (davor and davor[0].raum and stand in (None, davor[0].raum.id)
+               and (davor[0].reihum or genannt(davor[0].raum, damals))):
+            stand = davor.pop(0).raum.id
+        angekommen = s.ergebnis == 'angekommen'
+        offen = davor + offen[hier + angekommen:]
+        stand = s.raum_id if angekommen else None
+    while offen and offen[0].raum and anfrage.steht_in(offen[0].raum):
+        offen.pop(0)
+    return offen
 
 
 def naechster_schritt(anfrage: Anfrage, verstanden: Verstanden, max_fragen: int) -> Entscheidung:
@@ -84,29 +129,34 @@ def naechster_schritt(anfrage: Anfrage, verstanden: Verstanden, max_fragen: int)
         return Entscheidung('geht_nicht', verstanden.text or 'Das kann Amadeus noch nicht.')
     ziele = plan(anfrage, verstanden)
     rest = offene(anfrage, ziele)
+    # Damit man vor dem ersten „Fahren“ sieht, wie der Auftrag verstanden ist
+    kein_ziel = [r.name for r in beim_namen(anfrage) if r not in [z.raum for z in ziele]]
     if ziele and not rest:
-        return Entscheidung('fertig', 'Alle genannten Räume sind erreicht.')
+        return Entscheidung('fertig', 'Alle genannten Räume sind erreicht.' if not kein_ziel
+                            else f'Fertig. Nicht angefahren: {", ".join(kein_ziel)}.')
     ziel = rest[0] if rest else Ziel('', None, WOHIN)
     quelle = 'namensprobe' if ziel.geraten else 'modell'
     if ziel.raum is None:
-        # Dieselbe Frage kommt nicht zweimal.
-        if anfrage.fragen() >= max_fragen or any(s.frage == ziel.frage for s in anfrage.verlauf):
+        if anfrage.fragen() >= max_fragen or any(
+                gleiche_frage(s.frage, ziel.frage) for s in anfrage.verlauf):
             return Entscheidung('geht_nicht', 'Ich weiß nicht, welchen deiner Räume du meinst.',
                                 quelle=quelle)
         return Entscheidung('frage', ziel.frage, quelle=quelle)
-    return fahrt(anfrage, ziel.raum, [z.raum.name if z.raum else z.ort for z in rest[1:]])
+    return fahrt(anfrage, ziel.raum, [z.raum.name if z.raum else z.ort for z in rest[1:]],
+                 kein_ziel)
 
 
-def fahrt(anfrage: Anfrage, raum: Raum, danach: List[str]) -> Entscheidung:
+def fahrt(anfrage: Anfrage, raum: Raum, danach: List[str], kein_ziel: List[str]) -> Entscheidung:
     """Fahrt vorschlagen, außer sie ist schon zu oft gescheitert."""
     fehlversuche = anfrage.fehlversuche(raum.id)
     if fehlversuche >= MAX_FEHLVERSUCHE_JE_RAUM:
         return Entscheidung('geht_nicht', f'Die Fahrt nach „{raum.name}“ ist {fehlversuche}-mal '
                                           'gescheitert.')
     grund = ['noch ein Versuch'] if fehlversuche else []
-    if danach:
-        liste = ', '.join(danach)
+    for was, namen in (('danach', danach), ('kein Ziel', kein_ziel)):
+        liste = ', '.join(namen)
         if len(liste) > MAX_DANACH_ZEICHEN:
             liste = liste[:MAX_DANACH_ZEICHEN].rsplit(',', 1)[0] + ' …'
-        grund.append('danach: ' + liste)
-    return Entscheidung('fahre', ', '.join(grund) or 'im Auftrag genannt', raum_id=raum.id)
+        if liste:
+            grund.append(f'{was}: {liste}')
+    return Entscheidung('fahre', ' · '.join(grund) or 'im Auftrag genannt', raum_id=raum.id)

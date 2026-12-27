@@ -279,8 +279,9 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
 - **Arbeitsteilung** (seit 27.12.2026): Die KI versteht, ein festes Programm
   entscheidet. Das Modell bekommt Auftrag, Raumnamen und beantwortete
   Rückfragen und schreibt heraus, was verlangt ist (`fahren`, `anderes`,
-  `nichts`) und welche Orte der Reihe nach genannt sind, mit den Worten des
-  Nutzers (`auftrag/verstehen.py`). Alles Weitere macht `auftrag/planen.py`:
+  `nichts`), wohin es der Reihe nach gehen soll und welche Orte nur nebenbei
+  vorkommen, mit den Worten des Nutzers (`auftrag/verstehen.py`). Alles Weitere
+  macht `auftrag/planen.py`:
   den Orten die Räume zuordnen, Erreichtes streichen, das nächste Ziel
   vorschlagen, nachfragen. Fehlt der Raum zu einem Ort, wird er weder
   übersprungen noch ersetzt.
@@ -293,8 +294,10 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   - **Nebeneffekt:** Standort und Fahrergebnisse sieht das Modell nicht mehr.
     Es bekommt bei jedem Schritt eines Auftrags dieselbe Frage und kann ihn
     nicht mittendrin anders verstehen.
-  - **Grenze:** Überliest das Modell einen Ort, fehlt er auch im Plan. Der
-    Vorschlag nennt deshalb, was danach kommt.
+  - **Grenze:** Das Modell kann einen nebenbei erwähnten Raum für ein Ziel
+    halten, umgekehrt oder einen überlesen. Deshalb zeigt schon der erste
+    Vorschlag, wie der Auftrag verstanden ist: was danach kommt und welche
+    genannten Räume kein Ziel sind („danach: Flur · kein Ziel: Bad“).
   - **Später:** Solange Amadeus nur Räume anfahren kann, gibt es über den
     Auftrag hinaus nichts zu entscheiden. In P-4 schon („Wo zuerst suchen?“);
     diese Wahl bekommt dann die KI, als eigene Stufe mit eigener Messung.
@@ -306,7 +309,8 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   eine feste Regel ohne KI, als Vergleich im Fallsatz und als Gegenstelle
   für App-Tests ohne KI-Rechner.
 - **Unbrauchbare Antwort:** Was das Modell schreibt, muss zum Schema passen.
-  Sonst wird es einmal neu gefragt, danach lautet die Antwort `geht_nicht`.
+  Sonst wird es einmal neu gefragt. Ist auch die zweite Antwort unbrauchbar,
+  lautet die Entscheidung `geht_nicht`.
 - **Namensprobe** (seit 25.12.2026, `auftrag/namensprobe.py`): Welcher Raum
   gemeint ist, vergleicht fester Code, nicht die KI. Gemeint ist er beim
   Namen oder mit einem Teil davon, den kein anderer Raum trägt („Mias
@@ -316,9 +320,15 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   Salon“), fragt der Dienst nach: „Welchen Raum meinst du: „Bad oben“ oder
   „Bad unten“?“ Zu einem fehlenden Raum darf das Modell einen ähnlichen
   nennen, gefragt wird trotzdem: „Meinst du „Gäste-WC“? Einen Raum
-  „Gästezimmer“ gibt es nicht.“ Sagt die Antwort Ja oder nennt sie einen der
-  angebotenen Räume, ist er ohne KI vorgeschlagen. Zusätzlich muss jeder Raum
-  im Auftrag selbst stehen, nicht nur in dem, was das Modell herausschreibt.
+  „Gästezimmer“ gibt es nicht.“ Zusätzlich muss jeder Raum im Auftrag selbst
+  stehen, nicht nur in dem, was das Modell herausschreibt.
+- **Antworten auf Rückfragen:** Eine Antwort gilt nur dem Ort, nach dem gefragt
+  war. Nennt sie einen der angebotenen Räume und sonst nichts („unten“, „na
+  klar“, „in beide“), ist er ohne KI vorgeschlagen; alles andere liest das
+  Modell mit („unten, aber vorher noch in die Küche“). Was sie ablehnt („nicht
+  oben“), wird nicht vorgeschlagen, und dieselbe Frage kommt nie zweimal.
+- **„Alle Räume“** heißt: jeder Raum mit Fahrziel, außer den genannten, die kein
+  Ziel sind („nur nicht ins Bad“).
   - **Anlass:** Im ersten Lauf mit einem echten Modell riet `qwen3.5:9b` in 8
     von 10 Fällen, in denen der Raum fehlte oder nicht eindeutig war. Die
     Anweisung, dann nachzufragen, stand schon da.

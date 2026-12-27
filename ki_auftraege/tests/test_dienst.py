@@ -71,7 +71,7 @@ class DienstTest(unittest.TestCase):
         eintrag = json.loads(zeilen[0])
         self.assertEqual(eintrag['anfrage']['auftrag'], beispiel()['auftrag'])
         self.assertEqual(eintrag['meta']['verstanden'],
-                         {'verlangt': 'fahren', 'ziele': ['Bad', 'Küche']})
+                         {'verlangt': 'fahren', 'ziele': ['Bad', 'Küche'], 'nebenbei': []})
         self.assertEqual(stat.S_IMODE(os.stat(self.protokoll).st_mode), 0o600)
 
     def test_ohne_oder_mit_falschem_code_abgelehnt(self):

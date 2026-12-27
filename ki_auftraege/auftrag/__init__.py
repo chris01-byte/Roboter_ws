@@ -6,7 +6,7 @@ Roboter (Konzept in ``ki_auftraege/KONZEPT.md``).
 
 Module:
     vertrag     Anfrage und Entscheidung: prüfen, kodieren, Grenzen.
-    verstehen   Was das Modell liest und herausschreibt: verlangt, Orte der Reihe nach.
+    verstehen   Was das Modell liest und herausschreibt: verlangt, Ziele, Nebensachen.
     modelle     Woher die Antwort kommt: lokal (Ollama), Claude, einfach (Regel).
     namensprobe Welcher beschriftete Raum ein genannter Ort ist; ohne KI.
     planen      Daraus der nächste Schritt; ohne KI.

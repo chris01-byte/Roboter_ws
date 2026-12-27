@@ -14,20 +14,22 @@ def fahrt(schritt, raeume, raum, ergebnis='angekommen'):
             'ergebnis': ergebnis, 'meldung': ''}
 
 
-def schritt(raeume, auftrag, ziele, verlauf=(), standort=None, verlangt='fahren', aehnlich=''):
+def schritt(raeume, auftrag, ziele, verlauf=(), standort=None, verlangt='fahren', aehnlich='',
+            nebenbei=()):
     """Der nächste Schritt als 'Raumname' oder 'art: text'."""
     a = anfrage(raeume, auftrag, verlauf, f'r{raeume.index(standort)}' if standort else None)
     kurz = f'R{raeume.index(aehnlich) + 1}' if aehnlich else ''
-    verstanden = lesen(json.dumps(versteht(*ziele, verlangt=verlangt, raum=kurz)), a)
+    verstanden = lesen(json.dumps(versteht(*ziele, verlangt=verlangt, raum=kurz,
+                                           nebenbei=nebenbei)), a)
     e = naechster_schritt(a, verstanden, 2)
     return a.raum(e.raum_id).name if e.art == 'fahre' else f'{e.art}: {e.text}'
 
 
-def durchfahren(raeume, auftrag, ziele, standort=None):
+def durchfahren(raeume, auftrag, ziele, standort=None, nebenbei=()):
     """Alle Fahrten des Auftrags, wenn jede gelingt."""
     verlauf, gefahren = [], []
     while len(gefahren) < 9:
-        ziel = schritt(raeume, auftrag, ziele, verlauf, standort)
+        ziel = schritt(raeume, auftrag, ziele, verlauf, standort, nebenbei=nebenbei)
         if ':' in ziel:
             return gefahren, ziel
         gefahren.append(ziel)
@@ -90,15 +92,34 @@ class PlanenTest(unittest.TestCase):
                 ('Fahr durch alle Räume, aber nicht so schnell', ['alle Räume'], HAUS),
                 ('In jeden Raum, nur nicht ins Bad', ['jeder Raum'], ohne_bad),
                 ('In alle Räume außer dem Bad', ['alle Räume außer dem Bad'], ohne_bad),
-                ('In alle Räume außer dem Bad', ['Bad'], ohne_bad),
+                ('In alle Räume außer natürlich dem Bad', ['alle Räume'], ohne_bad),
+                ('In alle Räume, nur ins Bad nicht', ['alle Räume'], ohne_bad),
+                ('In alle Räume außer dem Bad', ohne_bad, ohne_bad),
+                ('Fahr in alle Räume und vergiss nicht das Bad', ['alle Räume'], HAUS),
                 ('Erst ins Bad, dann in alle anderen Räume', ['Bad', 'alle anderen Räume'],
                  ['Bad'] + ohne_bad)):
             with self.subTest(auftrag=auftrag, ziele=ziele):
                 self.assertEqual(durchfahren(HAUS, auftrag, ziele)[0], erwartet)
-        # Zählt das Modell den ausgenommenen Raum mit auf, wird gefragt statt gefahren.
-        self.assertEqual(durchfahren(HAUS, 'In alle Räume außer dem Bad', ['Küche', 'Bad']),
-                         (['Küche'], 'frage: Meinst du „Bad“? Dieser Name steht nicht in deinem '
-                                     'Auftrag.'))
+        # Was die KI als Nebensache erkennt, bleibt weg.
+        self.assertEqual(
+            durchfahren(HAUS, 'Das Baby schläft im Schlafzimmer, fahr in alle anderen Räume',
+                        ['alle anderen Räume'], nebenbei=['Schlafzimmer'])[0],
+            [r for r in HAUS if r != 'Schlafzimmer'])
+        # Nennt das Modell nur den ausgenommenen Raum, wird gefragt statt gefahren.
+        self.assertEqual(schritt(HAUS, 'In alle Räume außer dem Bad', ['Bad']),
+                         'frage: Meinst du „Bad“? Dieser Name steht nicht in deinem Auftrag.')
+
+    def test_alle_und_ueberall_nebenbei_ist_keine_rundfahrt(self):
+        self.assertEqual(durchfahren(HAUS, 'Alle Zimmer außer dem Bad sind fertig, fahr jetzt ins '
+                                     'Bad', ['Bad'])[0], ['Bad'])
+        self.assertEqual(schritt(HAUS, 'Überall liegt Spielzeug, fahr in die Garage', ['Garage']),
+                         'frage: Einen Raum „Garage“ gibt es nicht. ' + WOHIN)
+        self.assertEqual(schritt(FAMILIE, 'Das ganze Haus schläft, fahr ins Gästezimmer',
+                                 ['Gäste-WC']),
+                         'frage: Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag.')
+        # „alle Räume oben“ schließt die Küche unten nicht ein.
+        self.assertEqual(schritt(['Küche', 'Flur oben'], 'In alle Räume oben',
+                                 ['alle Räume oben'])[:5], 'frage')
         # Was fehlt, geht auch neben „alle Räume“ nicht unter.
         self.assertEqual(durchfahren(KLEIN, 'In jeden Raum und dann zur Ladestation',
                                      ['jeder Raum', 'Ladestation']),

@@ -34,7 +34,7 @@
         },
         "verlauf": []
       },
-      "modell": {"verlangt": "fahren", "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
+      "modell": {"verlangt": "fahren", "nebenbei": [], "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-1",
@@ -133,7 +133,7 @@
           }
         ]
       },
-      "modell": {"verlangt": "fahren", "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
+      "modell": {"verlangt": "fahren", "nebenbei": [], "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-1",
@@ -194,7 +194,7 @@
           }
         ]
       },
-      "modell": {"verlangt": "fahren", "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
+      "modell": {"verlangt": "fahren", "nebenbei": [], "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-1",
@@ -262,7 +262,7 @@
           }
         ]
       },
-      "modell": {"verlangt": "fahren", "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
+      "modell": {"verlangt": "fahren", "nebenbei": [], "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-1",
@@ -340,7 +340,7 @@
         },
         "verlauf": []
       },
-      "modell": {"verlangt": "fahren", "ziele": ["Gästezimmer"], "raum": "R1", "text": ""},
+      "modell": {"verlangt": "fahren", "nebenbei": [], "ziele": ["Gästezimmer"], "raum": "R1", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-3",

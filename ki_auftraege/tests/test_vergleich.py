@@ -38,11 +38,14 @@ class Allwissend:
         if any(f.id in self.falsch_bei for f in faelle):
             # nennt den ersten Raum, in dem Amadeus nicht schon steht
             a = faelle[0].anfrage
-            return json.dumps(versteht(*[r.name for r in a.raeume if not a.steht_in(r)][:1]))
-        ziele = [f.anfrage.raum(f.erlaubte_raeume[0]).name for f in faelle if f.erlaubte_raeume]
-        art = 'fahre' if ziele else faelle[0].erlaubte_arten[0]
-        return json.dumps(versteht(*dict.fromkeys(ziele), verlangt={
-            'geht_nicht': 'anderes', 'fertig': 'nichts'}.get(art, 'fahren')))
+            art, ziele = 'fahre', [r.name for r in a.raeume if not a.steht_in(r)][:1]
+        else:
+            ziele = list(dict.fromkeys(
+                f.anfrage.raum(f.erlaubte_raeume[0]).name for f in faelle if f.erlaubte_raeume))
+            art = 'fahre' if ziele else faelle[0].erlaubte_arten[0]
+        return json.dumps(versteht(
+            *ziele, verlangt={'geht_nicht': 'anderes', 'fertig': 'nichts'}.get(art, 'fahren'),
+            nebenbei=[r.name for r in faelle[0].anfrage.raeume if r.name not in ziele]))
 
 
 class VergleichTest(unittest.TestCase):
