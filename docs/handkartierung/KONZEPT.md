@@ -4907,9 +4907,27 @@ Aufzeichnungen am Jetson nachrechnen: In den Pausen, in denen ihn niemand schob,
 anschlagen, auch nicht, wenn jemand vorbeigeht. Gebaut wird erst, wenn Christopher dafür das
 Einfrieren (10.47) aufhebt.
 
-**Offen, kommt aus einer anderen Session:** Was der ESS23 tut, wenn die Datenleitung während
-der Fahrt ausfällt, ist an Amadeus nicht gemessen. Treiber und Tests nehmen an, dass er mit
-dem letzten Sollwert weiterdreht (2.47); dann hält ihn nur noch der Not-Halt am Gerät an.
-Christopher (wörtlich): „Die Motorprobe brauchst du nicht machen, die wird schon in einer
-anderen Session abgefragt und ausgewertet. Und wenn die Ergebnisse da sind, schicke ich sie
-dir.“ Bis dahin kein Auftrag dazu.
+**Beantwortet am 27.12.2026: Ohne Signal dreht der Motor weiter.** Christopher hat am 26. und
+27.12. für HomeMY einen ESS23-RS am Tisch gemessen, ohne Rad, Getriebe und Last (HomeMY-Repository,
+`tools/radmotortest`; dieselbe Baureihe, nicht die Motoren von Amadeus). Mit Drehzahlbefehlen, wie
+Amadeus sie sendet, drehte er ohne Signal die ganzen 10 s weiter, bei 60 und bei 150 U/min; gesehen
+auch bei abgezogenem USB-Stecker und getrennter Datenleitung. Ein normaler Stopp wirkt nach
+0,09 bis 0,10 s. Die Annahme von Treiber und Tests (2.47) stimmt also.
+- **Folge für Amadeus:** Fällt in der Fahrt der Rechner, der USB-Adapter oder die Datenleitung aus,
+  rollt er mit dem letzten Tempo weiter, bei 0,10 m/s also 10 cm je Sekunde. Nur der Funk-Not-Halt
+  oder der Not-Halt am Gerät halten ihn dann an; beide trennen den Motorstrom. Darum steht bei
+  jeder Fahrt jemand mit dem Funk-Not-Halt in der Hand daneben (so auch in K-7, Nachricht N).
+- **Ein Stopp kommt auch nach einem winzigen Tempowechsel nicht verspätet** (gerechnet, nicht
+  gemessen, ohne Last). Die Tischwerte passen nur zu einer Regel: Der Stoppbefehl bremst vom
+  augenblicklichen Tempo in einer Rampenzeit auf null, gleich wie klein der Wechsel davor war. Sie
+  trifft alle elf Messwerte (Fehler im Mittel 0,003 Umdrehungen); „Steilheit des letzten Wechsels“
+  und „ab dem letzten Sollwert“ liegen weit daneben. Mit 100 ms Bremszeit steht das Rad nach rund
+  0,11 s. Das gilt nur für den Stopp (`0x0100`): Wird nur der Sollwert kleiner, bremst das Rad nach
+  winzigen Schritten weiter langsam (K-6i, 2.21). Das Modell der Simulation bremst beim Stopp nach
+  kleinen Schritten langsamer als der Motor, liegt also auf der vorsichtigen Seite.
+- **HomeMY fährt weiter wie Amadeus** (27.12.2026, abgestimmt mit der HomeMY-Fahrsimulation auf
+  Wunsch von Christopher: „das müssen die beiden entscheiden“): Drehzahlen statt kurzer
+  Positionsschritte. Die Schritte hülfen nur, wenn der ganze Rechner ausfällt, und machten den
+  normalen Halt schwieriger.
+- **Vorgemerkt, nicht beauftragt:** Bevor Amadeus ohne Aufsicht fährt, braucht er einen Halt, der
+  ohne Rechner wirkt, etwa ein Zeitrelais im Motorstrom oder den Not-Halt-Eingang des Motors.

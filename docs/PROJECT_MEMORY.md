@@ -3504,8 +3504,8 @@ baut auf einem leeren Rechner nur mit `colcon build --base-paths …`.
 Christopher hat mit dem Gummi eine kleine Rampe über die Schwelle gebaut; K-7 fährt darum
 jede seiner zwölf Fahrten durch die Küchentür. Ob die Rampe genügt, ist noch nicht geprüft.
 Für später vorgemerkt: gerades Verschieben mit zwei Laserbildern bemerken (Idee aus HomeMY).
-Offen und von einer anderen Session gemessen: ob die Motoren stehen bleiben, wenn die
-Datenleitung ausfällt; bis dahin gilt die Annahme, dass sie weiterdrehen.
+Ob die Motoren stehen bleiben, wenn die Datenleitung ausfällt, war hier noch offen;
+beantwortet am 27.12.2026 (unten).
 
 **Nachtrag 26.12.2026 – Plan zum Zusammenführen** (Handkartierung, STATUS). Christopher hat
 ihn freigegeben: je Roboter ein Repository; nach K-7 kommt die Fahrsoftware mit Pull Request
@@ -3514,3 +3514,22 @@ aus einer anderen Session kann etwas anderes meinen.** „Alle drei sind leer“
 Ungesichertes, nicht: gelöscht. Vor Folgen für einen Auftrag bei Christopher nachfragen. (2) Karte,
 Räume und Aufzeichnungen liegen nur auf dem Jetson. Nach Änderungen an Karte oder Räumen
 `karte_export.py` ausführen und die Datei Christopher geben.
+
+**Nachtrag 26.12.2026 – Rote Prüfungen auf GitHub** (Handkartierung, STATUS). Vier Prüfungen an
+Pull Request 108 waren seit Wochen rot, ohne dass jemand nachsah; gelegen hat es nur an den
+Rezepten und an einem Testprogramm. Drei Lehren: (1) **Eine Prüfung, die immer rot ist, prüft
+nichts.** Rot sofort klären. (2) **„Bestanden“ allein genügt nicht, auch die ausgelassenen Tests
+zählen:** `unittest discover` führt Dateien mit pytest-Funktionen nicht aus und meldet trotzdem
+„OK“. Tests immer mit pytest starten und die Zahl der ausgelassenen lesen. (3) Prüfrezepte lassen
+sich hier vor dem Hochladen im selben Abbild nachspielen (`dockerd` starten, `docker pull
+ros:humble-ros-base-jammy`).
+
+**Nachtrag 27.12.2026 – Motoren drehen ohne Signal weiter** (Handkartierung, KONZEPT 10.50).
+Christopher hat für HomeMY einen ESS23-RS am Tisch gemessen: Mit Drehzahlbefehlen dreht er ohne
+Signal weiter, ein normaler Stopp wirkt nach 0,1 s. Fällt am Amadeus Rechner oder Kabel in der
+Fahrt aus, hält ihn darum nur der Funk-Not-Halt oder der Not-Halt am Gerät an. Bevor er ohne
+Aufsicht fährt, braucht er einen Halt, der ohne Rechner wirkt; vorgemerkt, nicht beauftragt.
+Mit der HomeMY-Fahrsimulation abgestimmt: HomeMY fährt weiter mit Drehzahlen wie Amadeus, die
+Positionsschritte sind verworfen. Lehre: **Vor einer neuen Messung die vorhandenen Werte
+durchrechnen.** Ob ein Stopp nach einem winzigen Tempowechsel verspätet kommt, stand schon in den
+Tischwerten (nein, rund 0,11 s).

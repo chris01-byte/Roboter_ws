@@ -6,7 +6,11 @@
 
 class BoundedScan : public karto::LocalizedRangeScan {
 public:
-  BoundedScan(double x0, double y0, double x1, double y1) {
+  // Named constructor on purpose: Karto's default constructor (only meant for
+  // deserialisation) leaves the readings pointer uninitialised, and the
+  // destructor frees it. This probe then aborted at random (free(): invalid pointer).
+  BoundedScan(double x0, double y0, double x1, double y1)
+  : karto::LocalizedRangeScan(karto::Name("bounded"), karto::RangeReadingsVector()) {
     m_BoundingBox.Add(karto::Vector2<double>(x0, y0));
     m_BoundingBox.Add(karto::Vector2<double>(x1, y1));
     m_IsDirty = false;
