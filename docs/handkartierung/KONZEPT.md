@@ -4917,6 +4917,17 @@ auch bei abgezogenem USB-Stecker und getrennter Datenleitung. Ein normaler Stopp
   rollt er mit dem letzten Tempo weiter, bei 0,10 m/s also 10 cm je Sekunde. Nur der Funk-Not-Halt
   oder der Not-Halt am Gerät halten ihn dann an; beide trennen den Motorstrom. Darum steht bei
   jeder Fahrt jemand mit dem Funk-Not-Halt in der Hand daneben (so auch in K-7, Nachricht N).
-- **Nicht gemessen:** ein Stopp direkt nach einem winzigen Tempowechsel (60 auf 61 U/min).
+- **Ein Stopp kommt auch nach einem winzigen Tempowechsel nicht verspätet** (gerechnet, nicht
+  gemessen, ohne Last). Die Tischwerte passen nur zu einer Regel: Der Stoppbefehl bremst vom
+  augenblicklichen Tempo in einer Rampenzeit auf null, gleich wie klein der Wechsel davor war. Sie
+  trifft alle elf Messwerte (Fehler im Mittel 0,003 Umdrehungen); „Steilheit des letzten Wechsels“
+  und „ab dem letzten Sollwert“ liegen weit daneben. Mit 100 ms Bremszeit steht das Rad nach rund
+  0,11 s. Das gilt nur für den Stopp (`0x0100`): Wird nur der Sollwert kleiner, bremst das Rad nach
+  winzigen Schritten weiter langsam (K-6i, 2.21). Das Modell der Simulation bremst beim Stopp nach
+  kleinen Schritten langsamer als der Motor, liegt also auf der vorsichtigen Seite.
+- **HomeMY fährt weiter wie Amadeus** (27.12.2026, abgestimmt mit der HomeMY-Fahrsimulation auf
+  Wunsch von Christopher: „das müssen die beiden entscheiden“): Drehzahlen statt kurzer
+  Positionsschritte. Die Schritte hülfen nur, wenn der ganze Rechner ausfällt, und machten den
+  normalen Halt schwieriger.
 - **Vorgemerkt, nicht beauftragt:** Bevor Amadeus ohne Aufsicht fährt, braucht er einen Halt, der
   ohne Rechner wirkt, etwa ein Zeitrelais im Motorstrom oder den Not-Halt-Eingang des Motors.

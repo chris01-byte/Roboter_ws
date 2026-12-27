@@ -3507,3 +3507,7 @@ Christopher hat für HomeMY einen ESS23-RS am Tisch gemessen: Mit Drehzahlbefehl
 Signal weiter, ein normaler Stopp wirkt nach 0,1 s. Fällt am Amadeus Rechner oder Kabel in der
 Fahrt aus, hält ihn darum nur der Funk-Not-Halt oder der Not-Halt am Gerät an. Bevor er ohne
 Aufsicht fährt, braucht er einen Halt, der ohne Rechner wirkt; vorgemerkt, nicht beauftragt.
+Mit der HomeMY-Fahrsimulation abgestimmt: HomeMY fährt weiter mit Drehzahlen wie Amadeus, die
+Positionsschritte sind verworfen. Lehre: **Vor einer neuen Messung die vorhandenen Werte
+durchrechnen.** Ob ein Stopp nach einem winzigen Tempowechsel verspätet kommt, stand schon in den
+Tischwerten (nein, rund 0,11 s).
