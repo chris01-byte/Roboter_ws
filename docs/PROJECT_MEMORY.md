@@ -3563,3 +3563,14 @@ der Kamera, im eingefrorenen Stand K-6x, ohne Build und ohne Änderung. Gemessen
 Jetson neben ihr Platz für die Kamera hat; die Fristen sind die, ab denen sie selbst anhält.
 Lehre: Mit `--weiterfahren` endet ein Raumauftrag ohne Antrieb nach Sekunden, weil die Räder trotz
 Befehl stehen; wer unter Last messen will, muss ihn wiederholen.
+
+**Nachtrag 27.12.2026 (nachts) – Rohe Bilder nie über das Netz des Jetson schicken** (`ki_sehen/STATUS.md`).
+S-3a, ohne Antrieb: Eine stille Kamera kostet neben der Fahrsoftware 0,01 Kerne. Die Bildweitergabe
+`semantic_stream_relay` fiel dagegen bei 7 von 7 Starts aus. Ein Farbbild hat 691 kB, der
+Empfangspuffer (`net.core.rmem_max`) 212 kB; in der Cloud nachgestellt: mit 212 kB kommt neben 30
+Teilnehmern nichts an, mit 4 MB alles. Der Sucher liest jetzt die Bilder, die der Kameratreiber selbst
+verkleinert; das geht ohne Eingriff ins System. Betroffen bleibt jeder, der auf dem Jetson rohe
+Kamerabilder von einem anderen Prozess liest (RTAB-Map, Entzerrer, `amadeus-ki`). Lehren: (1) **Eine
+Probe ohne Nebenlast sagt nichts über den Betrieb;** allein lief die Weitergabe im August 17 Minuten
+fehlerfrei. (2) **Beim Nachstellen auch die Grenzen des Zielrechners einstellen:** In der Cloud ist der
+Puffer 20-mal größer, darum fiel es in keiner Generalprobe auf.

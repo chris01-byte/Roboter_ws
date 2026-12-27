@@ -16,6 +16,8 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `werkzeuge/neigung_messen.py` | S-2: Neigung, Rollwinkel und Höhe der Mastkamera aus dem Boden im Tiefenbild (braucht ROS 2, numpy, OpenCV) |
 | `werkzeuge/ort_pruefen.py` | S-2: Seite, die den Sucher nach der Tasse fragt und den Ort mit dem Maßband vergleicht, Kriterium B3 (braucht ROS 2 und `robot_interfaces`) |
 | `werkzeuge/last_messen.py` | S-3a: Rechenlast des Jetson und Pünktlichkeit wichtiger Meldungen, eine Datei zum Kopieren, nur lesend |
+| `werkzeuge/bilder_zaehlen.py` | zählt auf dem KI-Rechner, ob Farbe und Tiefe der Mastkamera ankommen |
+| `kamera/oak_sehen.yaml` | Kameraprofil dieser Linie: Tiefe aus Sicht der Farbkamera, 5 Bilder je Sekunde, vom Treiber selbst verkleinert |
 | `werkzeuge/s3a_fahrsoftware.sh` | S-3a: startet, misst und beendet die Fahrsoftware auf dem Jetson, immer ohne Antrieb |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
@@ -25,7 +27,8 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `AUFTRAG.md` | Auftrag S-1 für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
 | `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Kamera einmessen, Sucher starten, B3 prüfen |
 | `AUFTRAG_S2N.md` | zurückgezogen, nicht ausführen |
-| `AUFTRAG_S3A.md` | Auftrag S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb (freigegeben am 27.12.2026, vor K-7) |
+| `AUFTRAG_S3A.md` | Auftrag S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb (ausgeführt am 27.12.2026) |
+| `AUFTRAG_S3A2.md` | S-3a, Teil 2: Kommen die Bilder jetzt neben der Fahrsoftware an? |
 
 ## Auf dem KI-Rechner
 
@@ -60,9 +63,9 @@ der Sucher später bekommt: dieselbe Linse, dieselbe Höhe und Neigung,
 dieselbe Bildgröße, dasselbe JPEG.
 
 **Achtung, Bildgröße:** Der Kamerastart ohne Angabe nutzt das Profil für
-die Navigation und liefert nur 320 × 180. Für die Fotos das zweite Profil
-mit 640 × 360 angeben (`oak_params_slam.yaml`). `aufnehmen.py` zeigt bei
-jedem Foto die Größe an.
+die Navigation und liefert nur 320 × 180. Für die Fotos das Profil dieser Linie
+mit 640 × 360 angeben (`ki_sehen/kamera/oak_sehen.yaml`, vorher auf den Jetson
+kopieren). `aufnehmen.py` zeigt bei jedem Foto die Größe an.
 
 Vorbereiten:
 
@@ -77,13 +80,13 @@ Vorbereiten:
    Fahrstart, nur die Kamera. Auf dem Jetson:
 
 ```bash
-ros2 launch robot_bringup oak.launch.py pointcloud:=false params_file:=$(ros2 pkg prefix robot_bringup)/share/robot_bringup/config/oak_params_slam.yaml
+ros2 launch robot_bringup oak.launch.py pointcloud:=false semantic_relay:=false external_rectifier:=false params_file:=$HOME/oak_sehen.yaml
 ```
 
-5. Prüfen, dass die Weitergabe läuft (`ready` wahr, Bildform 640 × 360):
+5. Auf dem KI-Rechner prüfen, dass die Bilder ankommen:
 
 ```bash
-ros2 topic echo /oak/semantic/stream_status_json --once
+python3 ki_sehen/werkzeuge/bilder_zaehlen.py --sekunden 20
 ```
 
 6. Auf dem KI-Rechner, in der ROS-Umgebung:
@@ -247,7 +250,7 @@ python3 ki_sehen/werkzeuge/ort_pruefen.py --einmal 2.96 # eine Tasse gegen das M
 
 Die Kamera muss die Tiefe für die Farbkamera rechnen
 (`stereo.i_board_socket_id: 0`). In den Profilen der Fahrsoftware steht noch 2;
-S-2 startet sie darum mit einem eigenen Profil (Auftrag, Schritt 2). Andernfalls
+diese Linie startet sie darum mit `kamera/oak_sehen.yaml`. Andernfalls
 bricht `neigung_messen.py` ab, und der Sucher meldet keinen Ort.
 
 Für `ort_pruefen.py` muss Amadeus nicht genau ausgerichtet sein. Je
@@ -263,21 +266,19 @@ womöglich mit dem Ort von vorhin. Die Gehäusefront liegt 0,27 m vor
 ## Probe ohne Roboter
 
 Vor jeder Änderung an S-2 oder am Auftrag lohnt sich ein Durchlauf ohne
-Roboter: echte Bildweitergabe, echter Knoten, echte Werkzeuge, nur Kamera und
-Modell sind nachgestellt. Nie im Netz des Roboters starten: Die Probe benutzt
+Roboter: echter Knoten, echte Werkzeuge, nur Kamera und Modell sind
+nachgestellt. Nie im Netz des Roboters starten: Die Probe benutzt
 dieselben Namen wie die echte Kamera. Darum eine eigene `ROS_DOMAIN_ID` und
 CycloneDDS nur auf `lo`.
 
 ```bash
 colcon build --packages-select robot_interfaces semantic_perception --cmake-args -DPython_EXECUTABLE=$(which python3)
 source install/setup.bash; export ROS_DOMAIN_ID=77
-P=$(ros2 pkg prefix semantic_perception)
 echo '{"szene": "tisch", "abstand": 1.52, "marke": 0, "neigung_grad": 20.6}' > /tmp/szene.json
 python3 ki_sehen/probe/kamera.py /tmp/szene.json &
 # angenommene Neigung (wie cam_pitch) in rad:
 ros2 run tf2_ros static_transform_publisher --x 0.15 --z 1.25 --pitch 0.3595 --frame-id base_link --child-frame-id oak &
 ros2 run tf2_ros static_transform_publisher --roll -1.5707963 --yaw -1.5707963 --frame-id oak --child-frame-id oak_rgb_camera_optical_frame &
-$P/lib/semantic_perception/semantic_stream_relay --ros-args --params-file $P/share/semantic_perception/config/semantic_stream_relay_params.yaml &
 python3 ki_sehen/probe/sucher.py --ros-args -r __node:=ki_sehen_sucher --params-file src/semantic_perception/config/semantic_perception_s2_params.yaml &
 python3 ki_sehen/werkzeuge/ort_pruefen.py --ablage /tmp/s2_probe.json
 ```
@@ -287,6 +288,11 @@ Für die Neigung `"szene": "zimmer"` (mit Möbeln) nehmen, dazu gern
 `neigung_messen.py` muss dann abbrechen. Die nachgestellte Kamera misst sonst
 richtig, der Sucher rechnet aber mit dem Maßstab von Amadeus: der Szene
 `"massstab": 1.036` geben oder den Sucher mit `-p depth_scale:=0.001` starten.
+
+Was neben der Fahrsoftware laufen soll, auch mit deren Bedingungen proben: der kleine
+Empfangspuffer des Jetson (`sudo sysctl -w net.core.rmem_max=212992`, danach den alten
+Wert zurückstellen) und Last durch viele weitere ROS-Teilnehmer. Ohne beides blieb der
+Ausfall aus S-3a in jeder Probe unsichtbar.
 
 ## Sicherheit und Daten
 

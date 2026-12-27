@@ -93,6 +93,13 @@ bleibt 16 Bit und damit fuer die 3D-Projektion verlustfrei. Der Server darf
 direkt abonnieren; solche Offboard-Abonnenten erzeugten im A/B-Test Rueckstau
 bis in `image_proc` und liessen RGB unter 1 Hz fallen.
 
+**Neben der Fahrsoftware reicht dieser Weg nicht (S-3a, 27.12.2026).** Der Relay
+empfaengt rohe Bilder (691 kB) ueber UDP, `net.core.rmem_max` ist auf dem Jetson
+212 kB. Unter Last kam fast kein Bild mehr an. Der Sucher der Linie `ki_sehen`
+liest darum direkt die Bilder, die der Treiber selbst verkleinert
+(`/oak/rgb/image_raw/compressed`, `/oak/stereo/image_raw/compressed` als
+16-Bit-PNG; Profil `ki_sehen/kamera/oak_sehen.yaml`).
+
 **Tiefe und Farbe muessen aus derselben Sicht kommen.** Die OAK rechnet die Tiefe
 fuer die Kamera, die `stereo.i_board_socket_id` nennt: 0 ist die Farbkamera, 2 die
 rechte Seitenkamera. Der Relay gibt die Tiefe zusammen mit der CameraInfo der

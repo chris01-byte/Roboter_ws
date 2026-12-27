@@ -1,5 +1,10 @@
 # Auftrag S-3a: Hat der Jetson Platz für die Kamera?
 
+> **Ausgeführt am 27.12.2026.** Nicht noch einmal ausführen; offen ist nur
+> [Teil 2](AUFTRAG_S3A2.md). Zwei Angaben hier stimmten nicht: Die Kamera startet aus dem
+> Release `we1-10e1858074e7-r1`, nicht aus `~/roboter_ws`, und über SSH müssen
+> `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION` und `CYCLONEDDS_URI` gesetzt werden.
+
 Kamera und Fahrsoftware laufen einmal zusammen, **ohne Antrieb**. Für den lokalen
 KI-Agenten auf dem KI-Rechner, der den Jetson erreicht wie in S-2.
 

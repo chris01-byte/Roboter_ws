@@ -6,19 +6,67 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb**
-([AUFTRAG_S3A.md](AUFTRAG_S3A.md)). Hat der Jetson neben der Fahrsoftware Platz für
-die Kamera? **Freigegeben am 27.12.2026, und zwar vor K-7** (Christopher: „ich will erst
-s-3a und später k-7“). Der Versuch nimmt den Stand, der am Roboter liegt (K-6x), baut
-nichts und ändert nichts. K-7 kommt danach; S-3a hinterlässt nichts, was dort stört.
+**S-3a, Teil 2: Kommen die Bilder jetzt neben der Fahrsoftware an?**
+([AUFTRAG_S3A2.md](AUFTRAG_S3A2.md)). Zehn Minuten zählen und einmal suchen, mit dem
+neuen Bildweg, ohne Antrieb, vor K-7. Er gilt, sobald Christopher dem Agenten den
+Freigabesatz schreibt.
 
-In der Cloud kommt derweil S-3b: Der Sucher merkt sich Gegenstand, Ort auf der Karte,
-Raum und Zeit. Dafür braucht es weder Roboter noch App.
+In der Cloud kommt danach S-3b: Der Sucher hört nur zu, wenn er suchen soll, und merkt
+sich Gegenstand, Ort auf der Karte, Raum und Zeit.
 
 Mit Christophers Ja, spätestens vor der ersten Suche: Neigung und Rollwinkel als
 eigener Sensor-Schritt in `oak.launch.py`, die Zeile `i_board_socket_id` in den beiden
 Kameraprofilen der Fahrsoftware, und der Dienst `amadeus-ki` auf llmdet samt
 Netzwerkprofil. Bis dahin startet die Kamera für diese Linie mit eigenem Profil.
+
+## 27.12.2026 (nachts): S-3a gemessen – Platz ist genug, aber die Bildweitergabe fiel aus
+
+**Ergebnis am Jetson** (Stand K-6x, ohne Antrieb, Bericht des lokalen Agenten):
+
+| Frage | Ergebnis |
+|---|---|
+| Darf die Kamera beim Fahren anbleiben, wenn sie nichts sendet? | **ja**: 0,01 Kerne mehr (erlaubt 0,5), alle Fristen eingehalten, 56 °C. Endgültig zeigt es erst eine Fahrt |
+| Darf sie senden, während er steht und sucht? | **so noch nicht**: Rechenzeit und Fristen passen, aber die Bildweitergabe fiel bei 7 von 7 Starts aus |
+| Stimmt der Maßstab 0,965? | **ja**: 5,9, 3,9 und 5,9 cm zu weit auf 2,81 m, Grenze 10 cm |
+
+**Ursache des Ausfalls, in der Cloud nachgestellt:** `semantic_stream_relay` holt sich
+die rohen Bilder über das Netz des Jetson. Ein Farbbild hat 691 kB, der Empfangspuffer
+212 kB (`net.core.rmem_max`). Kommt der Empfänger nicht sofort dran, läuft er über, und
+ein einziges verlorenes Paket verdirbt das ganze Bild.
+
+| Weg | Puffer | neben 30 Teilnehmern | verworfene Pakete |
+|---|---|---|---|
+| Weitergabe (bisher) | 212 kB | 0,0 Paare je s | 2789 in 20 s |
+| Weitergabe (bisher) | 4 MB | 2,0 je s, wie vorgesehen | 0 |
+| **direkt vom Treiber (neu)** | 212 kB | **5,0 je s**, wie vorgesehen | **0** |
+
+**Neuer Weg:** Der Kameratreiber verkleinert die Bilder selbst, mit
+`compressed_image_transport`, das ihm beiliegt, und schickt sie direkt zum KI-Rechner,
+nur wenn dort jemand zuhört. Farbe als JPEG (Güte 80 wie in S-1), Tiefe als 16-Bit-PNG.
+Auf dem Jetson wird nichts gebaut oder installiert; nötig ist nur das Profil
+[kamera/oak_sehen.yaml](kamera/oak_sehen.yaml). Am Knoten ist nichts geändert, seine
+Parameterdatei nennt die neuen Themen. Der alte Weg besteht weiter (`amadeus-ki`,
+`ki_erkundung/`); neben der Fahrsoftware hat er dasselbe Problem.
+
+**Geprüft:** Profil mit dem echten Baustein in der Version des Jetson (2.5.5) und dem
+nachgebauten Sendeteil des Treibers: Einstellungen wirken, Tiefe bitgenau, gesendet wird
+nur bei Zuhörern. Auftrag im Wortlaut mit kleinem Puffer und Last: 4,9 Paare je s, Tasse
+dreimal bei 2,19 m (wahr 2,20). 220 Tests in `ki_sehen/tests`. **Nicht geprüft:** echte
+Kamera, WLAN mit rund 14 Mbit/s, die Fahrsoftware selbst.
+
+**Außerdem gemeldet:**
+
+- **Kreisel:** Einmal, 47 s nach Phase D, verband sich `hwt601_shadow_reader` neu
+  (`raw_reconnected`). Das Fahrtor hielt an und gab nach 2 s wieder frei. Ursache
+  unbekannt; Teil 2 zählt mit.
+- **Standort:** In der Küche fand sich Amadeus bei vier Starts nie eindeutig (Abstand
+  zum zweitbesten Platz 1,08 bis 1,11, nötig 1,15), in der Mitte des Labors sofort. Für
+  die Suche: im Labor starten.
+- **Ein Raumauftrag ohne Antrieb** endete nicht nach Sekunden, wie von mir
+  angenommen, sondern lief bis zum Abbruch weiter. Für die Messung war das gut.
+- **Fehler im Auftrag:** Die Kamera startet aus dem Release `we1-10e1858074e7-r1`, nicht
+  aus `~/roboter_ws`, und über SSH fehlen die Netzangaben. In Teil 2 berichtigt; das
+  Skript lehnt jetzt ab, wenn sie fehlen.
 
 ## 27.12.2026 (spät): S-3a freigegeben und auf den Stand am Roboter umgestellt
 

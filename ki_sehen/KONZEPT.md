@@ -32,7 +32,7 @@ Kurzfassung des Vorschlags:
 | 1 | Auftrag in Worten | App | „Hol die Tasse aus der Küche.“ Jeder Vorschlag wird bestätigt. | fehlt (P-2) |
 | 2 | Planer | KI-Rechner | Sprachmodell macht daraus Raum und Suchwort. | Gerüst: `ki_auftraege/`, kein Lauf mit echtem Modell |
 | 3 | Raumfahrt | Jetson | Wie heute: Nav2, 0,10 m/s, nur Laser. | läuft; Küche und Bad hängen an K-6q |
-| 4 | Sucher | KI-Rechner | YOLO-World oder YOLOE auf jedem Bild der Weitergabe (2-mal je Sekunde). | läuft: `semantic_perception` mit `yolov8s-worldv2.pt` |
+| 4 | Sucher | KI-Rechner | llmdet base (seit S-1), etwa ein Bild je Sekunde, nur solange er suchen soll. | läuft: `semantic_perception` mit `yolov8s-worldv2.pt` |
 | 5 | Prüfer | KI-Rechner | Grounding DINO oder ein Verwandter: zweiter Blick, später die Fläche des Gegenstands. | fehlt |
 | 6 | Ort merken | KI-Rechner | Tiefe über die Fläche → Punkt auf der Karte, mit Zeit und Raum. | Gerüst: Tiefe nur in der Rahmenmitte, Speicher nur im Arbeitsspeicher |
 | 7 | Fund bestätigen | App | „Tasse gefunden, Küche. Hinfahren?“ mit Bildausschnitt. | fehlt |
@@ -46,7 +46,7 @@ Kurzfassung des Vorschlags:
 |---|---|---|---|
 | App (iPhone) | Auftrag, Bestätigung, Bildausschnitt des Fundes, NOT-AUS | kein Modell | Die App bleibt Bedienung und Bestätigung. |
 | OAK-D-S2 am Mast | Farbbild und Tiefe | vorerst kein Modell (`i_nn_type: none`) | Der Chip schafft nur kleine Modelle mit fester Wortliste. Luxonis führt YOLOE dafür: spätere Möglichkeit, wenn die Liste feststeht. |
-| Jetson | Bildweitergabe, Nav2, Anfahrpunkt prüfen, Arm führen, Schutzkette | kein Modell | Schon ausgelastet (Last 11 im Stand mit Kamera, `ki_erkundung/STATUS.md`). Fahren und Schützen hängen nicht am WLAN. |
+| Jetson | Kameratreiber (verkleinert die Bilder selbst und sendet nur, wenn der Sucher zuhört; seit 27.12.2026 ohne `semantic_stream_relay`), Nav2, Anfahrpunkt prüfen, Arm führen, Schutzkette | kein Modell | Schon ausgelastet (Last 11 im Stand mit Kamera, `ki_erkundung/STATUS.md`). Fahren und Schützen hängen nicht am WLAN. |
 | KI-Rechner | Planer, Sucher, Prüfer, Objektspeicher, Feinerkennung | keine Fahr- und Armbefehle | Er rechnet und meldet. |
 | Gemini 305 am Handgelenk | Nahbild und Tiefe, 4 bis 100 cm | kein Modell | Reiner Sensor. |
 
@@ -210,7 +210,7 @@ Nahsensor ist eine eigene Sicherheitsänderung mit eigenem Test
 |---|---|---|---|
 | S-1 Vergleichen | Sucher und Prüfer am Schreibtisch auf Fotos der Mastkamera vergleichen. Ergebnis: ein Sucher, ein Prüfer, gemessener Speicher. | keine | nichts |
 | S-2 Sehen im Stand | llmdet base im Knoten `semantic_perception` (zweite Instanz `ki_sehen_sucher`), Tiefe über die Fläche des Rahmens. Kamera auf etwa 19°, an der Bodenebene nachmessen. Berechneten Ort einer Tasse gegen das Maßband prüfen (B3). Der Speicher kennt die Zeit des letzten Sehens; den Raum bekommt er erst in S-3 (braucht Karte und Lokalisierung). 4:3-Bild verschoben. | keine | S-1 |
-| S-3a Last messen | Kamera und Fahrsoftware laufen zusammen auf dem Jetson, ohne Antrieb: Reicht die Rechenzeit, bleiben die Sensoren pünktlich? Auftrag: `AUFTRAG_S3A.md`. | keine | S-2; läuft mit dem Stand K-6x, vor K-7 (E-S12) |
+| S-3a Last messen | Kamera und Fahrsoftware laufen zusammen auf dem Jetson, ohne Antrieb: Reicht die Rechenzeit, bleiben die Sensoren pünktlich? Auftrag: `AUFTRAG_S3A.md`. | keine | S-2; Teil 1 gemessen am 27.12.2026 (Platz ist genug), Teil 2 offen (`AUFTRAG_S3A2.md`) |
 | S-3b Fund auf der Karte | Der Sucher merkt sich Gegenstand, Ort auf der Karte, Raum und Zeit; die App zeigt den Fund. Im Stand. | keine | S-3a |
 | S-3 Suchen mit Fahrt | Raumfahrt, dann Umsehen an festen Standplätzen. Die App meldet den Fund mit Bildausschnitt. | wie heute | K-6q, OAK im Start der Raumfahrt, Last auf dem Jetson gemessen |
 | S-4 Heranfahren | Zum Standplatz 0,5 m vor dem Tisch fahren und stillstehen. Ohne Arm. | neu | Standplatz in der App |
