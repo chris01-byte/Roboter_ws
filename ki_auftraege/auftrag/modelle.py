@@ -91,7 +91,7 @@ class Lokal(Modell):
                  vorhalten: str = '30m'):
         self.name, self.url, self.zeitgrenze_s = name, url.rstrip('/'), zeitgrenze_s
         self.denken, self.kontext, self.vorhalten = denken, kontext, vorhalten
-        self._bereit_zeit = 0.0
+        self._bereit_zeit = float('-inf')   # noch nie gefragt
         self._bereit_wert = False
 
     def nutzlast(self, anweisung: Anweisung) -> dict:

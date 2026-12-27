@@ -2,6 +2,7 @@
 import json
 import socket
 import unittest
+from unittest import mock
 
 from hilfe import NICHTS, ClaudeAttrappe, OllamaAttrappe, beispiel, versteht
 
@@ -67,6 +68,9 @@ class LokalTest(unittest.TestCase):
         with OllamaAttrappe(modelle=('qwen3.5:9b',)) as ollama:
             self.assertTrue(Lokal('qwen3.5:9b', url=ollama.url).bereit())
             self.assertFalse(Lokal('qwen2.5', url=ollama.url).bereit())
+            # Auch gleich nach dem Einschalten des Rechners, dessen Uhr dann bei 0 beginnt
+            with mock.patch('auftrag.modelle.time.monotonic', return_value=5.0):
+                self.assertTrue(Lokal('qwen3.5:9b', url=ollama.url).bereit())
 
 
 class ClaudeTest(unittest.TestCase):
