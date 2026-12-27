@@ -116,9 +116,10 @@ Schlafzimmer.
 Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Zweig
 `claude/ki-sehen-s2`) und führt ihren Stand dort. Sie ändert die eingefrorene
 Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers. S-2 „Sehen im Stand“ ist
-seit dem 27.12.2026 bestanden. Derzeit hat sie keinen freigegebenen Auftrag am Roboter;
-der nächste, S-3a ([ki_sehen/AUFTRAG_S3A.md](ki_sehen/AUFTRAG_S3A.md)), wartet auf K-7 und
-auf Christophers Freigabe. Der Teil, der
+seit dem 27.12.2026 bestanden. Freigegeben ist S-3a
+([ki_sehen/AUFTRAG_S3A.md](ki_sehen/AUFTRAG_S3A.md)), und zwar **vor K-7** („ich will erst
+s-3a und später k-7“, 27.12.2026): die Fahrsoftware im Stand K-6x einmal **ohne Antrieb**
+zusammen mit der Kamera, ohne Build und ohne Änderung. Der Teil, der
 Gegenstände findet, soll auch für HomeMY gelten (`ki_sehen/KONZEPT.md` 14); wer in
 `ki_sehen/` und `ki_auftraege/` was macht, steht dort in 15.
 **Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von
@@ -345,8 +346,8 @@ Produktziel aus MASTERPLAN §1 nicht und begründet keine WE-Abnahme.
 eingefroren wie die beiden anderen Linien (KONZEPT 10.47, MASTERPLAN §11). Damit hat
 derzeit keine Linie einen Auftrag zum Weiterentwickeln. K-7 (KONZEPT 10.48) war eine
 einmalige Ausnahme in der Cloud; der Auftrag vom 25.12.2026 (10.49) bringt diesen Stand auf
-den Roboter. S-2 der OAK-Linie ist abgeschlossen (27.12.2026); ihr nächster Auftrag S-3a
-braucht den Jetson auch und läuft nie gleichzeitig mit K-7.
+den Roboter. S-2 der OAK-Linie ist abgeschlossen (27.12.2026); ihr Auftrag S-3a (ohne
+Antrieb, freigegeben am 27.12.2026) kommt vor K-7 und läuft nie gleichzeitig damit.
 Aktueller Zugang, Grenzen und tatsächliche Nachweise stehen ausschließlich im STATUS;
 fehlender Zugang sperrt nur die davon abhängige Arbeit.
 Der Plan erhält einen schlanken metrischen

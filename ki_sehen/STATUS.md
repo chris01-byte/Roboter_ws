@@ -8,8 +8,9 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 **S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb**
 ([AUFTRAG_S3A.md](AUFTRAG_S3A.md)). Hat der Jetson neben der Fahrsoftware Platz für
-die Kamera? Der Auftrag ist fertig, aber **noch nicht freigegeben**, und er kommt erst
-nach K-7: Er braucht den Stand, der dann am Roboter liegt.
+die Kamera? **Freigegeben am 27.12.2026, und zwar vor K-7** (Christopher: „ich will erst
+s-3a und später k-7“). Der Versuch nimmt den Stand, der am Roboter liegt (K-6x), baut
+nichts und ändert nichts. K-7 kommt danach; S-3a hinterlässt nichts, was dort stört.
 
 In der Cloud kommt derweil S-3b: Der Sucher merkt sich Gegenstand, Ort auf der Karte,
 Raum und Zeit. Dafür braucht es weder Roboter noch App.
@@ -18,6 +19,23 @@ Mit Christophers Ja, spätestens vor der ersten Suche: Neigung und Rollwinkel al
 eigener Sensor-Schritt in `oak.launch.py`, die Zeile `i_board_socket_id` in den beiden
 Kameraprofilen der Fahrsoftware, und der Dienst `amadeus-ki` auf llmdet samt
 Netzwerkprofil. Bis dahin startet die Kamera für diese Linie mit eigenem Profil.
+
+## 27.12.2026 (spät): S-3a freigegeben und auf den Stand am Roboter umgestellt
+
+- **Entscheidung E-S12:** S-3a kommt vor K-7. Der Entwurf war auf K-7 geschrieben;
+  jetzt gilt K-6x (`k6x.env`, Commit `45d8e82`). Alle benutzten Werkzeuge und Schalter
+  gibt es dort, geprüft an genau diesem Commit.
+- **Gefunden beim Nachlesen:** Mit `--weiterfahren` beendet der Missionsdienst einen
+  Raumauftrag, sobald die Räder trotz Befehl stehen. Einmal antippen hätte für eine
+  Messung über 90 s nicht gereicht. Darum schickt jetzt `werkzeuge/s3a_fahrsoftware.sh`
+  laufend Raumaufträge; Christopher muss nichts antippen.
+- **Sicherung:** Das Skript kennt kein `--antrieb`. Raumaufträge gehen nur mit
+  `raumauftrag.py --ohne-antrieb` hinaus, und nur nach „BEREIT (ohne Antrieb)“; das
+  Werkzeug lehnt ab, sobald ein Antrieb läuft oder jemand `/cmd_vel` empfängt.
+- **Geprüft:** das Skript gegen einen nachgebauten Jetson-Ordner (starten, messen,
+  Raumaufträge, beenden; ohne „BEREIT“ kein Auftrag). **Nicht geprüft:** wie lange ein
+  Raumauftrag ohne Antrieb im Stand K-6x wirklich rechnet. Der Bericht nennt Anzahl und
+  Dauer; der Vergleich von C mit B gilt auch, wenn sie kurz sind.
 
 ## 27.12.2026 (abends): S-2 ist bestanden (E-S11), S-3a vorbereitet
 

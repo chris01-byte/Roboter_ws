@@ -16,6 +16,7 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `werkzeuge/neigung_messen.py` | S-2: Neigung, Rollwinkel und Höhe der Mastkamera aus dem Boden im Tiefenbild (braucht ROS 2, numpy, OpenCV) |
 | `werkzeuge/ort_pruefen.py` | S-2: Seite, die den Sucher nach der Tasse fragt und den Ort mit dem Maßband vergleicht, Kriterium B3 (braucht ROS 2 und `robot_interfaces`) |
 | `werkzeuge/last_messen.py` | S-3a: Rechenlast des Jetson und Pünktlichkeit wichtiger Meldungen, eine Datei zum Kopieren, nur lesend |
+| `werkzeuge/s3a_fahrsoftware.sh` | S-3a: startet, misst und beendet die Fahrsoftware auf dem Jetson, immer ohne Antrieb |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
 | `umgebung/` | auf Vorrat: KI-Rechner und Jetson von null an einrichten, falls einer neu aufgesetzt werden muss ([EINRICHTEN.md](umgebung/EINRICHTEN.md)). S-2 benutzt die Umgebung aus S-1 |
@@ -24,7 +25,7 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `AUFTRAG.md` | Auftrag S-1 für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
 | `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Kamera einmessen, Sucher starten, B3 prüfen |
 | `AUFTRAG_S2N.md` | zurückgezogen, nicht ausführen |
-| `AUFTRAG_S3A.md` | Auftrag S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb (wartet auf K-7 und Freigabe) |
+| `AUFTRAG_S3A.md` | Auftrag S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb (freigegeben am 27.12.2026, vor K-7) |
 
 ## Auf dem KI-Rechner
 

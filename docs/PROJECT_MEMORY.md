@@ -3556,3 +3556,10 @@ dem Boden und 16,9° nach dem Farbbild; das liegt in der Ungenauigkeit der drei 
 nicht 0,75 m. Lehren: (1) **Eine zweite, unabhängige Messung sagt mehr als eine Wiederholung:** Die
 Kamerahöhe hat den Fehler der Entfernung an allen vier Plätzen auf 1 bis 3 cm vorhergesagt. (2) **Vor
 „der Unterschied ist echt“ die Ungenauigkeit beider Messungen rechnen,** nicht nur die der einen.
+
+**Nachtrag 27.12.2026 (spät) – S-3a kommt vor K-7** (`ki_sehen/AUFTRAG_S3A.md`). Christopher:
+„ich will erst s-3a und später k-7“. Die Fahrsoftware läuft dafür einmal ohne Antrieb zusammen mit
+der Kamera, im eingefrorenen Stand K-6x, ohne Build und ohne Änderung. Gemessen wird, ob der
+Jetson neben ihr Platz für die Kamera hat; die Fristen sind die, ab denen sie selbst anhält.
+Lehre: Mit `--weiterfahren` endet ein Raumauftrag ohne Antrieb nach Sekunden, weil die Räder trotz
+Befehl stehen; wer unter Last messen will, muss ihn wiederholen.
