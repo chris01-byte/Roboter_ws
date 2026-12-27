@@ -4907,9 +4907,16 @@ Aufzeichnungen am Jetson nachrechnen: In den Pausen, in denen ihn niemand schob,
 anschlagen, auch nicht, wenn jemand vorbeigeht. Gebaut wird erst, wenn Christopher dafür das
 Einfrieren (10.47) aufhebt.
 
-**Offen, kommt aus einer anderen Session:** Was der ESS23 tut, wenn die Datenleitung während
-der Fahrt ausfällt, ist an Amadeus nicht gemessen. Treiber und Tests nehmen an, dass er mit
-dem letzten Sollwert weiterdreht (2.47); dann hält ihn nur noch der Not-Halt am Gerät an.
-Christopher (wörtlich): „Die Motorprobe brauchst du nicht machen, die wird schon in einer
-anderen Session abgefragt und ausgewertet. Und wenn die Ergebnisse da sind, schicke ich sie
-dir.“ Bis dahin kein Auftrag dazu.
+**Beantwortet am 27.12.2026: Ohne Signal dreht der Motor weiter.** Christopher hat am 26. und
+27.12. für HomeMY einen ESS23-RS am Tisch gemessen, ohne Rad, Getriebe und Last (HomeMY-Repository,
+`tools/radmotortest`; dieselbe Baureihe, nicht die Motoren von Amadeus). Mit Drehzahlbefehlen, wie
+Amadeus sie sendet, drehte er ohne Signal die ganzen 10 s weiter, bei 60 und bei 150 U/min; gesehen
+auch bei abgezogenem USB-Stecker und getrennter Datenleitung. Ein normaler Stopp wirkt nach
+0,09 bis 0,10 s. Die Annahme von Treiber und Tests (2.47) stimmt also.
+- **Folge für Amadeus:** Fällt in der Fahrt der Rechner, der USB-Adapter oder die Datenleitung aus,
+  rollt er mit dem letzten Tempo weiter, bei 0,10 m/s also 10 cm je Sekunde. Nur der Funk-Not-Halt
+  oder der Not-Halt am Gerät halten ihn dann an; beide trennen den Motorstrom. Darum steht bei
+  jeder Fahrt jemand mit dem Funk-Not-Halt in der Hand daneben (so auch in K-7, Nachricht N).
+- **Nicht gemessen:** ein Stopp direkt nach einem winzigen Tempowechsel (60 auf 61 U/min).
+- **Vorgemerkt, nicht beauftragt:** Bevor Amadeus ohne Aufsicht fährt, braucht er einen Halt, der
+  ohne Rechner wirkt, etwa ein Zeitrelais im Motorstrom oder den Not-Halt-Eingang des Motors.

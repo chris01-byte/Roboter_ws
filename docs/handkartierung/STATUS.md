@@ -1,5 +1,13 @@
 # Handkartierung in der App – aktueller Status
 
+**27.12.2026: Gemessen: Ohne Signal drehen die Motoren weiter. K-7 bleibt startbereit.**
+- Christopher hat für HomeMY einen Motor derselben Baureihe am Tisch gemessen (KONZEPT 10.50): Mit
+  Drehzahlbefehlen, wie Amadeus sie sendet, dreht er ohne Signal weiter; ein normaler Stopp wirkt
+  nach 0,1 s. So war es schon angenommen, an Software und Auftrag ändert sich nichts.
+- **Für K-7 wichtig:** Fällt der Jetson oder das Kabel mitten in der Fahrt aus, hält Amadeus nur noch
+  der Funk-Not-Halt oder der Not-Halt am Gerät an. Der Funk-Not-Halt gehört bei jeder Fahrt in
+  die Hand; so steht es im Auftrag (Nachricht N).
+
 **26.12.2026: K-7 kann starten. Am Jetson ist alles unverändert.**
 - **Klargestellt** (Christopher): „Ich meinte mit leer sein nicht, dass die kompletten Ordner und
   Daten, die wir auf dem JSON haben, weg sind, sondern nur, dass da keine Daten sind, die er
@@ -41,8 +49,7 @@ Antrieb bleibt gesperrt, bis Christopher vor Ort freigibt.**
 - **Probe in der Simulation:** dieselben zwölf Fahrten in einem Start, zwölf von zwölf
   angekommen, 38 Minuten, keine Berührung. Die Rampe selbst kommt darin nicht vor.
 - **Für später vorgemerkt** (10.50): gerades Verschieben mit zwei Laserbildern bemerken. Was
-  die Motoren tun, wenn die Datenleitung ausfällt, misst eine andere Session; das Ergebnis
-  schickt Christopher.
+  die Motoren tun, wenn die Datenleitung ausfällt: beantwortet, siehe oben (27.12.2026).
 - **Nicht gleichzeitig** mit dem Maßband-Test der OAK (S-2, Linie `ki_sehen`): beide brauchen
   den Jetson.
 - **Nächster Schritt:** Christopher gibt den Prompt an den Agenten am Jetson und lädt danach
