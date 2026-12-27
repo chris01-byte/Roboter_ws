@@ -6,19 +6,58 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**S-2, zweiter Anlauf.** Der erste hielt am 27.12.2026 beim Messen der Neigung
-an; Ursache gefunden und behoben (nächster Abschnitt). Freigegeben seit dem
-24.12.2026 („S-2 freigeben“): Auf dem Jetson läuft nur die Kamera, kein
-Antrieb. **S-2 läuft nur allein:** nicht zusammen mit K-7 (braucht den Jetson)
-und nicht, während auf der Grafikkarte etwas anderes rechnet. Der lokale Agent
-richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
-Instanz des Suchers starten, mit Christopher an 4 Standplätzen je 3 Tassen
-B3 messen (Ausrichten nicht nötig). Erst
-wenn B3 erfüllt ist und Christopher ja sagt: Neigung und Rollwinkel als eigener
-Sensor-Schritt in `oak.launch.py`, die Zeile `i_board_socket_id` in den beiden
-Kameraprofilen der Fahrsoftware, und der Dienst `amadeus-ki` auf llmdet.
-Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
-KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
+**S-2n: kurz nachmessen** ([AUFTRAG_S2N.md](AUFTRAG_S2N.md)). Auf dem Jetson nur die
+Kamera, kein Antrieb, von der Freigabe für S-2 gedeckt. Dreimal der Boden, und
+wenn der Tisch noch steht, sechs Tassen mit dem Maßstab aus der Kamerahöhe. Nicht
+zusammen mit K-7.
+
+Danach, wenn B3 gemessen erfüllt ist und Christopher ja sagt: Neigung und
+Rollwinkel als eigener Sensor-Schritt in `oak.launch.py`, die Zeile
+`i_board_socket_id` in den beiden Kameraprofilen der Fahrsoftware, und der Dienst
+`amadeus-ki` auf llmdet samt Netzwerkprofil.
+
+## 27.12.2026 (nachmittags): S-2 gemessen – B3 knapp nicht erfüllt, Ursache bekannt
+
+**Ergebnis am Roboter** (nur Kamera, kein Antrieb): 9 von 12 Tassen in der Grenze.
+Bis 2,5 m passt es, bei 3 m sind es 10,5 bis 10,9 cm statt höchstens 10. Der
+Sucher fand die Tasse an allen zwölf Stellen, je fünf gültige Erkennungen. Die neue
+Kamera-Einstellung stimmt: Der Boden liegt laut Kamera 1,388 m tief, mit der alten
+waren es 1,06 m (Maßband 1,34 m).
+
+**Die Kamera misst 3,6 % zu weit.** Das sagen zwei unabhängige Messungen: ihre
+Höhe über dem Boden und die Entfernung der Tassen. Rechnet man alle Tiefen mit dem
+Maßstab aus der Höhe um (1,34 / 1,388 = 0,965, vor den Tassen gemessen), liegen
+**12 von 12 in der Grenze, größte Abweichung 3,1 cm**. Das ist nachgerechnet, nicht
+neu gemessen. Der Maßstab ist ein Wert je Kamera, kein Wert dieser Wohnung;
+`neigung_messen.py` nennt ihn jetzt, der Sucher nimmt ihn als `depth_scale`.
+
+**Offen: 1° in der Neigung.** Der Boden sagte vor den Tassen 18,0°. Aus der Höhe
+der Tasse im Farbbild und dem Maßband folgen an allen vier Plätzen übereinstimmend
+16,9° (16,3 bis 17,5°, je nach Höhe der Tasse), ganz ohne Tiefe. Darum schien die
+Tasse mit dem Abstand zu sinken. Zwei Erklärungen bleiben:
+
+- Kamera oder Amadeus standen beim Boden anders als am Tisch. Dafür spricht, dass
+  sich die Kamera im November schon einmal von selbst geneigt hat, innerhalb von
+  vier Tagen um 3 bis 5° (PROJECT_MEMORY, 28.11.2026).
+- Farb- und Tiefenbild sind in der Höhe um etwa 10 Bildzeilen verschoben. An der
+  Tischkante fällt das nicht auf, weil die Kante gleich weit weg ist wie die Tasse.
+
+S-2n unterscheidet das: Sagt der Boden jetzt rund 17°, hat sich etwas verstellt.
+Bleibt er bei 18°, ist es der Versatz. Zum Hinfahren ist es unkritisch (etwa 1 cm),
+zum Greifen nicht.
+
+**Höhen** (Maßband, Christopher): Laser 70,5 cm, das bestätigt die 0,705 m vom
+10.11.2026. Beim gemessenen Tisch trifft er den Rahmen unter der Platte, 1,6 cm
+hinter der Kante. Das gilt nur für Tische mit so einem Rahmen (KONZEPT 7).
+
+**Nebenbei gemeldet:** `amadeus-ki` stürzt seit mindestens dem 20.12.2026 in einer
+Schleife ab, vermutlich wegen des Netzwerkprofils für die Kabelkarte. Heute
+braucht ihn niemand; er wird beim Umstellen auf llmdet mit gerichtet.
+
+**Geprüft:** S-2n im Wortlaut mit nachgestelltem Jetson, dessen Kamera 3,6 % zu weit
+misst und 16,9° geneigt ist: gemessen 16,88° und Maßstab 0,967, danach 6 von 6 Tassen
+in der Grenze, höchstens 1,5 cm daneben (Modell dabei ersetzt). 200 Tests in
+`ki_sehen/tests`. An Knoten und Fahrsoftware ist nichts geändert.
 
 ## 27.12.2026: Erster Anlauf von S-2 – Tiefe und Farbe kamen aus verschiedener Sicht
 
@@ -503,8 +542,8 @@ bestätigt („Grenzen gelten“; KONZEPT 10, E-S8).
   Kamera in S-3 nutzt, hängt an der Last auf dem Jetson und ist offen.
   Befund vom 18.12.2026 beim Schreiben der Fotoanleitung.
 - E-S7: Nahsensor für selbst gewählte Standplätze (KONZEPT 7).
-- Höhe der Laserebene: 0,75 m (11.08.2026, so rechnet die Fahrsoftware) oder
-  0,705 m (10.11.2026)? S-2 misst nach. Vorher keine Planung von S-4.
+- Höhe der Laserebene: geklärt, 0,705 m (S-2, 27.12.2026). Die Fahrsoftware rechnet
+  mit 0,75 m.
 - Seitlicher Drehfehler der Kamera: B3 erkennt ihn nicht. Vor S-4 braucht es
   dafür eine eigene Prüfung.
 - Ob das Tiefenbild der OAK für S-4b die freie Fläche vor dem Tisch prüfen

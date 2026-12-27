@@ -117,7 +117,9 @@ Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Z
 `claude/ki-sehen-s2`) und führt ihren Stand dort. Sie ändert die eingefrorene
 Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers. Ihr einziger Auftrag am
 Roboter ist S-2 „Sehen im Stand“ ([ki_sehen/AUFTRAG_S2.md](ki_sehen/AUFTRAG_S2.md)), am
-24.12.2026 freigegeben: nur die Kamera auf dem Jetson, kein Antrieb. Der Teil, der
+24.12.2026 freigegeben: nur die Kamera auf dem Jetson, kein Antrieb; gemessen am
+27.12.2026, offen ist die kurze Nachmessung S-2n
+([ki_sehen/AUFTRAG_S2N.md](ki_sehen/AUFTRAG_S2N.md)). Der Teil, der
 Gegenstände findet, soll auch für HomeMY gelten (`ki_sehen/KONZEPT.md` 14); wer in
 `ki_sehen/` und `ki_auftraege/` was macht, steht dort in 15.
 **Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von

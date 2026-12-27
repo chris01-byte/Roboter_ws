@@ -22,6 +22,7 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `tests/` | Tests ohne Grafikkarte, ohne Netz, ohne ROS |
 | `AUFTRAG.md` | Auftrag S-1 für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
 | `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Kamera einmessen, Sucher starten, B3 prüfen |
+| `AUFTRAG_S2N.md` | Auftrag S-2n: kurz nachmessen, ob die Kamera fest sitzt und der Maßstab der Tiefe stimmt |
 
 ## Auf dem KI-Rechner
 
@@ -235,7 +236,7 @@ bleibt, wie er ist. Den ganzen Ablauf richtet der lokale Agent nach
 python3 ki_sehen/werkzeuge/neigung_messen.py            # Zahlen nach ~/amadeus_bilder/s2_neigung.json
 python3 ki_sehen/werkzeuge/neigung_messen.py --zeigen   # noch einmal zeigen, ohne ROS
 
-# Ort prüfen: Sucher-Instanz ki_sehen_sucher läuft, Kamera mit cam_pitch:=<gemessen> cam_roll:=<gemessen>
+# Ort prüfen: Kamera mit cam_pitch:=<gemessen> cam_roll:=<gemessen>, Sucher-Instanz ki_sehen_sucher mit -p depth_scale:=<gemessen>
 python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0
 python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht     # Bericht B3, ohne ROS
 ```

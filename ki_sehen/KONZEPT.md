@@ -122,6 +122,11 @@ Folgerungen:
   S-2 die seitlichen Maße umso mehr daneben, je weiter die Tasse am Bildrand
   steht, ist der nächste Verdächtige ein Autofokus der Farbkamera: Er ändert die
   Brennweite.
+- **Maßstab der Tiefe** (27.12.2026): Jede OAK kann etwas zu weit oder zu nah
+  messen, unsere 3,6 % zu weit. Der Wert folgt aus dem Boden: Höhe laut Maßband
+  geteilt durch Höhe laut Kamera. `neigung_messen.py` nennt ihn, der Sucher nimmt
+  ihn als `depth_scale`. Er gehört zur Kamera, nicht zur Wohnung, und wird je
+  Roboter einmal gemessen.
 - **Möglichkeit ohne Mechanik:** Der Farbsensor liefert auch 4:3 mit 55°
   in der Höhe (Luxonis: 69° × 55°). Nicht Teil von S-2 (21.12.2026): Ein
   anderes Bildformat bräuchte einen neuen Bildsatz und eine neue Lastmessung
@@ -163,11 +168,13 @@ fährt zum Greifen nur dorthin. Dafür ist kein neuer Sensor nötig.
 **Später wählt Amadeus den Platz selbst.** Dafür fehlt Sicht im letzten
 halben Meter:
 
-- Der Laser misst auf 0,705 m. Er läuft knapp unter einer 75 cm hohen
-  Tischplatte durch und sieht darunter nichts: keine Stühle, Hocker,
-  Couchtische. (Christophers Maß vom 10.11.2026. Am 11.08.2026 waren es
-  0,75 m, und damit rechnet die Fahrsoftware bis heute. S-2 misst nach;
-  vorher keine Aussage, ob er eine Tischplatte sieht.)
+- Der Laser misst auf 0,705 m (10.11.2026, in S-2 am 27.12.2026 bestätigt). Er
+  läuft knapp unter einer 75 cm hohen Tischplatte durch. Hat der Tisch darunter
+  einen Rahmen, trifft er den: beim Tisch aus S-2 1,6 cm hinter der Kante. Ohne
+  Rahmen sieht er nur Beine, und was niedriger ist, gar nicht: Stühle, Hocker,
+  Couchtische. Der Abstand zur Kante muss also von der Kamera kommen. Die
+  Fahrsoftware rechnet noch mit 0,75 m (`stl27l.launch.py`); auf der ebenen Karte
+  ändert das nichts.
 - In Armhöhe überwacht vorn nichts (Arm-Konzept: Arbeitsplatten,
   Fensterbänke und Regalböden träfen zuerst den Arm).
 - Die VL53 sind seit dem 07.12.2026 für Raumfahrten aus. Am 15.11.2026
@@ -331,7 +338,7 @@ eine eigene Fahrsoftware und einen deutlich stärkeren Linux-Rechner.
 | Teil | gemeinsam, einmal gebaut | je Roboter eigen |
 |---|---|---|
 | Erkennen | Modell, Wortliste, Schwelle (`semantic_perception`) | kurze Probe aus der eigenen Kamerahöhe |
-| Ort berechnen | Bildpunkt und Tiefe → Punkt; Tiefe aus Sicht der Farbkamera (`stereo.i_board_socket_id: 0`) | Höhe, Neigung, Rollwinkel und Lage der Kamera, gemessen mit S-2 |
+| Ort berechnen | Bildpunkt und Tiefe → Punkt; Tiefe aus Sicht der Farbkamera (`stereo.i_board_socket_id: 0`) | Höhe, Neigung, Rollwinkel und Lage der Kamera, Maßstab der Tiefe, gemessen mit S-2 |
 | Merken (S-3) | Gegenstand, Ort auf der Karte, Raum, Zeit | Karte und Lokalisierung |
 | Auftrag und Ergebnis | „Suche X, vielleicht in Raum Y“ (Abschnitt 15) | – |
 | Anfahren (S-4) | Übergabe: Gegenstand, Ort auf der Karte, Alter | Standplatz, Abstand zum Möbel, Weg, Schutzkette |
