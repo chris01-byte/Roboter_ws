@@ -134,8 +134,9 @@ def ein_bild(tiefe, k: Sequence[float], kamerahoehe: float = KAMERAHOEHE_M, **zu
     """Bodenebene eines Tiefenbilds.
 
     ``klar`` ist wahr, wenn genug Boden zu sehen war, in der Höhe, die das
-    Maßband sagt. Sonst steht hier die größte waagerechte Fläche, egal in
-    welcher Höhe: Sie sagt, woran es lag. Ganz ohne solche Fläche: None."""
+    Maßband sagt. Sonst sagt das Ergebnis, woran es lag: Es ist der zu knappe
+    Boden oder, wenn eine andere waagerechte Fläche weit überwiegt, diese. Ganz
+    ohne waagerechte Fläche: None."""
     punkte = punkte_aus_tiefe(tiefe, k, **zusatz)
 
     def als_daten(ergebnis, klar):
@@ -147,15 +148,18 @@ def ein_bild(tiefe, k: Sequence[float], kamerahoehe: float = KAMERAHOEHE_M, **zu
         genug = (inlier.mean() >= MIN_ANTEIL and weite >= MIN_WEITE_M and breite >= MIN_BREITE_M
                  and darunter <= MAX_DARUNTER * inlier.sum())
         return {'neigung': neigung, 'roll': roll, 'hoehe': hoehe, 'anteil': float(inlier.mean()),
-                'punkte': int(len(punkte)), 'weite': weite, 'breite': breite, 'klar': bool(klar and genug)}
+                'punkte': int(len(punkte)), 'weite': weite, 'breite': breite,
+                'darunter': darunter / max(int(inlier.sum()), 1), 'klar': bool(klar and genug)}
 
     boden = ebene_ransac(punkte, hoehe=(kamerahoehe - HOEHE_SPANNE_M, kamerahoehe + HOEHE_SPANNE_M))
-    if boden is not None:
-        e = als_daten(boden, True)
-        if e['klar']:
-            return e
+    boden = None if boden is None else als_daten(boden, True)
+    if boden is not None and boden['klar']:
+        return boden
     groesste = ebene_ransac(punkte)
-    return None if groesste is None else als_daten(groesste, False)
+    groesste = None if groesste is None else als_daten(groesste, False)
+    if boden is not None and (groesste is None or boden['anteil'] >= 0.5 * groesste['anteil']):
+        return boden
+    return groesste
 
 
 def zusammenfassen(einzelne: List[Optional[dict]]) -> dict:
@@ -170,7 +174,8 @@ def zusammenfassen(einzelne: List[Optional[dict]]) -> dict:
         z = {'bilder': len(einzelne), 'gute': 0}
         rest = [e for e in einzelne if e is not None]
         if rest:
-            z.update({'flaeche_' + feld: mitte(rest, feld) for feld in ('hoehe', 'anteil', 'weite', 'breite')})
+            z.update({'flaeche_' + feld: mitte(rest, feld)
+                      for feld in ('hoehe', 'anteil', 'weite', 'breite', 'darunter')})
             z['flaeche_neigung_grad'] = math.degrees(mitte(rest, 'neigung'))
         return z
     neigung, roll = mitte(gute, 'neigung'), mitte(gute, 'roll')
@@ -192,13 +197,16 @@ def _ohne_boden(z: dict, kamerahoehe: float, de) -> str:
     text = f'Kein Boden erkannt (0 von {z.get("bilder", 0)} Bildern).'
     if 'flaeche_hoehe' not in z:
         return text + ' Im unteren Bildteil ist gar keine waagerechte Fläche. Steht etwas dicht vor der Kamera?'
-    text += (f' Größte waagerechte Fläche: {de(z["flaeche_hoehe"])} m unter der Kamera (Maßband '
+    text += (f' Gefunden: eine waagerechte Fläche {de(z["flaeche_hoehe"])} m unter der Kamera (Maßband '
              f'{de(kamerahoehe)} m), {de(z["flaeche_anteil"] * 100, 0)} % der Punkte, '
              f'{de(z["flaeche_weite"], 1)} m weit und {de(z["flaeche_breite"], 1)} m breit, '
              f'Neigung {de(z["flaeche_neigung_grad"], 1)}°.\n')
     if abs(z['flaeche_hoehe'] - kamerahoehe) > HOEHE_SPANNE_M:
         return text + ('Die Höhe passt nicht zum Maßband. Entweder ist das ein Möbel und kaum Boden zu sehen, '
                        'oder die Kenndaten der Kamera gehören nicht zum Tiefenbild.')
+    if z['flaeche_darunter'] > MAX_DARUNTER:
+        return text + (f'Die Höhe passt, aber viele Punkte liegen noch tiefer ({de(z["flaeche_darunter"] * 100, 0)} je 100 '
+                       'Bodenpunkte). Spiegelt der Boden, oder ist da eine Stufe? Andere Stelle versuchen.')
     return text + (f'Das ist wohl der Boden, aber zu wenig davon. Nötig sind {de(MIN_WEITE_M, 1)} m nach vorn, '
                    f'{de(MIN_BREITE_M, 1)} m quer und {de(MIN_ANTEIL * 100, 0)} % der Punkte.')
 

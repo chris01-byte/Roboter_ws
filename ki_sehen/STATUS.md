@@ -6,18 +6,66 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**S-2 ist freigegeben, aber noch nicht am Roboter gelaufen.** Christopher am
-24.12.2026: „S-2 freigeben“. Auf dem Jetson läuft dafür nur die Kamera, kein
+**S-2, zweiter Anlauf.** Der erste hielt am 27.12.2026 beim Messen der Neigung
+an; Ursache gefunden und behoben (nächster Abschnitt). Freigegeben seit dem
+24.12.2026 („S-2 freigeben“): Auf dem Jetson läuft nur die Kamera, kein
 Antrieb. **S-2 läuft nur allein:** nicht zusammen mit K-7 (braucht den Jetson)
-und nicht, während auf der Grafikkarte etwas anderes rechnet. Der Modellvergleich
-P-1 ist fertig. Christopher bereitet den Aufbau vor. Der lokale Agent
+und nicht, während auf der Grafikkarte etwas anderes rechnet. Der lokale Agent
 richtet es nach [AUFTRAG_S2.md](AUFTRAG_S2.md) ein: Kamera einmessen, zweite
 Instanz des Suchers starten, mit Christopher an 4 Standplätzen je 3 Tassen
 B3 messen (Ausrichten nicht nötig). Erst
-wenn B3 erfüllt ist: die gemessene Neigung als eigener Sensor-Schritt in
-`oak.launch.py` eintragen und den Dienst `amadeus-ki` auf llmdet umstellen.
+wenn B3 erfüllt ist und Christopher ja sagt: Neigung und Rollwinkel als eigener
+Sensor-Schritt in `oak.launch.py`, die Zeile `i_board_socket_id` in den beiden
+Kameraprofilen der Fahrsoftware, und der Dienst `amadeus-ki` auf llmdet.
 Vor S-3 zu klären: Netzwerkprofil von `amadeus-ki` (nennt `enp4s0`, der
 KI-Rechner hängt im WLAN). S-2 umgeht das mit einer eigenen Instanz.
+
+## 27.12.2026: Erster Anlauf von S-2 – Tiefe und Farbe kamen aus verschiedener Sicht
+
+**Befund am Roboter** (Bericht des lokalen Agenten, nur Kamera, kein Antrieb):
+Dreimal „Kein Boden erkannt“. Die größte Ebene lag 1,06 m unter der Kamera, das
+Maßband sagt 1,34 m. Der Agent hielt an und fand die Spur: Das Tiefenbild trägt
+den Rahmen `oak_right_camera_optical_frame` (f = 392), die Kenndaten der
+Bildweitergabe gehören zu `oak_rgb_camera_optical_frame` (f = 513).
+
+**Ursache, im Quelltext des Treibers 2.12.2 belegt:** `stereo.i_board_socket_id`
+bestimmt, aus wessen Sicht die OAK die Tiefe rechnet: 0 Farbkamera, 2 rechte
+Seitenkamera. Ohne die Zeile gilt 0. Unsere beiden Kameraprofile haben die 2 seit
+Juli 2026 aus der Vorlage `pcl.yaml` des Treibers, obwohl der Kommentar daneben
+„deckungsgleich zu RGB“ sagt. Nachgerechnet kommen mit der falschen Brennweite
+1,07 m heraus, mit der richtigen 1,37 m.
+
+**Was es angerichtet hätte:** Der Sucher liest die Tiefe an der Stelle, an der er
+die Tasse im Farbbild sieht. In der Rechnung wären nur 3 von 12 Tassen in der
+Grenze gewesen, auf 3 m bis 2 m daneben.
+
+**Geändert, nur in dieser Linie:**
+
+- Auftrag S-2: Die Kamera bekommt ein eigenes Profil neben dem Log, eine Kopie mit
+  genau einer anderen Zeile (0 statt 2).
+- `neigung_messen.py` und der Knoten brechen ab, wenn Tiefe und Kenndaten aus
+  verschiedener Sicht kommen.
+- Der Boden wird an seiner Höhe erkannt (Maßband ±10 cm) und daran, dass nichts
+  darunter liegt. Die alte Regel „mindestens die Hälfte der Punkte“ war für
+  möblierte Räume zu streng; der Agent maß 42 %.
+- Der Rollwinkel (am Roboter grob 2°) wird mit `cam_roll` ausgeglichen.
+- Bei Lücken im WLAN wartet die Messseite bis 30 s statt 15.
+
+**Geprüft:** 199 Tests in `ki_sehen/tests`, 51 des Knotens mit echtem ROS. In 720
+erfundenen Zimmern liegen Neigung und Rollwinkel höchstens 0,9° daneben. Der
+Auftrag im Wortlaut mit nachgestelltem Jetson: Mit dem alten Profil bricht das
+Werkzeug ab, mit dem neuen misst es 18,19° (wahr 18,20°) und 1,99° Rollen (wahr
+2,00°); alle 12 Tassen liegen höchstens 1,7 cm daneben, obwohl die Hälfte der
+Bilder verloren ging (0,75 je Sekunde, Pausen bis 5 s).
+
+**Nicht geprüft:** die neue Einstellung an der echten Kamera. Der Beweis ist
+einfach: Liegt der Boden dann etwa 1,34 m unter der Kamera, stimmt sie.
+
+**Wen es noch betrifft:** RTAB-Map (`slam.launch.py`) legt dieselbe Tiefe auf das
+Farbbild, die alten Kamera-Karten sind also mit verschobener Tiefe entstanden; wie
+viel das ausmacht, ist nicht gemessen. Nicht betroffen: K-7 und die Raumfahrt (sie
+starten die OAK nicht) und die Punktwolke `/oak/points` (sie nimmt die passenden
+Kenndaten). An der Fahrsoftware ist nichts geändert.
 
 ## 26.12.2026 (abends): P-1 ist gemessen, Planer und Sucher passen zusammen
 

@@ -115,6 +115,13 @@ Folgerungen:
   eingestellten Winkel. Mehr als 1° Abweichung: kein Fund. In S-2 misst
   dafür ein eigenes Werkzeug; in den Knoten kommt die Prüfung erst, wenn B3
   zeigt, dass der gemessene Winkel trägt.
+- **Tiefe und Farbe aus derselben Sicht** (27.12.2026): Die OAK hat drei
+  Linsen und rechnet die Tiefe für eine davon. Für den Sucher muss das die
+  Farbkamera sein (`stereo.i_board_socket_id: 0`), sonst liest er die Tiefe
+  neben dem Gegenstand. Werkzeug und Knoten prüfen das bei jedem Bild. Liegen in
+  S-2 die seitlichen Maße umso mehr daneben, je weiter die Tasse am Bildrand
+  steht, ist der nächste Verdächtige ein Autofokus der Farbkamera: Er ändert die
+  Brennweite.
 - **Möglichkeit ohne Mechanik:** Der Farbsensor liefert auch 4:3 mit 55°
   in der Höhe (Luxonis: 69° × 55°). Nicht Teil von S-2 (21.12.2026): Ein
   anderes Bildformat bräuchte einen neuen Bildsatz und eine neue Lastmessung
@@ -324,7 +331,7 @@ eine eigene Fahrsoftware und einen deutlich stärkeren Linux-Rechner.
 | Teil | gemeinsam, einmal gebaut | je Roboter eigen |
 |---|---|---|
 | Erkennen | Modell, Wortliste, Schwelle (`semantic_perception`) | kurze Probe aus der eigenen Kamerahöhe |
-| Ort berechnen | Bildpunkt und Tiefe → Punkt | Höhe, Neigung und Lage der Kamera, gemessen mit S-2 |
+| Ort berechnen | Bildpunkt und Tiefe → Punkt; Tiefe aus Sicht der Farbkamera (`stereo.i_board_socket_id: 0`) | Höhe, Neigung, Rollwinkel und Lage der Kamera, gemessen mit S-2 |
 | Merken (S-3) | Gegenstand, Ort auf der Karte, Raum, Zeit | Karte und Lokalisierung |
 | Auftrag und Ergebnis | „Suche X, vielleicht in Raum Y“ (Abschnitt 15) | – |
 | Anfahren (S-4) | Übergabe: Gegenstand, Ort auf der Karte, Alter | Standplatz, Abstand zum Möbel, Weg, Schutzkette |

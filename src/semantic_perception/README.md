@@ -93,6 +93,13 @@ bleibt 16 Bit und damit fuer die 3D-Projektion verlustfrei. Der Server darf
 direkt abonnieren; solche Offboard-Abonnenten erzeugten im A/B-Test Rueckstau
 bis in `image_proc` und liessen RGB unter 1 Hz fallen.
 
+**Tiefe und Farbe muessen aus derselben Sicht kommen.** Die OAK rechnet die Tiefe
+fuer die Kamera, die `stereo.i_board_socket_id` nennt: 0 ist die Farbkamera, 2 die
+rechte Seitenkamera. Der Relay gibt die Tiefe zusammen mit der CameraInfo der
+Farbkamera weiter, also muss dort 0 stehen. Sind die Rahmen verschieden, meldet
+der Knoten einen Fehler und berechnet keinen Ort (27.12.2026; in
+`oak_params.yaml` und `oak_params_slam.yaml` steht noch 2).
+
 DepthAIs geraeteinterne Pipeline-Synchronisierung bleibt bewusst aus: Sie
 reduzierte den Mittelwert zwar, erzeugte im Realtest aber wiederholt bis zu
 10 s lange RGB-Luecken. Stattdessen haelt der Relay hoechstens 80 lokale

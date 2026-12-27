@@ -146,6 +146,14 @@ class EchteZimmer(unittest.TestCase):
         andere = neigung.zusammenfassen([neigung.ein_bild(tiefe, K, kamerahoehe=0.62)])
         self.assertEqual(andere['gute'], 1, 'eine andere Kamerahöhe (HomeMY) lässt sich angeben')
 
+    def test_spiegelnder_boden_wird_genannt(self):
+        tiefe = boden(19.0)
+        spiegel = boden(19.0, hoehe_m=1.9)                     # Spiegelbild tief unter dem Boden
+        tiefe[:, ::3] = spiegel[:, ::3]
+        z = neigung.zusammenfassen([neigung.ein_bild(np.repeat(tiefe[:, ::4], 4, axis=1), K)])
+        self.assertEqual(z['gute'], 0)
+        self.assertIn('Spiegelt der Boden', neigung.bericht(z))
+
     def test_zu_wenig_boden(self):
         tiefe = boden(19.0)
         tiefe[:, 110:] = 1400                                  # Schrank dicht davor, links ein Spalt Boden

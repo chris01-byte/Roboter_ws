@@ -231,14 +231,19 @@ bleibt, wie er ist. Den ganzen Ablauf richtet der lokale Agent nach
 [AUFTRAG_S2.md](AUFTRAG_S2.md) ein. Die Werkzeuge einzeln:
 
 ```bash
-# Neigung messen: Amadeus steht, Boden 1,5 bis 4 m frei, auf dem Jetson nur die Kamera
+# Neigung messen: Amadeus steht, davor ein Streifen Boden frei (1 m breit, 1,5 bis 3 m), auf dem Jetson nur die Kamera
 python3 ki_sehen/werkzeuge/neigung_messen.py            # Zahlen nach ~/amadeus_bilder/s2_neigung.json
 python3 ki_sehen/werkzeuge/neigung_messen.py --zeigen   # noch einmal zeigen, ohne ROS
 
-# Ort prüfen: Sucher-Instanz ki_sehen_sucher läuft, Kamera mit cam_pitch:=<gemessen>
+# Ort prüfen: Sucher-Instanz ki_sehen_sucher läuft, Kamera mit cam_pitch:=<gemessen> cam_roll:=<gemessen>
 python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0
 python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht     # Bericht B3, ohne ROS
 ```
+
+Die Kamera muss die Tiefe für die Farbkamera rechnen
+(`stereo.i_board_socket_id: 0`). In den Profilen der Fahrsoftware steht noch 2;
+S-2 startet sie darum mit einem eigenen Profil (Auftrag, Schritt 2). Andernfalls
+bricht `neigung_messen.py` ab, und der Sucher meldet keinen Ort.
 
 Für `ort_pruefen.py` muss Amadeus nicht genau ausgerichtet sein. Je
 Standplatz zählt ein Maß auf dem Boden (Mitte der Gehäusefront bis senkrecht
@@ -271,6 +276,10 @@ $P/lib/semantic_perception/semantic_stream_relay --ros-args --params-file $P/sha
 python3 ki_sehen/probe/sucher.py --ros-args -r __node:=ki_sehen_sucher --params-file src/semantic_perception/config/semantic_perception_s2_params.yaml &
 python3 ki_sehen/werkzeuge/ort_pruefen.py --ablage /tmp/s2_probe.json
 ```
+
+Für die Neigung `"szene": "zimmer"` (mit Möbeln) nehmen, dazu gern
+`"roll_grad": 2`. `"tiefe_aus": "rechts"` stellt den Fehler vom 27.12.2026 nach:
+`neigung_messen.py` muss dann abbrechen.
 
 ## Sicherheit und Daten
 
