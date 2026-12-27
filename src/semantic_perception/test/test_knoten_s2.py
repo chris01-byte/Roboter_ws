@@ -5,6 +5,7 @@ Laeuft mit echtem ROS 2. Fehlt ROS (etwa im CI ohne ROS-Container), werden
 die wenigen ROS-Module nachgebaut, die das Laden des Knotenmoduls braucht;
 die Tests rufen die Methoden ohne laufenden Knoten auf.
 """
+from collections import deque
 from pathlib import Path
 import sys
 import types
@@ -67,6 +68,7 @@ import yaml  # noqa: E402
 
 from semantic_perception import semantic_perception_node as knoten  # noqa: E402
 from semantic_perception.semantic_perception_node import SemanticPerception  # noqa: E402
+from semantic_perception.zuhoeren import Zuhoeren  # noqa: E402
 
 PAKET = Path(__file__).resolve().parents[1]
 S1_WOERTER = ['cup', 'mug', 'bottle', 'drinking glass', 'bowl', 'remote control', 'apple',
@@ -251,6 +253,89 @@ class Tiefe(unittest.TestCase):
         self.assertAlmostEqual(punkt.point.z, 3.0)
 
 
+class NurZuhoerenBeiSuche(unittest.TestCase):
+    """``listen_on_demand``: Die Kamera bleibt still, solange niemand sucht (S-3a)."""
+
+    def setUp(self):
+        self.jetzt = 100.0
+        uhr = mock.patch.object(knoten.time, 'monotonic', lambda: self.jetzt)
+        uhr.start()
+        self.addCleanup(uhr.stop)
+        pose = mock.patch.object(knoten, 'PoseStamped', lambda: SimpleNamespace(header=SimpleNamespace(frame_id='')))
+        pose.start()
+        self.addCleanup(pose.stop)
+        self.abos, logger = [], _Logger()
+        self.n = n = SimpleNamespace(
+            _zuhoeren=Zuhoeren(), _bild_abos=[], _image_frames=deque(maxlen=60), _depth_frames=deque(maxlen=60),
+            _compressed_input=True, _rgb_topic='/farbe', _depth_topic='/tiefe', _caminfo_topic='/kenndaten',
+            _sensor_qos='best effort', _on_image=None, _on_depth=None, _on_caminfo=None, _global_frame='base_link',
+            _live_fallback=False, _recall=lambda klasse: None, get_logger=lambda: logger, logger=logger,
+            _last_image=None, _last_image_received_s=0.0, _max_input_age_s=10.0, _max_rgb_depth_skew_s=0.2,
+            _ensure_model=lambda: SimpleNamespace(erkenne=lambda bild: [bild]), _backend='grounding',
+            create_subscription=lambda typ, thema, rueckruf, qos: self.abos.append(thema) or thema)
+        n.destroy_subscription = self.abos.remove
+        n._rgb_array = lambda: n._last_image.name
+        for name in ('_bilder_abonnieren', '_zuhoer_takt', '_bild_merken', '_refresh_input_pair', '_input_is_fresh',
+                     '_predict_current_image', '_on_get_object_pose'):
+            setattr(n, name, types.MethodType(getattr(SemanticPerception, name), n))
+
+    def frage(self):
+        self.n._on_get_object_pose(SimpleNamespace(class_name='Tasse'), SimpleNamespace())
+
+    def bild(self, name, sekunde):
+        kopf = SimpleNamespace(stamp=SimpleNamespace(sec=sekunde, nanosec=0))
+        frames = {'farbe': self.n._image_frames, 'tiefe': self.n._depth_frames}[name]
+        self.n._bild_merken(name, frames, SimpleNamespace(name=f'{name} {sekunde}', header=kopf))
+
+    def test_erst_die_anfrage_schaltet_die_bilder_ein(self):
+        self.n._zuhoer_takt()
+        self.assertEqual(self.abos, [])
+        self.frage()
+        self.n._zuhoer_takt()
+        self.assertEqual(self.abos, ['/farbe', '/tiefe', '/kenndaten'])
+        self.jetzt += 9.0
+        self.frage()
+        self.bild('farbe', 50)
+        self.bild('tiefe', 50)
+        self.assertIsNotNone(self.n._predict_current_image())
+        self.jetzt += 9.0
+        self.n._zuhoer_takt()
+        self.assertEqual(len(self.abos), 3, 'die zweite Anfrage haelt sie wach')
+        self.jetzt += 1.1
+        self.n._zuhoer_takt()
+        self.assertEqual((self.abos, self.n._bild_abos), ([], []))
+        self.assertIn('Suche beendet: 19 s zugehoert', self.n.logger.meldungen[-1][1])
+
+    def test_jedes_bild_nur_einmal_und_keins_aus_der_vorigen_suche(self):
+        self.frage()
+        self.n._zuhoer_takt()
+        self.bild('farbe', 50)
+        self.assertIsNone(self.n._predict_current_image(), 'die Tiefe fehlt noch')
+        self.jetzt += 4.0                           # sie kommt 4 s nach der Farbe, wie im langsamen WLAN
+        self.bild('tiefe', 50)
+        self.assertEqual(self.n._predict_current_image(), ['farbe 50'])
+        self.assertIsNone(self.n._predict_current_image())
+        self.jetzt += 7.0
+        self.n._zuhoer_takt()
+        self.assertEqual(self.abos, [])
+        self.bild('farbe', 51)
+        self.bild('tiefe', 51)
+        self.frage()
+        self.n._zuhoer_takt()
+        self.assertIsNone(self.n._predict_current_image(), 'die Bilder sind aus der vorigen Suche')
+
+    def test_ohne_schalter_wie_bisher(self):
+        self.n._zuhoeren = None
+        self.frage()
+        self.n._bilder_abonnieren()
+        self.bild('farbe', 50)
+        self.bild('tiefe', 50)
+        self.assertEqual(self.n._predict_current_image(), ['farbe 50'])
+        self.assertEqual(self.n._predict_current_image(), ['farbe 50'])
+        produktiv = yaml.safe_load((PAKET / 'config' / 'semantic_perception_params.yaml').read_text(encoding='utf-8'))
+        self.assertNotIn('listen_on_demand', produktiv['semantic_perception']['ros__parameters'])
+
+
 class ParameterS2(unittest.TestCase):
     def setUp(self):
         daten = yaml.safe_load((PAKET / 'config' / 'semantic_perception_s2_params.yaml').read_text(encoding='utf-8'))
@@ -283,6 +368,12 @@ class ParameterS2(unittest.TestCase):
                          ('/oak/rgb/image_raw/compressed', '/oak/stereo/image_raw/compressed',
                           '/oak/rgb/camera_info'), 'direkt vom Kameratreiber, ohne Weitergabe (S-3a)')
         self.assertIn(self.p['depth_mode'], knoten.TIEFEN_ARTEN)
+
+    def test_langsames_wlan(self):
+        """Nur zuhoeren, wenn jemand sucht, und Farbbilder aufheben, bis die Tiefe da ist (S-3a)."""
+        self.assertIs(self.p['listen_on_demand'], True)
+        self.assertGreater(self.p['max_input_age_s'], 2 * self.p['listen_max_lag_s'])
+        self.assertGreaterEqual(self.p['input_pair_queue_size'], 5 * self.p['max_input_age_s'], '5 Farbbilder je s')
 
 
 if __name__ == '__main__':

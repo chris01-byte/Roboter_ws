@@ -8,6 +8,8 @@ import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from http.server import ThreadingHTTPServer
+from types import SimpleNamespace
+from unittest import mock
 
 import hilfe
 from hilfe import MitOrdner
@@ -295,6 +297,47 @@ class Einmal(unittest.TestCase):
         self.assertIn('Keine Tasse gemessen', fehler)
 
 
+class Dauerprobe(unittest.TestCase):
+    """Eine Weile suchen lassen und die Funde zählen (``--dauer``)."""
+
+    def lauf(self, sieht):
+        """``sieht(t)``: Zeit des letzten Funds zur Zeit t, None ohne Fund."""
+        t = [0.0]
+        sucher = Sucher(FRONT_X_M + 1.54, 0.0)
+        ort_ = sucher.frage()
+
+        def frage():
+            zeit = sieht(t[0])
+            return None if zeit is None else Probe(ort_.x + 0.02 * (int(zeit) % 2), ort_.y, ort_.z, ort_.wert, 1000.0 + zeit)
+
+        def schlafen(s):
+            t[0] += s
+        sucher.frage = frage
+        aus = io.StringIO()
+        with redirect_stdout(aus):
+            code = ort_pruefen.dauerprobe(sucher, 120.0, uhr=lambda: t[0], schlafen=schlafen, wanduhr=lambda: 1000.0)
+        return code, aus.getvalue()
+
+    def test_stetig(self):
+        code, aus = self.lauf(lambda t: int(t) + 0.5)
+        self.assertEqual(code, 0)
+        self.assertRegex(aus, r'^120 s gesucht: 1[12]\d Funde, (59|60) je Minute, längste Lücke 1,[0-5] s\. '
+                              r'Entfernung 1,5[46] m, neun von zehn zwischen 1,54 und 1,56 m\. Das genügt\.$')
+
+    def test_anfangs_gut_dann_nichts(self):
+        """So war es am 27.12.2026: Nach einer halben Minute kam nichts mehr."""
+        code, aus = self.lauf(lambda t: min(int(t), 30) + 0.5)
+        self.assertEqual(code, 1)
+        self.assertRegex(aus, r'längste Lücke (89|90),\d s')
+        self.assertIn('Das genügt NICHT.', aus)
+
+    def test_gedaechtnis_von_vorher_zaehlt_nicht(self):
+        code, aus = self.lauf(lambda t: -5.0)
+        self.assertEqual(code, 1)
+        self.assertIn('0 Funde', aus)
+        self.assertEqual(self.lauf(lambda t: None)[0], 1)
+
+
 class Seite(MitOrdner):
 
     def setUp(self):
@@ -438,6 +481,19 @@ class Start(MitOrdner):
         for argumente in (('--plaetze', 'x'), ('--abstand-marken', '0.01'), ('--front-x', '2')):
             with self.subTest(argumente=argumente):
                 self.assertEqual(self.lauf('--ablage', str(self.ordner / 'o.json'), *argumente, '--bericht')[0], 2)
+
+    def test_ohne_seite_kein_live_bild_und_ohne_sucher_gleich_schluss(self):
+        t, eingaenge = [0.0], []
+        uhr = SimpleNamespace(monotonic=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + s))
+        with mock.patch.object(ort_pruefen, 'time', uhr), mock.patch.object(
+                ort_pruefen, 'ros_starten', lambda eingang, *_: eingaenge.append(eingang) or (Dienst(), lambda: None)):
+            for argumente in (['--dauer', '300'], ['--einmal']):
+                code, _, fehler = self.lauf('--ablage', str(self.ordner / 'o.json'), *argumente)
+                self.assertEqual(code, 2)
+                self.assertIn('Der Sucher antwortet nicht', fehler)
+        self.assertEqual(eingaenge, [None, None], 'das Live-Bild kostet WLAN')
+        self.assertLess(t[0], 25.0)
+        self.assertEqual(self.lauf('--ablage', str(self.ordner / 'o.json'), '--dauer', '5')[0], 2)
 
     def test_ohne_ros_klare_meldung(self):
         with hilfe.module_ersetzen({'rclpy': None}):

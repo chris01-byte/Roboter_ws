@@ -34,6 +34,13 @@ class Rechner:
         (self.proc / 'net' / 'snmp').write_text(
             'Ip: Forwarding\nIp: 1\nUdp: InDatagrams NoPorts InErrors OutDatagrams RcvbufErrors\n'
             f'Udp: 9 0 0 9 {100 + int(3 * self.t)}\nUdpLite: InDatagrams\nUdpLite: 0\n', encoding='utf-8')
+        hin = int(125_000 * (self.t + 4 * max(0.0, self.t - 50)))       # 1 Mbit/s, ab Sekunde 50 fünfmal so viel
+        (self.proc / 'net' / 'dev').write_text(
+            'Inter-|   Receive |  Transmit\n face |bytes packets errs drop fifo frame compressed multicast|bytes packets\n'
+            f'    lo: 9999999 9 0 0 0 0 0 0 {int(1e6 * self.t)} 9 0 0 0 0 0 0\n'
+            f'  eth0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n'
+            f'wlan0:{int(25_000 * self.t)} {int(20 * self.t)} 0 0 0 0 0 0 {hin} {int(100 * self.t)} 0 0 0 0 0 0\n',
+            encoding='utf-8')
         zone = self.waerme / 'thermal_zone0'
         zone.mkdir(parents=True, exist_ok=True)
         (zone / 'temp').write_text(str(int(self.heiss * 1000)), encoding='utf-8')
@@ -58,6 +65,9 @@ class Last(hilfe.MitOrdner):
         self.assertAlmostEqual(e['belegt'], 1.0, places=2)
         self.assertEqual(e['udp_verworfen'], 180)
         self.assertEqual({n: round(k, 2) for n, k in e['programme']}, {'amcl': 0.5, 'tor.py': 0.5})
+        self.assertEqual(list(e['netz']), ['wlan0'], 'nur Karten mit Verkehr, nie lo')
+        self.assertEqual({k: round(w, 2) for k, w in e['netz']['wlan0'].items()},
+                         {'hin_mbit': 1.67, 'spitze_mbit': 5.0, 'hin_pakete': 100.0, 'her_mbit': 0.2, 'her_pakete': 20.0})
 
     def test_programm_startet_und_endet_mittendrin(self):
         r = Rechner(self.ordner)
@@ -109,7 +119,9 @@ class Werkzeug(hilfe.MitOrdner):
         with redirect_stdout(aus), redirect_stderr(fehler):
             code = last.main([*argumente, '--ablage', str(self.ordner / 'last.json')], horchen=horchen,
                              last=lambda s: {'sekunden': s, 'kerne': 6, 'belegt': belegt, 'spitze': belegt + 1,
-                                             'temperatur_c': warm, 'frei_mb': frei, 'udp_verworfen': 7, 'programme': [['amcl', 0.4]]})
+                                             'temperatur_c': warm, 'frei_mb': frei, 'udp_verworfen': 7, 'programme': [['amcl', 0.4]],
+                                             'netz': {'wlan0': {'hin_mbit': 4.5, 'spitze_mbit': 9.0, 'hin_pakete': 600.0,
+                                                                'her_mbit': 0.25, 'her_pakete': 80.4}}})
         return code, aus.getvalue(), fehler.getvalue()
 
     def test_phasen_gegen_die_erste(self):
@@ -126,6 +138,7 @@ class Werkzeug(hilfe.MitOrdner):
         self.assertIn('Phase A „allein“ (120 s): 2,0 von 6 Kernen belegt', text)
         self.assertIn('längste Lücke 0,10 s (Frist 0,18) pünktlich', text)
         self.assertIn('7 Netzpakete verworfen', text)
+        self.assertIn('Netz wlan0: hinaus 4,5 Mbit/s (Spitze 9,0) in 600 Paketen je s, herein 0,2 Mbit/s in 80', text)
         self.assertEqual(list(json.loads((self.ordner / 'last.json').read_text(encoding='utf-8'))['phasen']), ['A', 'B'])
 
     def test_falsche_angaben(self):

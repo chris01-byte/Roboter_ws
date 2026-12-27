@@ -28,8 +28,8 @@ class Kameraprofil(unittest.TestCase):
     def test_nur_die_beschriebenen_unterschiede(self):
         soll = copy.deepcopy(oak(FAHRSOFTWARE))
         soll['stereo']['i_board_socket_id'] = 0             # Tiefe aus Sicht der Farbkamera
-        for linse in ('rgb', 'left', 'right'):
-            soll[linse]['i_fps'] = 5.0
+        for linse, je_s in (('rgb', 5.0), ('left', 2.0), ('right', 2.0)):    # weniger als 2 kann die Kamera nicht
+            soll[linse]['i_fps'] = je_s
         ist = oak(PROFIL)
         klein = ist.pop('oak')
         self.assertEqual(ist, soll)

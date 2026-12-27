@@ -37,9 +37,20 @@
     # Wohnung: Sie misst 3,6 % zu weit (S-2, 27.12.2026: Boden 1,388 m statt
     # 1,34 m unter der Kamera). Andere Kamera: mit neigung_messen.py neu messen.
     depth_scale: 0.000965
-    max_input_age_s: 2.0
     max_rgb_depth_skew_s: 0.20
-    input_pair_queue_size: 10
+
+    # Langsames WLAN (S-3a, 27.12.2026): Die Tiefe kam bis zu 5,7 s nach der
+    # Farbe an, und der Sucher fand kein Bildpaar mehr. Darum:
+    # * Farbbilder aufheben, bis die passende Tiefe da ist.
+    # * Nur zuhoeren, solange jemand sucht, und kurz weghoeren, sobald die
+    #   Bilder mehr als 2 s spaeter kommen als am Anfang (zuhoeren.py).
+    # * Verlorene Pakete nachfordern, statt das ganze Bild zu verlieren.
+    max_input_age_s: 10.0
+    input_pair_queue_size: 60
+    listen_on_demand: true
+    listen_hold_s: 10.0
+    listen_max_lag_s: 2.0
+    reliable_images: true
 
     # Tiefe ueber die Flaeche: innere Haelfte des Rahmens, 25-%-Perzentil.
     depth_mode: "flaeche"

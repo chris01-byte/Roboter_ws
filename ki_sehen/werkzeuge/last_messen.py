@@ -7,6 +7,7 @@ Werkzeug misst eine Weile lang nur lesend
 - wie viele Kerne belegt sind und welche Programme sie brauchen (``/proc``),
 - Temperatur und freien Speicher,
 - wie viele Netzpakete verloren gingen, weil ein Empfangspuffer voll war,
+- wie viel über WLAN und Kabel hinaus- und hereingeht,
 - ob wichtige Meldungen pünktlich kommen: die längste Lücke je Thema gegen
   eine Frist, ab der die Fahrsoftware anhält.
 
@@ -39,6 +40,7 @@ WARM_C = 85.0
 KNAPP_MB = 1000
 ROS_EINTRAG = re.compile(r'__node:=([\w/.-]+)')
 Prozesse = Dict[int, Tuple[str, int]]
+Netz = Dict[str, Tuple[int, int, int, int]]     # Karte -> Bytes und Pakete hinaus, Bytes und Pakete herein
 
 
 def de(x: float, n: int = 1) -> str:
@@ -115,6 +117,21 @@ def udp_verworfen(proc: Path = Path('/proc')) -> Optional[int]:
         return None
 
 
+def netz(proc: Path = Path('/proc')) -> Netz:
+    """Zähler aller Netzkarten außer ``lo``; was der Rechner mit sich selbst redet, zählt nicht."""
+    try:
+        zeilen = (proc / 'net' / 'dev').read_text(encoding='utf-8').splitlines()
+    except OSError:
+        return {}
+    stand: Netz = {}
+    for zeile in zeilen:
+        karte, doppelpunkt, rest = zeile.partition(':')
+        w = rest.split()
+        if doppelpunkt and len(w) >= 10 and karte.strip() != 'lo':
+            stand[karte.strip()] = (int(w[8]), int(w[9]), int(w[0]), int(w[1]))
+    return stand
+
+
 def messen(sekunden: float, proc: Path = Path('/proc'), waerme: Path = Path('/sys/class/thermal'),
            schlafen: Callable[[float], None] = time.sleep, uhr: Callable[[], float] = time.monotonic,
            takte_je_s: Optional[int] = None) -> dict:
@@ -123,7 +140,8 @@ def messen(sekunden: float, proc: Path = Path('/proc'), waerme: Path = Path('/sy
     kerne = sum(1 for z in (proc / 'stat').read_text(encoding='utf-8').splitlines() if re.match(r'cpu\d', z))
     beginn, anfang, vorher = uhr(), prozesse(proc), kerne_takte(proc)
     start, spitze, warm, frei, letzter = vorher, 0.0, [], [], anfang
-    pakete = udp_verworfen(proc)
+    pakete, netz_anfang = udp_verworfen(proc), netz(proc)
+    netz_vorher, zeit_vorher, netz_spitze = netz_anfang, beginn, {}
     summe: Dict[str, int] = {}
     while True:
         rest = sekunden - (uhr() - beginn)
@@ -137,6 +155,11 @@ def messen(sekunden: float, proc: Path = Path('/proc'), waerme: Path = Path('/sy
             alt = letzter.get(pid)
             summe[name] = summe.get(name, 0) + max(0, takte - (alt[1] if alt and alt[0] == name else takte))
         vorher, letzter = jetzt, stand
+        zaehler, zeit = netz(proc), uhr()
+        for karte in set(zaehler) & set(netz_vorher):
+            tempo = 8e-6 * (zaehler[karte][0] - netz_vorher[karte][0]) / max(zeit - zeit_vorher, 1e-6)
+            netz_spitze[karte] = max(netz_spitze.get(karte, 0.0), tempo)
+        netz_vorher, zeit_vorher = zaehler, zeit
         warm.append(temperatur_c(waerme))
         frei.append(speicher_frei_mb(proc))
     dauer = max(uhr() - beginn, 1e-6)
@@ -147,6 +170,10 @@ def messen(sekunden: float, proc: Path = Path('/proc'), waerme: Path = Path('/sy
             'belegt': kerne * (vorher[0] - start[0]) / max(vorher[1] - start[1], 1), 'spitze': spitze,
             'temperatur_c': max(warm) if warm else None, 'frei_mb': min(frei) if frei else None,
             'udp_verworfen': pakete,
+            'netz': {karte: {'hin_mbit': 8e-6 * d[0] / dauer, 'hin_pakete': d[1] / dauer, 'spitze_mbit': netz_spitze[karte],
+                             'her_mbit': 8e-6 * d[2] / dauer, 'her_pakete': d[3] / dauer}
+                     for karte in sorted(netz_spitze) if karte in netz_anfang
+                     for d in [[b - a for a, b in zip(netz_anfang[karte], netz_vorher[karte])]] if d[0] + d[2] > 0},
             'programme': [[n, round(k, 3)] for n, k in je[:PROGRAMME] if k >= 0.005]}
 
 
@@ -243,6 +270,9 @@ def _zeile(name: str, p: dict, erste: Optional[dict]) -> List[str]:
         urteil = 'pünktlich' if s['luecke_s'] <= s['frist_s'] else f'ZU SPÄT, {s["zu_spaet"]}-mal'
         zeilen.append(f'  {thema}: {de(s["anzahl"] / p["sekunden"])} je s, längste Lücke {de(s["luecke_s"], 2)} s '
                       f'(Frist {de(s["frist_s"], 2)}) {urteil}')
+    for karte, n in p.get('netz', {}).items():
+        zeilen.append(f'  Netz {karte}: hinaus {de(n["hin_mbit"])} Mbit/s (Spitze {de(n["spitze_mbit"])}) in '
+                      f'{de(n["hin_pakete"], 0)} Paketen je s, herein {de(n["her_mbit"])} Mbit/s in {de(n["her_pakete"], 0)}')
     zeilen.append('  Programme (Kerne): ' + ', '.join(f'{n} {de(k, 2)}' for n, k in p['programme']))
     if (p.get('temperatur_c') or 0) >= WARM_C:
         zeilen.append(f'  Achtung: wärmer als {de(WARM_C, 0)} °C.')

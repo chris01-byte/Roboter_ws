@@ -74,6 +74,7 @@ from .stream_codec import (
     select_freshest_pair,
     stamp_seconds,
 )
+from .zuhoeren import Zuhoeren
 
 
 DEFAULT_CLASS_QUERIES = [
@@ -148,6 +149,14 @@ class SemanticPerception(Node):
             raise ValueError('Zeitgrenzen der Wahrnehmung sind ungueltig')
         if not 2 <= self._input_pair_queue_size <= 120:
             raise ValueError('input_pair_queue_size muss zwischen 2 und 120 liegen')
+        # --- Nur zuhoeren, solange jemand sucht (zuhoeren.py, seit S-3a) ---
+        # False: Bilder dauernd abonniert, wie bisher. True: Erst eine Anfrage
+        # an den Dienst schaltet den Bildstrom ein.
+        self._zuhoeren: Optional[Zuhoeren] = None
+        if bool(self.declare_parameter('listen_on_demand', False).value):
+            self._zuhoeren = Zuhoeren(
+                halten_s=float(self.declare_parameter('listen_hold_s', 10.0).value),
+                verzug_s=float(self.declare_parameter('listen_max_lag_s', 2.0).value))
         # --- Objekt-Gedaechtnis / semantische Karte (Befund K2) ---
         # Ein Hintergrund-Scan erkennt laufend und merkt sich Objekte im map-Frame.
         # So findet get_object_pose ein Objekt auch, wenn es GERADE nicht im Bild
@@ -184,13 +193,18 @@ class SemanticPerception(Node):
             reliability=QoSReliabilityPolicy.BEST_EFFORT,
             durability=QoSDurabilityPolicy.VOLATILE,
         )
-        image_type = CompressedImage if self._compressed_input else Image
-        self.create_subscription(
-            image_type, self._rgb_topic, self._on_image, sensor_qos)
-        self.create_subscription(
-            image_type, self._depth_topic, self._on_depth, sensor_qos)
-        self.create_subscription(
-            CameraInfo, self._caminfo_topic, self._on_caminfo, sensor_qos)
+        self._sensor_qos = sensor_qos
+        if bool(self.declare_parameter('reliable_images', False).value):
+            # Verlorene Stuecke eines Bildes nachfordern. Ohne das verdirbt ein
+            # einziges verlorenes Paket das ganze Bild (Tiefe: etwa 110 Pakete).
+            sensor_qos.reliability = QoSReliabilityPolicy.RELIABLE
+        self._bild_abos = []
+        if self._zuhoeren is None:
+            self._bilder_abonnieren()
+        else:
+            self.create_timer(0.2, self._zuhoer_takt)
+            # Das Modell gleich laden, nicht erst bei der ersten Suche.
+            self._vorladen = self.create_timer(0.1, self._modell_vorladen)
         self._service = self.create_service(
             GetObjectPose, self._service_name, self._on_get_object_pose)
 
@@ -222,14 +236,45 @@ class SemanticPerception(Node):
                 "(nur stub/yoloworld/grounding). Erkennung bleibt fail-closed.")
 
     # ======================= Kamera-Eingang =============================
+    def _bilder_abonnieren(self):
+        image_type = CompressedImage if self._compressed_input else Image
+        self._bild_abos = [self.create_subscription(typ, thema, rueckruf, self._sensor_qos)
+                           for typ, thema, rueckruf in (
+                               (image_type, self._rgb_topic, self._on_image),
+                               (image_type, self._depth_topic, self._on_depth),
+                               (CameraInfo, self._caminfo_topic, self._on_caminfo))]
+
+    def _zuhoer_takt(self):
+        jetzt = time.monotonic()
+        soll = self._zuhoeren.takt(jetzt)
+        if soll and not self._bild_abos:
+            self._image_frames.clear()
+            self._depth_frames.clear()
+            self._bilder_abonnieren()
+        elif not soll and self._bild_abos:
+            for abo in self._bild_abos:
+                self.destroy_subscription(abo)
+            self._bild_abos = []
+        fertig = self._zuhoeren.fertig(jetzt)
+        if fertig:
+            self.get_logger().info(f'Suche beendet: {fertig}.')
+
+    def _modell_vorladen(self):
+        self._vorladen.cancel()
+        if self._backend in MODELL_BACKENDS:
+            self._ensure_model()
+
     def _on_image(self, msg: Image):
-        self._image_frames.append((
-            msg, time.monotonic(), stamp_seconds(msg.header.stamp)))
-        self._refresh_input_pair()
+        self._bild_merken('farbe', self._image_frames, msg)
 
     def _on_depth(self, msg: Image):
-        self._depth_frames.append((
-            msg, time.monotonic(), stamp_seconds(msg.header.stamp)))
+        self._bild_merken('tiefe', self._depth_frames, msg)
+
+    def _bild_merken(self, strom, frames, msg):
+        jetzt, aufnahme = time.monotonic(), stamp_seconds(msg.header.stamp)
+        frames.append((msg, jetzt, aufnahme))
+        if self._zuhoeren is not None:
+            self._zuhoeren.bild(strom, aufnahme, jetzt)
         self._refresh_input_pair()
 
     def _on_caminfo(self, msg: CameraInfo):
@@ -241,6 +286,8 @@ class SemanticPerception(Node):
         self.get_logger().info(f"GetObjectPose angefragt: '{query}'")
         response.pose = PoseStamped()
         response.pose.header.frame_id = self._global_frame
+        if self._zuhoeren is not None:
+            self._zuhoeren.anfrage(time.monotonic())
 
         # 1) Aus dem Gedaechtnis (Weltmodell): auch wenn das Objekt gerade
         #    NICHT im Bild ist, aber vorher schon einmal gesehen wurde.
@@ -459,6 +506,9 @@ class SemanticPerception(Node):
                 not self._refresh_input_pair() or
                 not self._input_is_fresh(self._last_image_received_s)):
             return None
+        if self._zuhoeren is not None and not self._zuhoeren.paar(
+                stamp_seconds(self._last_image.header.stamp), time.monotonic()):
+            return None     # jedes Bild nur einmal auswerten
         model = self._ensure_model()
         if model is None:
             return None

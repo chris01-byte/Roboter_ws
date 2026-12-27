@@ -18,7 +18,11 @@
 #
 #  Unterschiede zu robot_bringup/config/oak_params_slam.yaml:
 #    * stereo.i_board_socket_id 0 statt 2: Tiefe aus Sicht der Farbkamera
-#    * 5 statt 10 Bilder je Sekunde
+#    * 5 statt 10 Farbbilder je Sekunde, 2 statt 10 Tiefenbilder. Der Treiber
+#      verschickt im selben Faden, der die Kamera ausliest: Ist das WLAN
+#      langsamer als die Kamera, staut es sich dort. Ein Tiefenbild hat etwa
+#      160 kB, 5 je Sekunde schaffte das WLAN nicht (S-3a Teil 2, 27.12.2026).
+#      Weniger als 2 können die Kameras nicht.
 #    * der Block „oak“ am Ende: Format der verkleinerten Bilder
 # =====================================================================
 /oak:
@@ -27,10 +31,10 @@
       i_nn_type: none
       i_enable_imu: true
 
-    left:
-      i_fps: 5.0
+    left:                          # die Seitenkameras geben den Takt der Tiefe vor
+      i_fps: 2.0
     right:
-      i_fps: 5.0
+      i_fps: 2.0
 
     stereo:
       i_align_depth: true

@@ -26,6 +26,9 @@ Erkennungen, der Median geht in die Wertung.
     python3 ki_sehen/werkzeuge/ort_pruefen.py --einmal
     python3 ki_sehen/werkzeuge/ort_pruefen.py --einmal 2.96
 
+    # Fünf Minuten suchen lassen: Kommen die Funde stetig, bleibt der Ort gleich?
+    python3 ki_sehen/werkzeuge/ort_pruefen.py --dauer 300
+
 Abgelegt werden nur Zahlen (Vorgabe ``~/amadeus_bilder/s2_ort.json``), keine
 Bilder. Dieses Werkzeug braucht ROS 2 (rclpy, sensor_msgs,
 robot_interfaces), außer mit ``--bericht``.
@@ -66,6 +69,7 @@ PROBEN_JE_STELLE = 5
 FRIST_S = 30.0          # im langsamen WLAN kamen Bilder mit Lücken bis 5 s an (27.12.2026)
 SICHT_ALLE_S = 2.0
 BILD_ALT_S = 10.0         # erst dann gilt das Live-Bild als stehen geblieben; gemessen wird nur mit neuen Bildern
+FUNDE_JE_MINUTE, FUND_LUECKE_S = 20.0, 10.0     # Dauerprobe: so oft muss er die Tasse mindestens neu sehen
 SEITE = Path(__file__).with_name('ort_pruefen.html')
 
 
@@ -312,9 +316,9 @@ def baue_bearbeiter(pruefung: Pruefung, gespraechig: bool = False):
 
 # ---------------------------------------------------------------- ROS
 
-def ros_starten(eingang: Eingang, dienst_name: str = STANDARD_DIENST, klasse: str = STANDARD_KLASSE,
+def ros_starten(eingang: Optional[Eingang], dienst_name: str = STANDARD_DIENST, klasse: str = STANDARD_KLASSE,
                 rahmen: str = STANDARD_RAHMEN, bild_thema: str = STANDARD_BILD):
-    """Live-Bild abonnieren und den Sucher fragen. Gibt (Dienst, Beenden) zurück."""
+    """Den Sucher fragen; mit ``eingang`` auch das Live-Bild holen. Gibt (Dienst, Beenden) zurück."""
     import rclpy
     from rclpy.qos import QoSDurabilityPolicy, QoSHistoryPolicy, QoSProfile, QoSReliabilityPolicy
     from robot_interfaces.srv import GetObjectPose
@@ -325,7 +329,8 @@ def ros_starten(eingang: Eingang, dienst_name: str = STANDARD_DIENST, klasse: st
     qos = QoSProfile(history=QoSHistoryPolicy.KEEP_LAST, depth=1,
                      reliability=QoSReliabilityPolicy.BEST_EFFORT,
                      durability=QoSDurabilityPolicy.VOLATILE)
-    knoten.create_subscription(CompressedImage, bild_thema, lambda nachricht: eingang.neu(nachricht.data), qos)
+    if eingang is not None:
+        knoten.create_subscription(CompressedImage, bild_thema, lambda nachricht: eingang.neu(nachricht.data), qos)
     klient = knoten.create_client(GetObjectPose, dienst_name)
     beenden = im_hintergrund(knoten)
 
@@ -378,6 +383,32 @@ def einmal(dienst: Dienst, mass: Optional[float], front_x: float = FRONT_X_M, fr
     return 0 if ok else 1
 
 
+def dauerprobe(dienst: Dienst, sekunden: float, front_x: float = FRONT_X_M,
+               uhr: Callable[[], float] = time.monotonic, schlafen: Callable[[float], None] = time.sleep,
+               wanduhr: Callable[[], float] = time.time) -> int:
+    """Eine Weile suchen lassen. 0 heißt: Die Funde kamen stetig."""
+    ab, beginn, zuletzt = wanduhr(), uhr(), None
+    zeiten, orte = [beginn], []
+    while uhr() < beginn + sekunden:
+        probe = dienst.frage()
+        if probe is not None and probe.zeit > ab and probe.zeit != zuletzt:
+            zuletzt = probe.zeit
+            zeiten.append(uhr())
+            orte.append(math.hypot(probe.x - front_x, probe.y))
+        schlafen(0.3)
+    zeiten.append(uhr())
+    luecke = max(b - a for a, b in zip(zeiten, zeiten[1:]))
+    je_minute = 60.0 * len(orte) / (zeiten[-1] - beginn)
+    gut = je_minute >= FUNDE_JE_MINUTE and luecke <= FUND_LUECKE_S
+    text = f'{de(sekunden, 0)} s gesucht: {len(orte)} Funde, {de(je_minute, 0)} je Minute, längste Lücke {de(luecke, 1)} s. '
+    if orte:
+        orte.sort()
+        text += (f'Entfernung {de(orte[len(orte) // 2])} m, neun von zehn zwischen '
+                 f'{de(orte[len(orte) // 20])} und {de(orte[-1 - len(orte) // 20])} m. ')
+    print(text + ('Das genügt.' if gut else f'Das genügt NICHT. {dienst.meldung or ""}'.rstrip()))
+    return 0 if gut else 1
+
+
 # ---------------------------------------------------------------- Start
 
 def main(argv=None) -> int:
@@ -397,6 +428,7 @@ def main(argv=None) -> int:
     p.add_argument('--bericht', action='store_true', help='nur den Bericht aus der Ablage zeigen (ohne ROS)')
     p.add_argument('--einmal', metavar='MASS', nargs='?', const='',
                    help='eine Tasse ohne Seite messen, auf Wunsch gegen dieses Maß in m')
+    p.add_argument('--dauer', metavar='S', type=float, help='so viele Sekunden suchen lassen und die Funde zählen')
     p.add_argument('--gespraechig', action='store_true', help='jede Anfrage an die Seite melden')
     a = p.parse_args(argv)
     ablage = Path(a.ablage).expanduser()
@@ -404,6 +436,8 @@ def main(argv=None) -> int:
         ablage_pruefen(ablage)
         plaetze = plaetze_lesen(a.plaetze)
         mass = abstand_pruefen(zahl_lesen(a.einmal, 'Maß')) if a.einmal else None
+        if a.dauer is not None and not 10 <= a.dauer <= 3600:
+            raise ValueError('--dauer: 10 bis 3600 s erwartet')
         if not 0.0 <= a.front_x <= 1.0:
             raise ValueError('--front-x: 0 bis 1 m erwartet')
         if not 0.1 <= a.abstand_marken <= 1.0:
@@ -420,7 +454,8 @@ def main(argv=None) -> int:
         print(bericht(s.abstaende, s.messungen, s.ungefaehr, s.front_x, s.abstand_marken))
         b3 = auswerten(s.abstaende, s.messungen, s.front_x, s.abstand_marken)['b3']
         return 0 if b3 else 1
-    eingang = Eingang()
+    ohne_seite = a.einmal is not None or a.dauer is not None
+    eingang = None if ohne_seite else Eingang()     # das Live-Bild kostet WLAN
     try:
         dienst, beenden = ros_starten(eingang, a.dienst, a.klasse)
     except ImportError as fehler:
@@ -428,11 +463,15 @@ def main(argv=None) -> int:
               'des KI-Rechners starten, in der robot_interfaces gebaut ist.', file=sys.stderr)
         return 2
     try:
-        if a.einmal is not None:
+        if ohne_seite:
             ende = time.monotonic() + 10.0
             while not dienst.bereit() and time.monotonic() < ende:
                 time.sleep(0.2)
-            return einmal(dienst, mass, a.front_x)
+            if not dienst.bereit():
+                print(f'Fehler: Der Sucher antwortet nicht ({a.dienst}). Läuft die Instanz ki_sehen_sucher, '
+                      'und stimmen ROS_DOMAIN_ID und CYCLONEDDS_URI?', file=sys.stderr)
+                return 2
+            return einmal(dienst, mass, a.front_x) if a.dauer is None else dauerprobe(dienst, a.dauer, a.front_x)
         try:
             pruefung = Pruefung(plaetze, dienst, ablage, eingang, a.front_x, a.abstand_marken)
         except (OSError, ValueError, KeyError, TypeError) as fehler:

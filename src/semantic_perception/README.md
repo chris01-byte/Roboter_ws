@@ -100,6 +100,18 @@ liest darum direkt die Bilder, die der Treiber selbst verkleinert
 (`/oak/rgb/image_raw/compressed`, `/oak/stereo/image_raw/compressed` als
 16-Bit-PNG; Profil `ki_sehen/kamera/oak_sehen.yaml`).
 
+**Langsames WLAN (S-3a Teil 2, 27.12.2026).** Der Treiber verschickt jedes Bild in
+dem Faden, der die Kamera ausliest. Ist das WLAN langsamer als die Kamera, stauen
+sich davor bis zu etwa 28 Bilder, und die Tiefe kommt Sekunden nach der Farbe.
+Dagegen drei Schalter des Knotens, Vorgabe aus, an in
+`semantic_perception_s2_params.yaml`:
+
+| Parameter | Wirkung |
+|---|---|
+| `listen_on_demand` | Bilder nur abonnieren, solange jemand den Dienst fragt (danach noch `listen_hold_s`, 10 s). Kommen sie mehr als `listen_max_lag_s` (2 s) spaeter als am Anfang, 2 s weghoeren: Ohne Zuhoerer verschickt der Treiber nichts, der Stau ist leer. Regeln und Zahlen: `zuhoeren.py`, `test_zuhoeren.py` |
+| `reliable_images` | verlorene Pakete eines Bildes nachfordern; sonst verdirbt eines das ganze Bild |
+| `max_input_age_s`, `input_pair_queue_size` | so lange und so viele Bilder aufheben, bis Farbe und Tiefe zusammenpassen |
+
 **Tiefe und Farbe muessen aus derselben Sicht kommen.** Die OAK rechnet die Tiefe
 fuer die Kamera, die `stereo.i_board_socket_id` nennt: 0 ist die Farbkamera, 2 die
 rechte Seitenkamera. Der Relay gibt die Tiefe zusammen mit der CameraInfo der
