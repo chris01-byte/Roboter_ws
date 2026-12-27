@@ -1,5 +1,9 @@
 # Auftrag S-2n: Nachmessen – sitzt die Kamera fest, und stimmt der Maßstab?
 
+> **Zurückgezogen am 27.12.2026, nicht ausführen.** Christopher wertet S-2 mit der
+> umgerechneten Entfernung als bestanden. Der Maßstab wird in S-3a an einer Tasse
+> nachgemessen.
+
 Für den lokalen KI-Agenten auf dem KI-Rechner. Festgehalten am 27.12.2026 nach
 dem Bericht zum zweiten Anlauf von S-2 ([STATUS.md](STATUS.md)).
 

@@ -3550,7 +3550,7 @@ Grenze zu lockern; das hat einen wertlosen Messtag gespart.
 **Nachtrag 27.12.2026 (abends) – S-2 gemessen: Die Kamera misst 3,6 % zu weit** (`ki_sehen/STATUS.md`).
 Nur Kamera, kein Antrieb. 9 von 12 Tassen lagen in der Grenze, bei 3 m fehlten 0,5 bis 0,9 cm. Mit
 dem Maßstab aus der Kamerahöhe (1,34 / 1,388 = 0,965) wären es alle 12, höchstens 3,1 cm daneben;
-gerechnet, noch nicht gemessen. Der Maßstab ist ein Wert je Kamera und lässt sich am Boden
+gerechnet, noch nicht gemessen. Christopher wertet S-2 damit als bestanden („S-2 ist bestanden“). Der Maßstab ist ein Wert je Kamera und lässt sich am Boden
 messen. Die Neigung war 19° nach der Wasserwaage des iPhones (Christopher, danach fixiert), 18,0° nach
 dem Boden und 16,9° nach dem Farbbild; das liegt in der Ungenauigkeit der drei Messungen. Der Laser sitzt 0,705 m hoch,
 nicht 0,75 m. Lehren: (1) **Eine zweite, unabhängige Messung sagt mehr als eine Wiederholung:** Die

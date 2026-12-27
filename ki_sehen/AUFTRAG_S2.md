@@ -1,5 +1,8 @@
 # Auftrag S-2: Sehen im Stand – Neigung einmessen, Ort gegen das Maßband prüfen
 
+> **Abgeschlossen am 27.12.2026** (Christopher: „S-2 ist bestanden“). Nicht noch einmal
+> ausführen. Andere Aufträge verweisen auf die Schritte hier.
+
 Für den lokalen KI-Agenten auf dem KI-Rechner. Festgehalten am 21.12.2026,
 nach Christophers Auftrag „S-2 bauen“. Hintergrund: [KONZEPT.md](KONZEPT.md),
 Abschnitte 5, 8 und 9. Ablauf von S-1 zum Vergleich: [AUFTRAG.md](AUFTRAG.md).

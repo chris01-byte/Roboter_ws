@@ -29,7 +29,10 @@
     camera_info_topic: "/oak/semantic/camera_info"
     global_frame: "base_link"
     camera_frame: "oak_rgb_camera_optical_frame"
-    depth_scale: 0.001
+    # Massstab der Tiefe, ein Wert DIESER Kamera (Amadeus), kein Wert der
+    # Wohnung: Sie misst 3,6 % zu weit (S-2, 27.12.2026: Boden 1,388 m statt
+    # 1,34 m unter der Kamera). Andere Kamera: mit neigung_messen.py neu messen.
+    depth_scale: 0.000965
     max_input_age_s: 2.0
     max_rgb_depth_skew_s: 0.20
     input_pair_queue_size: 10

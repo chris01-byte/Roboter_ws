@@ -265,6 +265,32 @@ class Sucher(Dienst):
         return Probe(self.x, self.y, 0.75, 0.6, self.zeit)
 
 
+class Einmal(unittest.TestCase):
+    """Eine Tasse gegen das Maßband, ohne Seite (``--einmal``)."""
+
+    def lauf(self, entfernung, mass, antwortet=True):
+        sucher = Sucher(FRONT_X_M + entfernung, 0.0)
+        if not antwortet:
+            sucher.frage = lambda: None
+        aus, fehler = io.StringIO(), io.StringIO()
+        with redirect_stdout(aus), redirect_stderr(fehler):
+            code = ort_pruefen.einmal(sucher, mass, frist_s=0.5, wanduhr=lambda: 100.0)
+        return code, aus.getvalue(), fehler.getvalue()
+
+    def test_passt_und_passt_nicht(self):
+        code, aus, _ = self.lauf(3.05, 2.96)
+        self.assertEqual(code, 0)
+        self.assertIn('Tasse 3,05 m von der Gehäusefront, Maßband 2,96 m, Abweichung 9,0 cm, Grenze 10 cm: passt', aus)
+        code, aus, _ = self.lauf(1.44, 1.50)
+        self.assertEqual(code, 1)
+        self.assertIn('Abweichung -6,0 cm, Grenze 5 cm: PASST NICHT', aus)
+
+    def test_ohne_erkennung(self):
+        code, aus, fehler = self.lauf(1.5, 1.5, antwortet=False)
+        self.assertEqual((code, aus), (1, ''))
+        self.assertIn('Keine Tasse gemessen', fehler)
+
+
 class Seite(MitOrdner):
 
     def setUp(self):

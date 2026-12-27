@@ -210,6 +210,8 @@ Nahsensor ist eine eigene Sicherheitsänderung mit eigenem Test
 |---|---|---|---|
 | S-1 Vergleichen | Sucher und Prüfer am Schreibtisch auf Fotos der Mastkamera vergleichen. Ergebnis: ein Sucher, ein Prüfer, gemessener Speicher. | keine | nichts |
 | S-2 Sehen im Stand | llmdet base im Knoten `semantic_perception` (zweite Instanz `ki_sehen_sucher`), Tiefe über die Fläche des Rahmens. Kamera auf etwa 19°, an der Bodenebene nachmessen. Berechneten Ort einer Tasse gegen das Maßband prüfen (B3). Der Speicher kennt die Zeit des letzten Sehens; den Raum bekommt er erst in S-3 (braucht Karte und Lokalisierung). 4:3-Bild verschoben. | keine | S-1 |
+| S-3a Last messen | Kamera und Fahrsoftware laufen zusammen auf dem Jetson, ohne Antrieb: Reicht die Rechenzeit, bleiben die Sensoren pünktlich? Auftrag: `AUFTRAG_S3A.md`. | keine | S-2, K-7 am Roboter |
+| S-3b Fund auf der Karte | Der Sucher merkt sich Gegenstand, Ort auf der Karte, Raum und Zeit; die App zeigt den Fund. Im Stand. | keine | S-3a |
 | S-3 Suchen mit Fahrt | Raumfahrt, dann Umsehen an festen Standplätzen. Die App meldet den Fund mit Bildausschnitt. | wie heute | K-6q, OAK im Start der Raumfahrt, Last auf dem Jetson gemessen |
 | S-4 Heranfahren | Zum Standplatz 0,5 m vor dem Tisch fahren und stillstehen. Ohne Arm. | neu | Standplatz in der App |
 | S-4b Platz selbst wählen | Tischkante und freien Platz selbst finden. | neu | Nahsensor (E-S7), Prüfung der Fläche aus dem Tiefenbild, eigene Sicherheitsänderung |
@@ -289,6 +291,7 @@ Im Gespräch vom 17.12.2026, spätere mit Datum.
 | E-S8 | Gelten die Grenzen B1 bis B5 aus Abschnitt 9? | ja | „Grenzen gelten“ |
 | E-S9 | Zählt ein Glas, das als Tasse erkannt wird, als Fehler? | nein: Glas ist Grauklasse (`--grau Glas`) | „Glas ist kein Fehler“ (21.12.2026). Jeder Fund wird mit Bild in der App bestätigt (E-S4); ein Glas lehnt Christopher dort ab. |
 | E-S10 | Gelten Finden und Anfahren auch für HomeMY? | ja; der gemeinsame Teil wird einmal für beide gebaut (Abschnitt 14) | „Mit der OAK Gegenstände finden und anfahren wird nicht nur das Ziel von dem Roboter Amadeus sein, sondern gleichzeitig auch von dem zweiten Roboterprojekt HomeMY. […] Aber das Gegenstände finden und anfahren bleibt gleich, nur dass halt die Fahrsoftware dann bei Homie anders ist.“ (24.12.2026) |
+| E-S11 | Ist S-2 bestanden? 9 von 12 Tassen lagen in der Grenze; mit der umgerechneten Entfernung (Kamera misst 3,6 % zu weit) alle 12, gerechnet und nicht neu gemessen. | ja | „S-2 ist bestanden“ (27.12.2026) |
 
 Folge von E-S4: `AGENTS.md` sagt heute „Kamerabilder der Wohnung bleiben
 auf Jetson und KI-Rechner“. Der Satz wird mit Stufe S-3 um die Anzeige in

@@ -15,6 +15,7 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `werkzeuge/vergleichen.py` | Modelle über die Fotos laufen lassen, Kriterien B1, B2, B4, B5 messen |
 | `werkzeuge/neigung_messen.py` | S-2: Neigung, Rollwinkel und Höhe der Mastkamera aus dem Boden im Tiefenbild (braucht ROS 2, numpy, OpenCV) |
 | `werkzeuge/ort_pruefen.py` | S-2: Seite, die den Sucher nach der Tasse fragt und den Ort mit dem Maßband vergleicht, Kriterium B3 (braucht ROS 2 und `robot_interfaces`) |
+| `werkzeuge/last_messen.py` | S-3a: Rechenlast des Jetson und Pünktlichkeit wichtiger Meldungen, eine Datei zum Kopieren, nur lesend |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
 | `umgebung/` | auf Vorrat: KI-Rechner und Jetson von null an einrichten, falls einer neu aufgesetzt werden muss ([EINRICHTEN.md](umgebung/EINRICHTEN.md)). S-2 benutzt die Umgebung aus S-1 |
@@ -22,7 +23,8 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `tests/` | Tests ohne Grafikkarte, ohne Netz, ohne ROS |
 | `AUFTRAG.md` | Auftrag S-1 für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
 | `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Kamera einmessen, Sucher starten, B3 prüfen |
-| `AUFTRAG_S2N.md` | Auftrag S-2n: kurz nachmessen, ob die Kamera fest sitzt und der Maßstab der Tiefe stimmt |
+| `AUFTRAG_S2N.md` | zurückgezogen, nicht ausführen |
+| `AUFTRAG_S3A.md` | Auftrag S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb (wartet auf K-7 und Freigabe) |
 
 ## Auf dem KI-Rechner
 
@@ -236,9 +238,10 @@ bleibt, wie er ist. Den ganzen Ablauf richtet der lokale Agent nach
 python3 ki_sehen/werkzeuge/neigung_messen.py            # Zahlen nach ~/amadeus_bilder/s2_neigung.json
 python3 ki_sehen/werkzeuge/neigung_messen.py --zeigen   # noch einmal zeigen, ohne ROS
 
-# Ort prüfen: Kamera mit cam_pitch:=<gemessen> cam_roll:=<gemessen>, Sucher-Instanz ki_sehen_sucher mit -p depth_scale:=<gemessen>
+# Ort prüfen: Kamera mit cam_pitch:=<gemessen> cam_roll:=<gemessen>, Sucher-Instanz ki_sehen_sucher (Maßstab der Tiefe steht in ihrer Parameterdatei)
 python3 ki_sehen/werkzeuge/ort_pruefen.py --adresse 0.0.0.0
 python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht     # Bericht B3, ohne ROS
+python3 ki_sehen/werkzeuge/ort_pruefen.py --einmal 2.96 # eine Tasse gegen das Maßband, ohne Seite
 ```
 
 Die Kamera muss die Tiefe für die Farbkamera rechnen
@@ -280,7 +283,9 @@ python3 ki_sehen/werkzeuge/ort_pruefen.py --ablage /tmp/s2_probe.json
 
 Für die Neigung `"szene": "zimmer"` (mit Möbeln) nehmen, dazu gern
 `"roll_grad": 2`. `"tiefe_aus": "rechts"` stellt den Fehler vom 27.12.2026 nach:
-`neigung_messen.py` muss dann abbrechen.
+`neigung_messen.py` muss dann abbrechen. Die nachgestellte Kamera misst sonst
+richtig, der Sucher rechnet aber mit dem Maßstab von Amadeus: der Szene
+`"massstab": 1.036` geben oder den Sucher mit `-p depth_scale:=0.001` starten.
 
 ## Sicherheit und Daten
 

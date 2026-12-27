@@ -270,6 +270,11 @@ class ParameterS2(unittest.TestCase):
         self.assertFalse(self.p['publish_catalog'])
         self.assertNotIn('catalog_topic', self.p)
 
+    def test_massstab_der_tiefe_ist_eine_kleine_berichtigung(self):
+        """Millimeter in Meter, dazu der gemessene Fehler der Kamera; mehr als 10 % waere ein Schreibfehler."""
+        self.assertAlmostEqual(self.p['depth_scale'], 0.001, delta=0.0001)
+        self.assertNotEqual(self.p['depth_scale'], 0.001, 'S-2: Die Kamera von Amadeus misst 3,6 % zu weit')
+
     def test_probe_im_stand(self):
         self.assertEqual(self.p['global_frame'], 'base_link')
         self.assertEqual(self.p['depth_mode'], 'flaeche')

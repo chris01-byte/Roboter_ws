@@ -6,15 +6,39 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**S-2n: kurz nachmessen** ([AUFTRAG_S2N.md](AUFTRAG_S2N.md)). Auf dem Jetson nur die
-Kamera, kein Antrieb, von der Freigabe für S-2 gedeckt. Dreimal der Boden, und
-wenn der Tisch noch steht, sechs Tassen mit dem Maßstab aus der Kamerahöhe. Nicht
-zusammen mit K-7.
+**S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb**
+([AUFTRAG_S3A.md](AUFTRAG_S3A.md)). Hat der Jetson neben der Fahrsoftware Platz für
+die Kamera? Der Auftrag ist fertig, aber **noch nicht freigegeben**, und er kommt erst
+nach K-7: Er braucht den Stand, der dann am Roboter liegt.
 
-Danach, wenn B3 gemessen erfüllt ist und Christopher ja sagt: Neigung und
-Rollwinkel als eigener Sensor-Schritt in `oak.launch.py`, die Zeile
-`i_board_socket_id` in den beiden Kameraprofilen der Fahrsoftware, und der Dienst
-`amadeus-ki` auf llmdet samt Netzwerkprofil.
+In der Cloud kommt derweil S-3b: Der Sucher merkt sich Gegenstand, Ort auf der Karte,
+Raum und Zeit. Dafür braucht es weder Roboter noch App.
+
+Mit Christophers Ja, spätestens vor der ersten Suche: Neigung und Rollwinkel als
+eigener Sensor-Schritt in `oak.launch.py`, die Zeile `i_board_socket_id` in den beiden
+Kameraprofilen der Fahrsoftware, und der Dienst `amadeus-ki` auf llmdet samt
+Netzwerkprofil. Bis dahin startet die Kamera für diese Linie mit eigenem Profil.
+
+## 27.12.2026 (abends): S-2 ist bestanden (E-S11), S-3a vorbereitet
+
+- **Entscheidung** (Christopher): „S-2 ist bestanden“, auf die Frage, ob S-2 mit der
+  umgerechneten Entfernung als bestanden gelten soll. S-2n entfällt; der Maßstab wird
+  in S-3a an einer Tasse nachgemessen.
+- **Maßstab eingetragen:** `depth_scale: 0.000965` in
+  `semantic_perception_s2_params.yaml`, ein Wert dieser Kamera.
+- **Warum S-3a:** Laut Handkartierung lag die Last beim Fahren meist bei 13 bis 18 auf
+  sechs Kernen, und das Fahrtor hält an, wenn eine Radmessung mehr als 0,18 s
+  ausbleibt. Der Versuch misst vier Phasen von je 90 s. Ein Raumauftrag ohne Antrieb
+  lässt die Software dabei rechnen wie in der Fahrt, ohne dass sich etwas bewegt (so
+  schon in K-6b2 am 09.12.2026).
+- **Im Quelltext des Treibers nachgesehen:** Hört niemand zu, veröffentlicht die OAK
+  keine Bilder. Eine stille Kamera kostet also vermutlich wenig; gemessen ist es nicht.
+- **Neu:** `werkzeuge/last_messen.py` (Kerne, Programme, Temperatur, längste Lücke je
+  Meldung gegen die Fristen der Fahrsoftware; eine Datei, nur lesend) und
+  `ort_pruefen.py --einmal MASS` (eine Tasse ohne Seite).
+- **Geprüft:** beide Werkzeuge mit echtem ROS, dabei absichtliche Lücken von 0,4 s
+  gefunden. **Nicht geprüft:** der Auftrag im Ganzen. Die Fahrsoftware läuft in dieser
+  Umgebung nicht; ihre Befehle stammen wörtlich aus K-7.
 
 ## 27.12.2026 (nachmittags): S-2 gemessen – B3 knapp nicht erfüllt, Ursache bekannt
 
