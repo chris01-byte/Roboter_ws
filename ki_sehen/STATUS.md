@@ -34,17 +34,17 @@ neu gemessen. Der Maßstab ist ein Wert je Kamera, kein Wert dieser Wohnung;
 **Offen: 1° in der Neigung.** Der Boden sagte vor den Tassen 18,0°. Aus der Höhe
 der Tasse im Farbbild und dem Maßband folgen an allen vier Plätzen übereinstimmend
 16,9° (16,3 bis 17,5°, je nach Höhe der Tasse), ganz ohne Tiefe. Darum schien die
-Tasse mit dem Abstand zu sinken. Zwei Erklärungen bleiben:
+Tasse mit dem Abstand zu sinken.
 
-- Kamera oder Amadeus standen beim Boden anders als am Tisch. Dafür spricht, dass
-  sich die Kamera im November schon einmal von selbst geneigt hat, innerhalb von
-  vier Tagen um 3 bis 5° (PROJECT_MEMORY, 28.11.2026).
-- Farb- und Tiefenbild sind in der Höhe um etwa 10 Bildzeilen verschoben. An der
-  Tischkante fällt das nicht auf, weil die Kante gleich weit weg ist wie die Tasse.
-
-S-2n unterscheidet das: Sagt der Boden jetzt rund 17°, hat sich etwas verstellt.
-Bleibt er bei 18°, ist es der Versatz. Zum Hinfahren ist es unkritisch (etwa 1 cm),
-zum Greifen nicht.
+**Berichtigt am selben Tag nach Christophers Einwand:** Er hat die Kamera mit der
+Wasserwaage des iPhones auf 19° gestellt und fixiert. 19, 18 und 17° liegen
+innerhalb dessen, was die drei Messungen hergeben: Die Wasserwaage zeigt ganze Grad
+und misst am Gehäuse, nicht an der Linse. Und die Bodenmessung ist an dieser Kamera
+unsicherer als zuerst angenommen: Ist die Tiefe über das Bild nur um 1 bis 3 %
+verzogen, kommt ein Unterschied von 1,1° in 3 bis 22 % der erfundenen Zimmer vor.
+Eine verstellte Kamera oder ein Versatz zwischen Farb- und Tiefenbild ist damit
+nicht belegt. Zum Hinfahren macht 1° etwa 1 cm aus, in der Höhe 1,7 cm je Meter;
+beim Greifen misst später die Armkamera aus der Nähe.
 
 **Höhen** (Maßband, Christopher): Laser 70,5 cm, das bestätigt die 0,705 m vom
 10.11.2026. Beim gemessenen Tisch trifft er den Rahmen unter der Platte, 1,6 cm

@@ -112,9 +112,11 @@ Folgerungen:
   vorgesehen.
 - **Selbstprüfung der Neigung** (Vorschlag, nach S-2): Der Sucher misst beim
   Start die Bodenebene im Tiefenbild und vergleicht sie mit dem
-  eingestellten Winkel. Mehr als 1° Abweichung: kein Fund. In S-2 misst
-  dafür ein eigenes Werkzeug; in den Knoten kommt die Prüfung erst, wenn B3
-  zeigt, dass der gemessene Winkel trägt.
+  eingestellten Winkel. Sie soll eine verrutschte Kamera bemerken, wie im
+  November 2026 (3 bis 5°), nicht das letzte Grad: S-2 hat gezeigt, dass Boden,
+  Farbbild und Wasserwaage um 1 bis 2° auseinanderliegen dürfen. Die Grenze ist
+  darum 3° (Entwurf bis 27.12.2026: 1°). In S-2 misst dafür ein eigenes Werkzeug;
+  in den Knoten kommt die Prüfung erst, wenn B3 bestanden ist.
 - **Tiefe und Farbe aus derselben Sicht** (27.12.2026): Die OAK hat drei
   Linsen und rechnet die Tiefe für eine davon. Für den Sucher muss das die
   Farbkamera sein (`stereo.i_board_socket_id: 0`), sonst liest er die Tiefe
