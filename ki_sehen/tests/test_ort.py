@@ -164,7 +164,8 @@ class Auswertung(unittest.TestCase):
         texte = ort.hinweise(a)
         self.assertEqual(len(texte), 1)
         self.assertIn('Maßstabsfehler der Tiefe', texte[0])
-        self.assertNotIn('neigung_messen.py', texte[0])
+        self.assertIn('depth_scale', texte[0])
+        self.assertNotIn('wiederholen', texte[0], 'die Neigung ist nicht schuld')
 
     def test_falsche_neigung_zeigt_sich_in_der_hoehe(self):
         abstaende = [1.5, 2.0, 2.5, 3.0]
