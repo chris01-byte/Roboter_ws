@@ -10,6 +10,11 @@ mehr liegt und von der ein genügend großes Stück zu sehen ist. Wie viel daneb
 an Möbeln im Bild steht, zählt nicht (27.12.2026: Die frühere Regel „mindestens
 die Hälfte der Punkte“ scheiterte in einem normalen Raum an 42 %).
 
+Aus derselben Messung folgt der Maßstab der Tiefe: Liegt der Boden laut Kamera
+3,6 % tiefer als laut Maßband, misst sie alle Entfernungen 3,6 % zu weit. So war
+es am 27.12.2026, und so weit lagen auch die Tassen daneben. Die Neigung hängt
+vom Maßstab nicht ab.
+
 Kamerakoordinaten (optischer Rahmen): x nach rechts, y nach unten, z nach
 vorn. Ist die Kamera um θ nach unten geneigt, zeigt „oben“ in diesen
 Koordinaten nach (0, −cos θ, −sin θ). Daraus θ = atan2(−n_z, −n_y) für die
@@ -193,6 +198,11 @@ def zusammenfassen(einzelne: List[Optional[dict]]) -> dict:
     }
 
 
+def tiefe_massstab(z: dict, kamerahoehe: float = KAMERAHOEHE_M) -> float:
+    """Damit ist jede Tiefe malzunehmen, damit der Boden so tief liegt wie laut Maßband."""
+    return kamerahoehe / z['hoehe_m']
+
+
 def _ohne_boden(z: dict, kamerahoehe: float, de) -> str:
     text = f'Kein Boden erkannt (0 von {z.get("bilder", 0)} Bildern).'
     if 'flaeche_hoehe' not in z:
@@ -218,6 +228,8 @@ def bericht(z: dict, kamerahoehe: float = KAMERAHOEHE_M,
 
     if not z.get('gute'):
         return _ohne_boden(z, kamerahoehe, de)
+    massstab = tiefe_massstab(z, kamerahoehe)
+    zuviel = 100 * (1 / massstab - 1)
     zeilen = [
         f'Neigung: {de(z["neigung_grad"])}° nach unten ({z["neigung_rad"]:.4f} rad), '
         f'Streuung über {z["gute"]} Bilder {de(z["streuung_grad"])}°',
@@ -225,9 +237,12 @@ def bericht(z: dict, kamerahoehe: float = KAMERAHOEHE_M,
         f'Unterschied {de(z["neigung_grad"] - math.degrees(eingetragen))}°',
         f'Rollwinkel: {de(z["roll_grad"])}°',
         f'Kamerahöhe über dem Boden: {de(z["hoehe_m"], 3)} m (Maßband {de(kamerahoehe, 2)} m)',
+        f'Maßstab der Tiefe: {de(massstab, 3)} (die Kamera misst {de(abs(zuviel), 1)} % zu '
+        f'{"weit" if zuviel >= 0 else "nah"}; 1 cm am Maßband macht 0,7 % aus)',
         f'Boden zu sehen: {de(z["weite_m"], 1)} m weit und {de(z["breite_m"], 1)} m breit, '
         f'{de(z["anteil"] * 100, 0)} % der Punkte im unteren Bildteil',
         f'Kamera für S-2 so starten: cam_pitch:={z["cam_pitch"]:.4f} cam_roll:={z["cam_roll"]:.4f}',
+        f'Sucher für S-2 so starten: -p depth_scale:={massstab / 1000:.6f}',
     ]
     if abs(z['roll_grad']) > 5.0:
         zeilen.append('Achtung: Die Kamera ist seitlich stark verkippt (mehr als 5°). Halterung prüfen.')

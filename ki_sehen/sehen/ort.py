@@ -298,7 +298,7 @@ def hinweise(a: dict) -> List[str]:
     if st is not None and abs(st) >= 0.03:
         texte.append(f'Die Entfernung ist mit wachsendem Abstand {"zu groß" if st > 0 else "zu klein"} '
                      f'(um {de(abs(st) * 100, 0)} cm je Meter). Das spricht für einen Maßstabsfehler der '
-                     'Tiefe, nicht für die Neigung.')
+                     'Tiefe, nicht für die Neigung. neigung_messen.py nennt den passenden Wert für depth_scale.')
     elif mittel is not None and abs(mittel) >= 0.03:
         grund = ('Davon kommt etwa 1 cm je Grad aus der falschen Neigung; der Rest wäre ein fester Versatz, '
                  if neigung_falsch else 'Das spricht für einen festen Versatz, ')

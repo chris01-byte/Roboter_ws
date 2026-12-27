@@ -79,6 +79,18 @@ class Bodenebene(unittest.TestCase):
         self.assertNotIn('Achtung', neigung.bericht(neigung.zusammenfassen([neigung.ein_bild(boden(19.0, 1.36, 2.0), K)])),
                          'ein kleiner Rollwinkel wird ausgeglichen, nicht bemängelt')
 
+    def test_massstab_der_tiefe(self):
+        """27.12.2026: Boden laut Kamera 1,388 m tief, laut Maßband 1,34 m; die Tassen lagen ebenso zu weit."""
+        zu_weit = (boden(18.0).astype(float) * 1.036).astype(np.uint16)
+        z = neigung.zusammenfassen([neigung.ein_bild(zu_weit, K)])
+        self.assertAlmostEqual(neigung.tiefe_massstab(z), 1 / 1.036, delta=0.002)
+        self.assertAlmostEqual(z['neigung_grad'], 18.0, delta=0.1, msg='die Neigung hängt nicht am Maßstab')
+        text = neigung.bericht(z)
+        self.assertRegex(text, r'misst 3,[567] % zu weit')
+        self.assertRegex(text, r'-p depth_scale:=0\.00096\d')
+        self.assertRegex(neigung.bericht(neigung.zusammenfassen([neigung.ein_bild(boden(18.0, 1.32), K)])),
+                         r'misst 1,[456] % zu nah')
+
     def test_bericht_ohne_boden(self):
         self.assertIn('Kein Boden erkannt', neigung.bericht(neigung.zusammenfassen([None, None])))
 

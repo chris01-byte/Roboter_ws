@@ -20,6 +20,7 @@ Boden wie in S-2, ``marke`` 1, 0, -1 oder null (keine Tasse), ``neigung_grad``
 und ``roll_grad`` die wahre Lage der Kamera (Rollen wie ``cam_roll``). Welche
 Lage die Software annimmt, bestimmt dagegen die TF von base_link zur Kamera.
 
+``"massstab": 1.036`` lässt die Kamera alles 3,6 % zu weit messen.
 ``"tiefe_aus": "rechts"`` stellt den Fehler vom 27.12.2026 nach: Das Tiefenbild
 kommt aus Sicht der rechten Seitenkamera (``stereo.i_board_socket_id: 2``)
 statt aus Sicht der Farbkamera. Ablauf: README, „Probe ohne Roboter“.
@@ -147,6 +148,7 @@ def main():
                 self.tiefe, self.farbe = szene(s)
                 if self.rechts:
                     self.tiefe = szene(s, 'rechts')[0]
+                self.tiefe = self.tiefe * s.get('massstab', 1.0)
                 self.get_logger().info('Szene: ' + text.strip())
             z = self.tiefe + self.tiefe**2 / (880 * 0.075) * self.zufall.normal(0, RAUSCHEN_PX, self.tiefe.shape)
             z = np.where(self.zufall.random(z.shape) < LUECKEN, 0, z)

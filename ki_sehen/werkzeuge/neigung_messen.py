@@ -22,7 +22,8 @@ Die Tiefenbilder bleiben im Speicher und werden nicht abgelegt. Abgelegt
 werden nur die Zahlen (Vorgabe ``~/amadeus_bilder/s2_neigung.json``).
 
 Neigung und Rollwinkel gelten für S-2 nur als Startangaben der Kamera
-(``cam_pitch:=… cam_roll:=…``). Die Datei oak.launch.py bleibt unverändert, bis
+(``cam_pitch:=… cam_roll:=…``), der Maßstab der Tiefe nur als Startangabe des
+Suchers (``-p depth_scale:=…``). Die Datei oak.launch.py bleibt unverändert, bis
 B3 bestanden ist.
 """
 from __future__ import annotations
@@ -43,7 +44,7 @@ sys.path.insert(0, str(ORDNER))
 
 from sehen.bildsatz import im_repository  # noqa: E402
 from sehen.neigung import (CAM_PITCH_EINGETRAGEN, KAMERAHOEHE_M, bericht, ein_bild,  # noqa: E402
-                           zusammenfassen)
+                           tiefe_massstab, zusammenfassen)
 from sehen.ros import im_hintergrund  # noqa: E402
 
 TIEFE_THEMA = '/oak/semantic/depth/compressed'
@@ -209,7 +210,8 @@ def main(argv=None, sammeln: Optional[Callable[[Sammler, float], None]] = None) 
     print(bericht(ergebnis, a.kamerahoehe))
     ergebnis.update({'kamerahoehe_eingetragen': a.kamerahoehe, 'cam_pitch_eingetragen': CAM_PITCH_EINGETRAGEN,
                      'unterschied_grad': (ergebnis['neigung_grad'] - math.degrees(CAM_PITCH_EINGETRAGEN)
-                                          if ergebnis.get('gute') else None)})
+                                          if ergebnis.get('gute') else None),
+                     'tiefe_massstab': tiefe_massstab(ergebnis, a.kamerahoehe) if ergebnis.get('gute') else None})
     try:
         speichern(ablage, ergebnis)
         print(f'Zahlen abgelegt: {ablage}')
