@@ -9,7 +9,7 @@ nicht als Ausnahme: Für die App ist „keine Antwort“ ein normaler Fall.
   KI-Erkundung, ``ki_erkundung/lotse/ki_rechner.py``).
 - ``Claude``: Claude-API über das offizielle Python-SDK ``anthropic``. Wird
   nur geladen, wenn dieses Modell gewählt ist. Es geht nur Text hinaus
-  (Auftrag, Raumnamen, Meldungen), nie Karte, Koordinaten oder Bilder.
+  (Auftrag, Raumnamen, Rückfragen), nie Karte, Koordinaten oder Bilder.
   Zugang wie beim SDK üblich (``ant auth login`` oder ``ANTHROPIC_API_KEY``
   in der Umgebung des Dienstes), nie im Repository und nie in der App.
 - ``Einfach``: keine KI, eine feste Regel nach Raumnamen im Text. Vergleich
@@ -28,10 +28,13 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from .anweisung import Anweisung
+from .verstehen import Anweisung
 from .vertrag import Anfrage
 
 OLLAMA_URL = 'http://localhost:11434'
+# Üblich sind unter 100 Token; auch 40 aufgezählte Räume passen. Verrennt sich
+# ein Modell in einer endlosen Liste, bricht es hier ab statt an der Zeitgrenze.
+MAX_ANTWORT_TOKEN = 600
 
 
 @dataclass
@@ -97,7 +100,8 @@ class Lokal(Modell):
             'stream': False,
             'format': anweisung.schema,
             'keep_alive': self.vorhalten,   # Modell geladen halten: kurze Antwortzeit
-            'options': {'temperature': 0.0, 'seed': 1, 'num_ctx': self.kontext},
+            'options': {'temperature': 0.0, 'seed': 1, 'num_ctx': self.kontext,
+                        'num_predict': MAX_ANTWORT_TOKEN},
             'messages': [
                 {'role': 'system', 'content': anweisung.system},
                 {'role': 'user', 'content': anweisung.text},
@@ -318,37 +322,11 @@ class Einfach(Modell):
 
     def beantworte(self, anfrage: Anfrage, anweisung: Anweisung) -> Rohantwort:
         beginn = time.monotonic()
-        raum_zu_kurz = {raum_id: kurz for kurz, raum_id in anweisung.kurz_zu_raum.items()}
-
-        def antwort(art: str, text: str, raum_id: str = '') -> Rohantwort:
-            daten = {'art': art, 'raum': raum_zu_kurz.get(raum_id, ''), 'text': text}
-            return Rohantwort(json.dumps(daten, ensure_ascii=False),
-                              time.monotonic() - beginn)
-
-        auftrag = ' ' + _normal(anfrage.auftrag) + ' '
-        for eintrag in anfrage.verlauf:
-            if eintrag.art == 'frage' and eintrag.antwort:
-                auftrag += _normal(eintrag.antwort) + ' '
-        if any(f' {wort}' in auftrag for wort in _KANN_NICHT):
-            return antwort('geht_nicht', 'Das kann Amadeus noch nicht.')
-
-        treffer = []
-        for raum in anfrage.raeume:
-            stelle = auftrag.find(' ' + _normal(raum.name) + ' ')
-            if stelle >= 0:
-                treffer.append((stelle, raum.id))
-        treffer.sort()
-        if not treffer:
-            if anfrage.fragen() == 0:
-                return antwort('frage', 'In welchen Raum soll Amadeus fahren?')
-            return antwort('geht_nicht', 'Kein passender Raum gefunden.')
-
-        erreicht = {e.raum_id for e in anfrage.verlauf
-                    if e.art == 'fahre' and e.ergebnis == 'angekommen'}
-        for _, raum_id in treffer:
-            if raum_id in erreicht:
-                continue
-            if anfrage.standort.bestaetigt and anfrage.standort.raum_id == raum_id:
-                continue
-            return antwort('fahre', 'im Auftrag genannt', raum_id)
-        return antwort('fertig', 'Alle genannten Räume sind erreicht.')
+        gesagt = [anfrage.auftrag] + [s.antwort for s in anfrage.verlauf if s.art == 'frage']
+        auftrag = f' {_normal(" ".join(gesagt))} '
+        kann_nicht = any(f' {wort}' in auftrag for wort in _KANN_NICHT)
+        stellen = [(auftrag.find(f' {_normal(r.name)} '), r.name) for r in anfrage.raeume]
+        daten = {'verlangt': 'anderes' if kann_nicht else 'fahren',
+                 'ziele': [name for stelle, name in sorted(stellen) if stelle >= 0],
+                 'raum': '', 'text': ''}
+        return Rohantwort(json.dumps(daten, ensure_ascii=False), time.monotonic() - beginn)

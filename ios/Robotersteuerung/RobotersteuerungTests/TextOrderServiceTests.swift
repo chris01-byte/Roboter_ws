@@ -40,11 +40,11 @@ struct TextOrderServiceTests {
         var run = OrderRun()
         run.orderID = UUID().uuidString
         _ = run.start("Fahr erst ins Bad, dann in die Küche")
-        for roomID in ["bad", "kueche"] {
+        for (roomID, reason) in [("bad", "danach: Küche"), ("kueche", "im Auftrag genannt")] {
             let request = try #require(run.request)
             run.receive(await client.decide(request, at: endpoint))
             #expect(run.proposal?.roomID == roomID)
-            #expect(run.proposal?.reason == "im Auftrag genannt")
+            #expect(run.proposal?.reason == reason)
             #expect(run.confirm() == .drive(roomID: roomID))
             run.situation.location = TextOrderLocation(roomID: roomID, isConfirmed: true)
             guard case .ask? = run.driveEnds(.arrived, "Raumziel erreicht.") else {

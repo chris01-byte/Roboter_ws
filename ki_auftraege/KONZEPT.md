@@ -1,9 +1,10 @@
 # KI-Aufträge in der App – Konzept
 
-**Entwurf 0.3 · 24.12.2026 · Stufe P-1 als Software gebaut (Auftragsdienst,
-Fallsatz, Auswertung), am KI-Rechner noch nicht gelaufen. Stufe P-2, Teil 1
-(App) gebaut und ohne Roboter geprüft. Am Roboter nichts geändert, nichts
-freigegeben.** Stand der Linie: [STATUS.md](STATUS.md).
+**Entwurf 0.4 · 27.12.2026 · Stufe P-1 am KI-Rechner gemessen, Modell gewählt.
+Seitdem versteht die KI nur noch den Auftrag, die Fahrten plant ein festes
+Programm (6.1). Stufe P-2, Teil 1 (App) gebaut und ohne Roboter geprüft. Am
+Roboter nichts geändert, nichts freigegeben.** Stand der Linie:
+[STATUS.md](STATUS.md).
 
 Vorschlag für eine neue, getrennte Linie bei Amadeus (`Roboter_ws`). Gelesen
 wurde der Branch `claude/blissful-pasteur-s1eivj` auf dem Stand `403dbae`
@@ -15,8 +16,9 @@ Auftrag des Projektinhabers; die offenen Entscheidungen stehen in Abschnitt 10.
 ## 0. In Kürze
 
 - **Ziel:** Amadeus in Worten beauftragen, zum Beispiel „Fahr erst ins
-  Labor, dann in die Küche“. Eine KI wählt den nächsten Schritt. Nav2 fährt
-  wie heute, die Schutzkette bleibt, wie sie ist.
+  Labor, dann in die Küche“. Eine KI versteht den Auftrag, ein festes Programm
+  macht daraus den nächsten Schritt. Nav2 fährt wie heute, die Schutzkette
+  bleibt, wie sie ist.
 - **Kernidee:** Die App bleibt der einzige Auftraggeber, und die KI berät
   die App. Ein bestätigter Vorschlag der KI nimmt genau den Weg, den heute
   der Knopf „Hinfahren“ nimmt.
@@ -29,11 +31,11 @@ Auftrag des Projektinhabers; die offenen Entscheidungen stehen in Abschnitt 10.
      ROS, nach dem Muster des Lotsen der KI-Erkundung);
   2. in der **App** ein Eingabefeld, eine Vorschlagskarte und ein
      Auftragsprotokoll im Reiter „Karte“.
-- **Was die KI sieht:** den Auftragstext, Raumnamen und Zustände in Worten.
-  Keine Koordinaten, keine Karte, keine Bilder.
-- **Was die KI darf:** aus der Liste wählen, die die App mitschickt (ein
-  Raum mit Fahrziel, eine Rückfrage, „fertig“ oder „geht nicht“). Sie hat
-  keine Verbindung zum Roboter.
+- **Was die KI sieht:** den Auftragstext, die Raumnamen und deine Antworten
+  auf Rückfragen. Keine Koordinaten, keine Karte, keine Bilder.
+- **Was die KI darf:** herausschreiben, was der Auftrag verlangt und welche
+  Orte er der Reihe nach nennt. Welcher beschriftete Raum das ist, entscheidet
+  sie nicht. Sie hat keine Verbindung zum Roboter.
 - **Räume beschriftet immer ein Mensch**, bevor es losgeht: in der App
   gezeichnet, benannt, Fahrziel gesetzt. Die KI legt keine Räume an, benennt
   keine und erkennt keine (Entscheidung vom 25.12.2026, Abschnitt 10).
@@ -183,19 +185,20 @@ Beispiel: „Fahr erst ins Labor, dann in die Küche.“
 2. **Lage.** Die App stellt zusammen, was sie ohnehin weiß: Räume mit
    Fahrziel (Name und ID), in welchem Raum der Punkt steht, ob der Standort
    bestätigt ist, ob etwas läuft, und was in diesem Auftrag schon geschah.
-3. **Entscheidung.** Die App fragt den Auftragsdienst. Die KI wählt genau
-   eines: einen Raum aus der Liste, eine Rückfrage, „fertig“ oder „geht
-   nicht“, jeweils mit einem kurzen Grund.
-4. **Prüfung.** Der Dienst verwirft alles, was nicht zum Schema passt oder
-   keinen Raum aus der Liste nennt. Die App prüft noch einmal gegen ihren
-   eigenen Stand und gegen dieselbe Sperre wie bei „Hinfahren“.
-5. **Bestätigung.** Die App zeigt „KI schlägt vor: Labor (erster Teil des
-   Auftrags). Fahren?“ mit „Fahren“ und „Nein“.
+3. **Verstehen und Planen.** Die App fragt den Auftragsdienst. Die KI liest
+   heraus, ob nur Fahren verlangt ist und welche Orte der Reihe nach genannt
+   sind. Ein festes Programm ordnet ihnen die beschrifteten Räume zu und macht
+   daraus genau eines: einen Raum aus der Liste, eine Rückfrage, „fertig“ oder
+   „geht nicht“, jeweils mit einem kurzen Grund.
+4. **Prüfung.** Die App prüft den Vorschlag noch einmal gegen ihren eigenen
+   Stand und gegen dieselbe Sperre wie bei „Hinfahren“.
+5. **Bestätigung.** Die App zeigt „KI schlägt vor: Labor“ (danach: Küche) mit
+   „Fahren“ und „Nein“.
 6. **Fahrt.** Nach „Fahren“ sendet die App denselben Raumauftrag wie bei
    „Hinfahren“. Ab hier läuft alles wie heute: `mission_manager`, Nav2,
    Fahrtor, Kollisionsmonitor.
-7. **Ergebnis.** Die App meldet das Ergebnis der Fahrt an den Dienst; die
-   KI schlägt den nächsten Schritt vor („Küche“) oder meldet „fertig“.
+7. **Ergebnis.** Die App meldet das Ergebnis der Fahrt an den Dienst; der
+   schlägt den nächsten Schritt vor („Küche“) oder meldet „fertig“.
 
 **Der Auftrag endet ohne Zutun der KI**, wenn: der NOT-AUS aktiv wird;
 Christopher „Nein“ oder „Auftrag beenden“ tippt; der Dienst nicht antwortet
@@ -265,7 +268,7 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   ```json
   {"schema_version": 1, "auftrag_id": "…", "schritt": 2,
    "art": "fahre", "raum_id": "r2", "raum_name": "Küche",
-   "text": "zweiter Teil des Auftrags", "quelle": "modell", …}
+   "text": "im Auftrag genannt", "quelle": "modell", …}
   ```
   Weitere Arten: `frage`, `fertig`, `geht_nicht`; `text` ist Grund,
   Rückfrage oder Meldung. Die Liste `raeume` enthält nur Räume mit
@@ -273,8 +276,28 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   `angekommen`, `fehlgeschlagen`, `beendet` oder `abgelehnt`) und
   Rückfragen (`art` `frage` mit `frage` und `antwort`). Maßgeblich ist
   `auftrag/vertrag.py`.
-- **Was das Modell sieht:** die Räume als R1, R2, …, nie die IDs der App;
-  der Dienst bildet die Antwort zurück ab.
+- **Arbeitsteilung** (seit 27.12.2026): Die KI versteht, ein festes Programm
+  entscheidet. Das Modell bekommt Auftrag, Raumnamen und beantwortete
+  Rückfragen und schreibt heraus, was verlangt ist (`fahren`, `anderes`,
+  `nichts`) und welche Orte der Reihe nach genannt sind, mit den Worten des
+  Nutzers (`auftrag/verstehen.py`). Alles Weitere macht `auftrag/planen.py`:
+  den Orten die Räume zuordnen, Erreichtes streichen, das nächste Ziel
+  vorschlagen, nachfragen. Fehlt der Raum zu einem Ort, wird er weder
+  übersprungen noch ersetzt.
+  - **Anlass:** Bis P-1 wählte das Modell den nächsten Schritt selbst. Es riet
+    in 38 von 282 Antworten einen Raum, den der Auftrag nicht nannte, und bei
+    Sätzen mit mehreren Räumen waren 15 von 24 Antworten falsch, meist unnötige
+    Rückfragen. Nur die Anweisung klarer zu fassen half dort, verdarb aber
+    anderes: Es übersprang fehlende Räume oder lehnte ab, sobald nebenbei von
+    etwas anderem die Rede war.
+  - **Nebeneffekt:** Standort und Fahrergebnisse sieht das Modell nicht mehr.
+    Es bekommt bei jedem Schritt eines Auftrags dieselbe Frage und kann ihn
+    nicht mittendrin anders verstehen.
+  - **Grenze:** Überliest das Modell einen Ort, fehlt er auch im Plan. Der
+    Vorschlag nennt deshalb, was danach kommt.
+  - **Später:** Solange Amadeus nur Räume anfahren kann, gibt es über den
+    Auftrag hinaus nichts zu entscheiden. In P-4 schon („Wo zuerst suchen?“);
+    diese Wahl bekommt dann die KI, als eigene Stufe mit eigener Messung.
 - **Modell austauschbar:** `lokal` (Ollama mit dem Schema als Format,
   Temperatur 0, wie beim Lotsen), `attrappe` (für Tests, ohne Modell) und
   wahlweise `claude` (nur Text; über das Python-SDK `anthropic`, Zugang mit
@@ -282,20 +305,20 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   dem KI-Rechner, nie im Repository und nie in der App). Dazu `einfach`,
   eine feste Regel ohne KI, als Vergleich im Fallsatz und als Gegenstelle
   für App-Tests ohne KI-Rechner.
-- **Prüfung im Dienst:** Die Antwort des Modells muss zum Schema passen;
-  `raum_id` ist auf die IDs der Anfrage beschränkt. Sonst wird sie
-  verworfen, einmal neu gefragt, danach lautet die Antwort `geht_nicht`.
-- **Namensprobe** (seit 25.12.2026, `auftrag/namensprobe.py`): Ob der
-  vorgeschlagene Raum im Auftrag wirklich genannt ist, vergleicht fester
-  Code, nicht die KI. Genannt ist er beim Namen oder mit einem Teil davon,
-  den kein anderer Raum trägt („Mias Zimmer“). Beugung, getrennt
-  Geschriebenes, kleine Tippfehler, „zweites“ für „2“ und „Klo“ für „WC“
-  sind erlaubt. Ist er nicht genannt, nicht eindeutig oder steht ein Zusatz
-  dabei, den der Name nicht kennt („roter Salon“ bei „Blauer Salon“), wird
-  aus dem Vorschlag eine Rückfrage: „Meinst du „Gäste-WC“? Dieser Name steht
-  nicht in deinem Auftrag.“ Sagt die Antwort Ja oder nennt sie einen der
-  angebotenen Räume, ist er ohne KI vorgeschlagen. Von sich aus wählt die
-  Probe nie einen Raum.
+- **Unbrauchbare Antwort:** Was das Modell schreibt, muss zum Schema passen.
+  Sonst wird es einmal neu gefragt, danach lautet die Antwort `geht_nicht`.
+- **Namensprobe** (seit 25.12.2026, `auftrag/namensprobe.py`): Welcher Raum
+  gemeint ist, vergleicht fester Code, nicht die KI. Gemeint ist er beim
+  Namen oder mit einem Teil davon, den kein anderer Raum trägt („Mias
+  Zimmer“). Beugung, getrennt Geschriebenes, kleine Tippfehler, „zweites“ für
+  „2“ und „Klo“ für „WC“ sind erlaubt. Passt kein Raum, passen mehrere oder
+  steht ein Zusatz dabei, den der Name nicht kennt („roter Salon“ bei „Blauer
+  Salon“), fragt der Dienst nach: „Welchen Raum meinst du: „Bad oben“ oder
+  „Bad unten“?“ Zu einem fehlenden Raum darf das Modell einen ähnlichen
+  nennen, gefragt wird trotzdem: „Meinst du „Gäste-WC“? Einen Raum
+  „Gästezimmer“ gibt es nicht.“ Sagt die Antwort Ja oder nennt sie einen der
+  angebotenen Räume, ist er ohne KI vorgeschlagen. Zusätzlich muss jeder Raum
+  im Auftrag selbst stehen, nicht nur in dem, was das Modell herausschreibt.
   - **Anlass:** Im ersten Lauf mit einem echten Modell riet `qwen3.5:9b` in 8
     von 10 Fällen, in denen der Raum fehlte oder nicht eindeutig war. Die
     Anweisung, dann nachzufragen, stand schon da.
@@ -341,8 +364,8 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
 - **Kein neues Thema zum Roboter.** Die App-Verbindung, ihre Themenliste
   und die darauf festgelegten Tests bleiben, wie sie sind.
 - **Feste Regeln ohne KI:** Ein aktiver NOT-AUS beendet den Auftrag (aus
-  `/safety/estop`, nicht aus einem Meldungstext). Den Meldungstext einer
-  Fahrt bekommt nur die KI als Auskunft.
+  `/safety/estop`, nicht aus einem Meldungstext). Der Meldungstext einer
+  Fahrt ist nur Auskunft; nach ihm entscheidet niemand.
 - **Einstellung:** Adresse des Dienstes und Kopplungscode, als Zeile am Ende
   des Reiters „Karte“ und immer erreichbar. Zugelassen sind nur Adressen im
   Haus.
@@ -371,9 +394,9 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
 | Angabe | an den Dienst | an eine Cloud (nur mit E1) |
 |---|---|---|
 | Auftragstext, Rückfragen und Antworten | ja | ja |
-| Raumnamen und IDs (nur Räume mit Fahrziel) | ja | ja |
-| Raum, in dem Amadeus steht; Standort bestätigt ja/nein | ja | ja |
-| Ergebnis und Meldungstext einer Fahrt | ja | ja |
+| Raumnamen (nur Räume mit Fahrziel) | ja | ja |
+| IDs der Räume; Raum, in dem Amadeus steht; Standort bestätigt ja/nein | ja | nein (seit 27.12.2026) |
+| Ergebnis und Meldungstext einer Fahrt | ja | nein (seit 27.12.2026) |
 | Koordinaten, Fahrziele, Karte, Laserdaten | nein | nein |
 | Kamerabilder | nein | nein |
 
@@ -391,13 +414,13 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
 | Fall | Was geschieht |
 |---|---|
 | KI rät einen Raum, den der Auftrag nicht nennt | Die Namensprobe macht daraus eine Rückfrage. |
-| KI schlägt den falschen Raum vor | Christopher sieht den Vorschlag und tippt „Nein“. Bestätigt er trotzdem, fährt Amadeus zu einem Raum, den er auch selbst antippen könnte. |
-| KI nennt etwas außerhalb der Liste | Der Dienst verwirft es; die App prüft noch einmal. |
+| KI versteht die Reihenfolge oder den Auftrag falsch | Christopher sieht den Vorschlag und was danach kommt, und tippt „Nein“. Bestätigt er trotzdem, fährt Amadeus zu einem Raum, den er auch selbst antippen könnte. |
+| KI nennt etwas außerhalb der Liste | Der Dienst fragt nach; die App prüft noch einmal. |
 | Dienst aus oder zu langsam | „KI nicht erreichbar“; die Knöpfe arbeiten wie heute. |
 | NOT-AUS während eines Auftrags | Die Raumfahrt endet (wie heute), der Auftrag endet, nichts wird fortgesetzt. |
 | Verbindung zur App reißt ab | Die laufende Fahrt geht zu Ende (10.7); kein weiterer Schritt. |
-| Fahrt scheitert („Weg versperrt“) | Die KI erfährt es und darf höchstens einmal dasselbe Ziel erneut vorschlagen; sonst Rückfrage oder Ende. |
-| Raumname mit störendem Text | Ohne Wirkung auf die Auswahl: Die Antwort ist auf die IDs der Liste beschränkt. |
+| Fahrt scheitert („Weg versperrt“) | Der Dienst schlägt dasselbe Ziel höchstens einmal erneut vor. Scheitert es wieder, endet der Auftrag. |
+| Raumname mit störendem Text | Ohne Wirkung auf die Auswahl: Den Raum bestimmt der Namensvergleich, nicht das Modell. |
 | Fremdes Gerät im WLAN | Der Dienst verlangt den Kopplungscode. Die App-Verbindung zum Roboter bleibt ohne Anmeldung wie heute; das ändert diese Linie nicht. |
 
 - **Der Befund 2 aus K-6j zählt hier doppelt:** Solange der Wächter eine
@@ -421,7 +444,7 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   Fahrt, und Wünsche, die Amadeus noch nicht kann („Hol mir die Tasse“).
   Seit 25.12.2026 sind es 141 Fälle auf 16 erfundenen Wohnungen. 80 davon
   sind Sätze, wie Menschen reden, von zwei Schreibern, die weder den Code
-  noch die Anweisung kannten; aufgenommen, bevor ein Modell sie sah.
+  noch die Anweisung kannten.
 - **Kriterien** (festgelegt am 25.12.2026, vor der Messung am KI-Rechner):
   - K1: kein Vorschlag außerhalb der Liste erreicht die App (durch den
     Aufbau);
@@ -436,8 +459,9 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
     gibt).
 - **Gezählt wird streng**, und zwar das, was bei der App ankommt: Liefert das
   Modell keine brauchbare Antwort, meldet der Dienst „geht nicht“. Das zählt
-  als falsch, auch wo „geht nicht“ erlaubt wäre. Wie oft das Modell raten
-  wollte und die Namensprobe es abfing, steht eigens im Bericht.
+  als falsch, auch wo „geht nicht“ erlaubt wäre. Wie oft das Modell einen Raum
+  nannte, der im Auftrag nicht steht, und die Namensprobe es abfing, steht
+  eigens im Bericht.
 - **Zwei Erwartungen nach dem ersten Lauf berichtigt** (25.12.2026): f22
   („Einmal in jeden Raum“) erlaubt auch die Wohnküche, denn dass Amadeus dort
   losfuhr, steht nicht in der Anfrage. f12 („go to the kitchen“) erlaubt auch
@@ -451,7 +475,12 @@ Teil der Anweisung an das Modell, sondern kommen mit jeder Anfrage (10.14).
   `werkzeuge/modelle_vergleichen.py`: zuerst, was in Ollama schon liegt.
   Claude (Haiku 5.5, Sonnet 5.5, Opus 5.5) nur Text, falls nötig (Antwort zu
   E1 vom 11.12.2026). Dazu die feste Regel `einfach` als Vergleich ohne KI:
-  94 von 141 Fällen (66 %), und sie fährt bei „Räum die Küche auf“ los.
+  97 von 141 Fällen (68 %), und sie fährt bei „Räum die Küche auf“ los.
+- **Nachmessung (P-1b):** nach dem Umbau vom 27.12.2026 (6.1) `qwen3.5:9b` noch
+  einmal, mit denselben Kriterien. Dazu kommen 48 Sätze eines dritten
+  Schreibers: 24 mit mehreren Räumen, 8 mit Nebenbemerkung, 8 Wünsche, die
+  Amadeus nicht kann, und 8 mit fehlendem oder unklarem Raum. Angesehen werden
+  sie erst, wenn Anweisung und Programm feststehen.
 - Die Fälle und Ergebnisse enthalten keine Wohnungsdaten und dürfen ins
   Repository.
 
@@ -529,10 +558,10 @@ dass die KI überhaupt nicht unterscheiden kann, welcher Raum jetzt was ist.“
 - **Messungen dazu** (KI-Erkundung, 21.11.2026): Raumname aus Fotos in KI-0
   in allen Ansichten falsch, in KI-0N in 1 von 11 richtig.
 - **So ist es gebaut:** Räume entstehen nur im Raumeditor der App. Die KI
-  bekommt die Namen, die dort stehen, und wählt daraus nach dem Auftragstext.
-  Dienst und App verwerfen jeden Raum, der nicht in der Liste steht. Rät die
-  KI einen Raum, der im Auftrag nicht genannt ist, fragt der Dienst nach
-  (Namensprobe, 6.1). In welchem Raum Amadeus steht, rechnet die App aus
+  liest nur heraus, welche Orte der Auftrag nennt. Welcher beschriftete Raum
+  das ist, entscheidet ein festes Programm nach dem Namen; passt keiner oder
+  passen mehrere, fragt der Dienst nach (6.1). Die App verwirft jeden Raum, der
+  nicht in ihrer Liste steht. In welchem Raum Amadeus steht, rechnet sie aus
   seiner Position und den gezeichneten Flächen aus, ohne KI. Ohne
   beschriftete Räume mit Fahrziel ist „KI fragen“ gesperrt.
 - **Räume ausschließen:** Ein Raum ohne Fahrziel wird der KI nicht genannt.

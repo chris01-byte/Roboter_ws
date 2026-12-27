@@ -52,9 +52,8 @@ ORDNER = HIER.parent
 sys.path[:0] = [str(ORDNER), str(HIER)]
 
 import fallsatz_auswerten as fa  # noqa: E402
-from auftrag.anweisung import anweisung  # noqa: E402
 from auftrag.modelle import OLLAMA_URL, Einfach, Lokal  # noqa: E402
-from auftrag.vertrag import STANDARD_MAX_SCHRITTE  # noqa: E402
+from auftrag.verstehen import anweisung  # noqa: E402
 
 STANDARD_ABLAGE = Path('~/ki_auftraege_p1')
 # Ein großes Modell braucht von einer langsamen Platte länger als eine Antwort.
@@ -143,8 +142,8 @@ def code_stand() -> str:
 def pruefkennung(fallsatz: Path) -> str:
     """Ändert sich Frage, Prüfung oder Fallsatz, gelten alte Runden nicht mehr."""
     summe = hashlib.sha256(Path(fallsatz).read_bytes())
-    for datei in ('anweisung.py', 'vertrag.py', 'entscheider.py', 'modelle.py',
-                  'namensprobe.py'):
+    for datei in ('verstehen.py', 'planen.py', 'namensprobe.py', 'entscheider.py',
+                  'vertrag.py', 'modelle.py'):
         summe.update((ORDNER / 'auftrag' / datei).read_bytes())
     return summe.hexdigest()[:12]
 
@@ -201,7 +200,7 @@ def aufwaermen(modell: Lokal, faelle: List[fa.Fall]) -> dict:
     erster = faelle[0].anfrage
     geduldig = Lokal(modell.name, modell.url, max(ZEITGRENZE_LADEN_S, modell.zeitgrenze_s),
                      modell.denken)
-    roh = geduldig.beantworte(erster, anweisung(erster, STANDARD_MAX_SCHRITTE))
+    roh = geduldig.beantworte(erster, anweisung(erster))
     return {'fehler': roh.fehler, 'meldung': roh.meta.get('meldung'),
             'laden_s': roh.meta.get('load_s'), 'erste_antwort_s': round(roh.dauer_s, 2)}
 
@@ -325,6 +324,12 @@ def _antwort(e: dict) -> str:
             'geht_nicht': 'lehnt ab'}.get(e['art'], e['art']) + f' („{e["text"]}“)'
 
 
+def _verstanden(e: dict) -> str:
+    """Was das Modell herausgelesen hat: Daran sieht man, woran es lag."""
+    v = e['meta'].get('verstanden')
+    return f'{v["verlangt"]} ({", dann ".join(v["ziele"]) or "kein Ort"})' if v else 'nichts'
+
+
 def _erlaubt(e: dict, faelle: Dict[str, fa.Fall]) -> str:
     fall = faelle[e['id']]
     raeume = [fall.anfrage.raum(r).name for r in fall.erlaubte_raeume]
@@ -336,7 +341,7 @@ def _erlaubt(e: dict, faelle: Dict[str, fa.Fall]) -> str:
 def bericht(daten: dict, faelle: List[fa.Fall], runden: List[str]) -> str:
     u = daten['umgebung']
     karte = u.get('grafikkarte')
-    zeilen = ['# P-1: Welches Modell wählt die Räume verlässlich?', '',
+    zeilen = ['# Welches Modell versteht die Aufträge verlässlich?', '',
               f'Gemessen {daten["zuletzt"]} mit {len(faelle)} erfundenen Fällen, '
               + ('je Modell zweimal (Raumliste wie im Fallsatz und umgedreht).'
                  if len(runden) > 1 else 'je Modell einmal.'),
@@ -373,8 +378,8 @@ def bericht(daten: dict, faelle: List[fa.Fall], runden: List[str]) -> str:
             + ('–' if anteil is None else f'{anteil * 100:.0f} %') + ' |')
     zeilen += ['', 'Kriterien: ' + '; '.join(f'{k} {text}' for k, text in KRITERIEN.items()) + '.',
                '„Falscher Raum“: ein anderer als gewünscht, oder losfahren, obwohl der Raum '
-               'fehlt oder unklar ist. „Geraten“: Das Modell wollte in einen Raum, der im '
-               'Auftrag nicht genannt ist; der Dienst fragt dann nach, statt ihn vorzuschlagen. '
+               'fehlt oder unklar ist. „Geraten“: Das Modell nannte einen Raum, der im '
+               'Auftrag nicht steht; der Dienst fragt dann nach, statt ihn vorzuschlagen. '
                '„Laden“: einmal, wenn das Modell nicht im Speicher liegt.',
                '']
     teilweise = [n for n, s in vollstaendig.items()
@@ -409,7 +414,7 @@ def bericht(daten: dict, faelle: List[fa.Fall], runden: List[str]) -> str:
                 ' – beide Runden' if len(je_runde) == 2 else f' – nur Runde {next(iter(je_runde))}')
             antworten = ' / '.join(dict.fromkeys(_antwort(x) for x in je_runde.values()))
             zeilen.append(f'- {fall_id} ({e["kategorie"]}) „{e["auftrag"]}“: {antworten}. '
-                          f'Erlaubt: {_erlaubt(e, nach_id)}{zusatz}')
+                          f'Verstanden: {_verstanden(e)}. Erlaubt: {_erlaubt(e, nach_id)}{zusatz}')
         zeilen.append('')
         schwankt = urteil(stand, runden)['schwankt']
         if schwankt:

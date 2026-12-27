@@ -603,6 +603,10 @@ Für das echte iPhone im selben WLAN:
 python3 Tools/mit_auftragsdienst.py --raumfahrt --im-wlan
 ```
 
+Mit der echten KI läuft dasselbe auf dem KI-Rechner, dort mit
+`--modell lokal:qwen3.5:9b`; der ganze Ablauf steht in
+[`ki_auftraege/AUSPROBIEREN.md`](../../ki_auftraege/AUSPROBIEREN.md).
+
 Dabei fährt nur ein Punkt auf der Karte. Fragt macOS, ob Python eingehende
 Verbindungen annehmen darf: **Erlauben**. Danach im Reiter „Steuerung“ wieder
 die Adresse des Jetson eintragen. Die App merkt sich für die Ansicht ohne

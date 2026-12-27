@@ -20,7 +20,7 @@ den Verlauf jedes Mal mit.
 Entscheidung (Antwort)::
 
     {"schema_version": 1, "auftrag_id": "a1", "schritt": 2,
-     "art": "fahre", "raum_id": "r2", "text": "zweiter Teil des Auftrags", ...}
+     "art": "fahre", "raum_id": "r2", "text": "im Auftrag genannt", ...}
 
 ``art`` ist genau eines von ``fahre``, ``frage``, ``fertig``, ``geht_nicht``.
 ``raum_id`` steht nur bei ``fahre`` und ist immer eine ID aus ``raeume``.
@@ -33,7 +33,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from . import SCHEMA_VERSION
 
@@ -144,11 +144,8 @@ class Anfrage:
     def fragen(self) -> int:
         return sum(1 for s in self.verlauf if s.art == 'frage')
 
-    def letzte_fahrt(self) -> Optional[Schritt]:
-        for eintrag in reversed(self.verlauf):
-            if eintrag.art == 'fahre':
-                return eintrag
-        return None
+    def steht_in(self, raum: Raum) -> bool:
+        return self.standort.bestaetigt and self.standort.raum_id == raum.id
 
 
 @dataclass
@@ -308,112 +305,3 @@ def anfrage_aus_bytes(roh: bytes) -> Anfrage:
     except (UnicodeDecodeError, ValueError):
         raise VertragsFehler('anfrage', 'kein gültiges JSON in UTF-8') from None
     return anfrage_lesen(daten)
-
-
-# ------------------------------------------------------- Antwort des Modells
-
-def kurz_id(index: int) -> str:
-    """Kennung, unter der das Modell einen Raum sieht: R1, R2, …
-
-    Das Modell sieht nie die IDs der App. Kurze, gleichförmige Kennungen
-    lassen sich nicht verwechseln und verraten nichts über die App.
-    """
-    return f'R{index + 1}'
-
-
-def kurz_zu_raum(anfrage: Anfrage) -> Dict[str, str]:
-    return {kurz_id(i): raum.id for i, raum in enumerate(anfrage.raeume)}
-
-
-def antwort_schema(anfrage: Anfrage) -> dict:
-    """JSON-Schema der Modellantwort; ``raum`` ist auf die Liste beschränkt.
-
-    ``raum`` ist leer, wenn ``art`` nicht ``fahre`` ist.
-    """
-    return {
-        'type': 'object',
-        'properties': {
-            'art': {'type': 'string', 'enum': list(ARTEN)},
-            'raum': {'type': 'string',
-                     'enum': [kurz_id(i) for i in range(len(anfrage.raeume))] + ['']},
-            'text': {'type': 'string'},
-        },
-        'required': ['art', 'raum', 'text'],
-        'additionalProperties': False,
-    }
-
-
-def _json_aus_text(text: str):
-    """JSON aus der Antwort lesen; ein Rahmen aus ```json … ``` wird geduldet."""
-    rein = text.strip()
-    if rein.startswith('```'):
-        rein = rein.strip('`').strip()
-        if rein.lower().startswith('json'):
-            rein = rein[4:]
-    return json.loads(rein)
-
-
-def mit_raumnamen(text: str, anfrage: Anfrage) -> str:
-    """Kennungen im Text des Modells durch die Raumnamen ersetzen.
-
-    „Er steht schon in R2 (Küche)“ wird „Er steht schon in „Küche““: Die
-    Kennungen kennt nur das Modell, in der App sagen sie nichts.
-    """
-    namen = {kurz_id(i): raum.name for i, raum in enumerate(anfrage.raeume)}
-    text = re.sub(r'\bR\d+\b', lambda m: f'„{namen[m[0]]}“' if m[0] in namen else m[0], text)
-    for name in namen.values():
-        text = text.replace(f'„{name}“ ({name})', f'„{name}“').replace(f'{name} („{name}“)', name)
-    return text
-
-
-def modellantwort_pruefen(text: Optional[str], anfrage: Anfrage,
-                          max_fragen: int = STANDARD_MAX_FRAGEN) -> Entscheidung:
-    """Antworttext des Modells prüfen. Wirft ``VertragsFehler`` mit dem Grund.
-
-    Geprüft wird, was das Modell nicht falsch machen darf, gleich was es
-    begründet: nur Räume der Liste, nicht dorthin, wo Amadeus bestätigt
-    steht, kein dritter Versuch auf ein zweimal gescheitertes Ziel, nicht
-    mehr Rückfragen als erlaubt.
-    """
-    if not isinstance(text, str) or not text.strip():
-        raise VertragsFehler('modell', 'leere Antwort')
-    try:
-        daten = _json_aus_text(text)
-    except ValueError:
-        raise VertragsFehler('modell', 'kein JSON') from None
-    if not isinstance(daten, dict):
-        raise VertragsFehler('modell', 'kein Objekt')
-    art = daten.get('art')
-    if art not in ARTEN:
-        raise VertragsFehler('modell.art', 'unbekannte Art')
-    text_roh = daten.get('text', '')
-    inhalt = (saeubern(mit_raumnamen(text_roh, anfrage), MAX_TEXT_ZEICHEN)
-              if isinstance(text_roh, str) else '')
-    kurz = daten.get('raum', '')
-    if not isinstance(kurz, str):
-        raise VertragsFehler('modell.raum', 'Text erwartet')
-
-    if art == 'fahre':
-        raum_id = kurz_zu_raum(anfrage).get(kurz.strip())
-        if raum_id is None:
-            raise VertragsFehler('modell.raum', 'nicht in der Liste')
-        if anfrage.standort.bestaetigt and anfrage.standort.raum_id == raum_id:
-            raise VertragsFehler('modell.raum', 'Amadeus steht schon dort')
-        if anfrage.fehlversuche(raum_id) >= MAX_FEHLVERSUCHE_JE_RAUM:
-            raise VertragsFehler('modell.raum',
-                                 f'Fahrt dorthin ist schon {MAX_FEHLVERSUCHE_JE_RAUM}-mal '
-                                 'gescheitert')
-        return Entscheidung('fahre', inhalt or 'Vorschlag der KI', raum_id=raum_id)
-    if art == 'frage':
-        if not inhalt:
-            raise VertragsFehler('modell.text', 'Rückfrage ohne Text')
-        if anfrage.fragen() >= max_fragen:
-            raise VertragsFehler('modell.art', f'schon {max_fragen} Rückfragen gestellt')
-        return Entscheidung('frage', inhalt)
-    if art == 'fertig':
-        return Entscheidung('fertig', inhalt or 'Auftrag erledigt.')
-    return Entscheidung('geht_nicht', inhalt or 'Das kann Amadeus nicht.')
-
-
-def raum_namen(anfrage: Anfrage) -> Sequence[str]:
-    return [raum.name for raum in anfrage.raeume]

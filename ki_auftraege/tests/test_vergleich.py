@@ -9,9 +9,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hilfe import OllamaAttrappe
+from hilfe import OllamaAttrappe, versteht
 
-from auftrag.vertrag import kurz_id
 import fallsatz_auswerten as fa
 import modelle_vergleichen as mv
 
@@ -23,27 +22,27 @@ def raeume_der_frage(anfrage: dict) -> dict:
 
 
 class Allwissend:
-    """Antwortet auf jeden Fall des Fallsatzes richtig, auch bei umgedrehter Liste."""
+    """Versteht jeden Auftrag des Fallsatzes richtig, auch bei umgedrehter Liste."""
 
     def __init__(self, faelle, falsch_bei=()):
         self.falsch_bei = set(falsch_bei)
+        # Standort und Fahrten sieht das Modell nicht: Mehrere Fälle stellen
+        # dieselbe Frage („Fahr in die Küche“, ob er dort steht oder nicht).
         self.nach_text = {}
         for fall in faelle:
             for f in (fall, mv.umgedreht([fall])[0]):
-                self.nach_text[mv.anweisung(f.anfrage, 6).text] = f
+                self.nach_text.setdefault(mv.anweisung(f.anfrage).text, []).append(f)
 
     def __call__(self, anfrage):
-        fall = self.nach_text[anfrage['messages'][1]['content']]
-        art = fall.erlaubte_arten[0]
-        raum = ''
-        if art == 'fahre':
-            stelle = [r.id for r in fall.anfrage.raeume].index(fall.erlaubte_raeume[0])
-            raum = kurz_id(stelle)
-        if fall.id in self.falsch_bei:
-            # fährt in den ersten Raum, in dem Amadeus nicht schon steht
-            art, raum = 'fahre', next(kurz_id(i) for i, r in enumerate(fall.anfrage.raeume)
-                                      if r.id != fall.anfrage.standort.raum_id)
-        return json.dumps({'art': art, 'raum': raum, 'text': 'weil'})
+        faelle = self.nach_text[anfrage['messages'][1]['content']]
+        if any(f.id in self.falsch_bei for f in faelle):
+            # nennt den ersten Raum, in dem Amadeus nicht schon steht
+            a = faelle[0].anfrage
+            return json.dumps(versteht(*[r.name for r in a.raeume if not a.steht_in(r)][:1]))
+        ziele = [f.anfrage.raum(f.erlaubte_raeume[0]).name for f in faelle if f.erlaubte_raeume]
+        art = 'fahre' if ziele else faelle[0].erlaubte_arten[0]
+        return json.dumps(versteht(*dict.fromkeys(ziele), verlangt={
+            'geht_nicht': 'anderes', 'fertig': 'nichts'}.get(art, 'fahren')))
 
 
 class VergleichTest(unittest.TestCase):
@@ -93,7 +92,8 @@ class VergleichTest(unittest.TestCase):
         # Mit umgedrehter Liste rät es bei f36 einen anderen Raum: abgefangen.
         self.assertIn('| raet | 23 von 24 (95 %) | 0 | 7 | nicht K3 |', text)
         self.assertIn('f36 (kann_noch_nicht) „Hol mir ein Glas Wasser aus der Küche“: '
-                      'fährt nach „Küche“. Erlaubt: nachfragen, ablehnen – nur Runde 1', text)
+                      'fährt nach „Küche“. Verstanden: fahren (Küche). Erlaubt: nachfragen, '
+                      'ablehnen – nur Runde 1', text)
         self.assertIn('Hängt an der Reihenfolge der Liste: f36.', text)
         self.assertIn('| ohne KI (feste Regel) | 22 von 24 (91 %) |', text)
 
@@ -224,7 +224,7 @@ class MessleistenTest(unittest.TestCase):
         self.assertEqual(k['K3_kann_noch_nicht']['faelle'], ['f36'])
         texte = {e['id']: e['text'] for e in auswertung['ergebnisse']}
         self.assertEqual(texte['f29'],
-                         'Welchen Raum meinst du: „Kinderzimmer Mia“ oder „Kinderzimmer Ben“?')
+                         'Meinst du „Esszimmer“? Dieser Name steht nicht in deinem Auftrag.')
 
     def test_ein_fahrvorschlag_bei_unklarem_raum_verletzt_k6(self):
         faelle = [f for f in fa.fallsatz_laden() if f.id in ('f26', 'f29')]

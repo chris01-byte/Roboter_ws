@@ -3,11 +3,11 @@ import json
 import socket
 import unittest
 
-from hilfe import ClaudeAttrappe, OllamaAttrappe, beispiel
+from hilfe import NICHTS, ClaudeAttrappe, OllamaAttrappe, beispiel, versteht
 
-from auftrag.anweisung import anweisung
 from auftrag.entscheider import entscheide
 from auftrag.modelle import Claude, Einfach, Lokal
+from auftrag.verstehen import anweisung
 from auftrag.vertrag import anfrage_lesen
 
 try:
@@ -26,13 +26,14 @@ class LokalTest(unittest.TestCase):
     def test_frage_mit_schema_temperatur_null_und_vorhalten(self):
         anfrage = anfrage_lesen(beispiel())
         with OllamaAttrappe() as ollama:
-            ollama.antworten.append('{"art": "fahre", "raum": "R1", "text": "zuerst Bad"}')
+            ollama.antworten.append(json.dumps(versteht('Bad', 'Küche')))
             modell = Lokal('pruefmodell', url=ollama.url, denken=False)
             entscheidung = entscheide(anfrage, modell)
         self.assertEqual(entscheidung.raum_id, 'bad')
         gesendet = ollama.anfragen[0]
         self.assertEqual(gesendet['model'], 'pruefmodell')
         self.assertEqual(gesendet['options']['temperature'], 0.0)
+        self.assertEqual(gesendet['options']['num_predict'], 600)
         self.assertEqual(gesendet['format']['properties']['raum']['enum'],
                          ['R1', 'R2', 'R3', ''])
         self.assertIs(gesendet['think'], False)
@@ -42,14 +43,14 @@ class LokalTest(unittest.TestCase):
 
     def test_ohne_denkschalter_wird_keiner_gesendet(self):
         with OllamaAttrappe() as ollama:
-            ollama.antworten.append('{"art": "fertig", "raum": "", "text": ""}')
+            ollama.antworten.append(json.dumps(NICHTS))
             Lokal('pruefmodell', url=ollama.url).beantworte(
-                anfrage_lesen(beispiel()), anweisung(anfrage_lesen(beispiel()), 6))
+                anfrage_lesen(beispiel()), anweisung(anfrage_lesen(beispiel())))
         self.assertNotIn('think', ollama.anfragen[0])
 
     def test_fehler_als_wert(self):
         anfrage = anfrage_lesen(beispiel())
-        frage = anweisung(anfrage, 6)
+        frage = anweisung(anfrage)
         with OllamaAttrappe() as ollama:
             ollama.antworten += [(400, 'model does not support thinking'), 'kaputt']
             modell = Lokal('pruefmodell', url=ollama.url)
@@ -70,7 +71,7 @@ class LokalTest(unittest.TestCase):
 
 class ClaudeTest(unittest.TestCase):
     def test_parameter_mit_schema_aufwand_und_rueckfall(self):
-        client = ClaudeAttrappe('{"art": "fahre", "raum": "R2", "text": "Küche"}')
+        client = ClaudeAttrappe(json.dumps(versteht('Küche')))
         modell = Claude('claude-opus-5-5', client=client)
         entscheidung = entscheide(anfrage_lesen(beispiel()), modell)
         self.assertEqual(entscheidung.raum_id, 'kueche')
@@ -88,7 +89,7 @@ class ClaudeTest(unittest.TestCase):
     def test_haiku_ohne_rueckfall(self):
         client = ClaudeAttrappe()
         modell = Claude('claude-haiku-5-5', client=client)
-        modell.beantworte(anfrage_lesen(beispiel()), anweisung(anfrage_lesen(beispiel()), 6))
+        modell.beantworte(anfrage_lesen(beispiel()), anweisung(anfrage_lesen(beispiel())))
         weg, parameter = client.aufrufe[0]
         self.assertEqual(weg, 'messages')
         self.assertNotIn('fallbacks', parameter)
@@ -96,7 +97,7 @@ class ClaudeTest(unittest.TestCase):
 
     def test_ablehnung_und_abgeschnitten_sind_fehler(self):
         anfrage = anfrage_lesen(beispiel())
-        frage = anweisung(anfrage, 6)
+        frage = anweisung(anfrage)
         abgelehnt = Claude(client=ClaudeAttrappe(text=None, stop_reason='refusal'))
         self.assertEqual(abgelehnt.beantworte(anfrage, frage).fehler, 'abgelehnt')
         abgeschnitten = Claude(client=ClaudeAttrappe(stop_reason='max_tokens'))
@@ -113,7 +114,7 @@ class ClaudeTest(unittest.TestCase):
     def test_fehler_des_sdk(self):
         import httpx2 as httpx   # das SDK 1.x baut auf httpx2
         anfrage = anfrage_lesen(beispiel())
-        frage = anweisung(anfrage, 6)
+        frage = anweisung(anfrage)
         http_anfrage = httpx.Request('POST', 'https://api.anthropic.com/v1/messages')
 
         def status(klasse, code):
@@ -143,7 +144,7 @@ class ClaudeTest(unittest.TestCase):
                 'id': 'msg_1', 'type': 'message', 'role': 'assistant',
                 'model': 'claude-opus-5-5', 'stop_reason': 'end_turn', 'stop_sequence': None,
                 'content': [{'type': 'text',
-                             'text': '{"art": "fahre", "raum": "R2", "text": "Küche"}'}],
+                             'text': json.dumps(versteht('Küche'))}],
                 'usage': {'input_tokens': 800, 'output_tokens': 30}})
 
         client = anthropic.Anthropic(
@@ -177,9 +178,8 @@ class EinfachTest(unittest.TestCase):
 
     def test_antwort_im_selben_schema(self):
         anfrage = anfrage_lesen(beispiel())
-        roh = Einfach().beantworte(anfrage, anweisung(anfrage, 6))
-        self.assertEqual(json.loads(roh.text), {'art': 'fahre', 'raum': 'R1',
-                                                'text': 'im Auftrag genannt'})
+        roh = Einfach().beantworte(anfrage, anweisung(anfrage))
+        self.assertEqual(json.loads(roh.text), versteht('Bad', 'Küche'))
 
 
 if __name__ == '__main__':

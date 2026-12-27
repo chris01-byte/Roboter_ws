@@ -2,12 +2,14 @@
 
 Getrennte Linie seit 11.12.2026. Amadeus soll Aufträge in Worten verstehen
 („Fahr erst ins Bad, dann in die Küche“). Eine KI auf dem KI-Rechner im
-Haus schlägt den jeweils nächsten Schritt vor, Christopher bestätigt in der
-App, und die App sendet denselben Raumauftrag wie bei „Hinfahren“.
+Haus liest heraus, was verlangt ist; ein festes Programm macht daraus den
+nächsten Schritt. Christopher bestätigt in der App, und die App sendet
+denselben Raumauftrag wie bei „Hinfahren“.
 
 - **Konzept:** [KONZEPT.md](KONZEPT.md) (Ablauf, Sicherheit, Stufen P-0 bis
   P-5, Entscheidungen)
 - **Stand und nächster Schritt:** nur in [STATUS.md](STATUS.md)
+- **Mit dem iPhone ausprobieren, ohne Roboter:** [AUSPROBIEREN.md](AUSPROBIEREN.md)
 
 Diese Linie ändert nichts am Roboter: kein ROS-Paket, keine Startdatei,
 kein Profil, kein Build. Der Dienst hat keine Verbindung zu Amadeus. Er
@@ -19,12 +21,13 @@ Handkartierung (`docs/handkartierung/AUFTRAG.md`).
 | Pfad | Zweck |
 |---|---|
 | `auftragsdienst.py` | HTTP-Dienst für den KI-Rechner (`GET /v1/zustand`, `POST /v1/entscheidung`) |
-| `auftrag/vertrag.py` | Anfrage und Entscheidung: Felder, Grenzen, Prüfung der Modellantwort |
-| `auftrag/anweisung.py` | Was das Modell liest (fester Teil ohne Raumnamen, Lage als Angaben) |
+| `auftrag/vertrag.py` | Anfrage und Entscheidung: Felder und Grenzen |
+| `auftrag/verstehen.py` | Was das Modell liest und was es herausschreibt: was verlangt ist, welche Orte der Reihe nach |
 | `auftrag/modelle.py` | `lokal` (Ollama), `claude` (nur Text), `einfach` (feste Regel ohne KI) |
-| `auftrag/namensprobe.py` | Ist der vorgeschlagene Raum im Auftrag genannt? Sonst Rückfrage (fester Code, keine KI) |
-| `auftrag/entscheider.py` | Regeln vorher, Modell, Prüfung, ein zweiter Versuch, Namensprobe, Rückfall |
-| `AUFTRAG.md` | Auftrag für den lokalen KI-Agenten auf dem KI-Rechner (heute: Modellvergleich P-1) |
+| `auftrag/namensprobe.py` | Welcher beschriftete Raum ist gemeint? Sonst Rückfrage (fester Code, keine KI) |
+| `auftrag/planen.py` | Aus den Orten der nächste Schritt: Vorschlag, Rückfrage, fertig oder geht nicht (keine KI) |
+| `auftrag/entscheider.py` | Der Ablauf: feste Regeln, Modell (ein zweiter Versuch), Plan, Rückfall |
+| `AUFTRAG.md` | Auftrag für den lokalen KI-Agenten auf dem KI-Rechner (heute: nachmessen, P-1b) |
 | `faelle/fallsatz.json` | 141 Fälle auf 16 erfundenen Wohnungen mit den erlaubten Antworten |
 | `werkzeuge/modelle_vergleichen.py` | Alle passenden Modelle in Ollama messen, ein Bericht mit Empfehlung |
 | `werkzeuge/fallsatz_auswerten.py` | Ein Modell am Fallsatz messen, jede Antwort einzeln (Kriterien K1 bis K6, Antwortzeit, Kosten; auch Claude) |
@@ -47,8 +50,8 @@ ollama list
 nvidia-smi
 ```
 
-**2. Modelle am Fallsatz vergleichen** (ohne Roboter, ohne App; als Auftrag
-für den lokalen Agenten: [AUFTRAG.md](AUFTRAG.md)):
+**2. Modelle am Fallsatz vergleichen** (ohne Roboter, ohne App). Am 26.12.2026
+gemessen, gewählt ist `qwen3.5:9b` ([STATUS.md](STATUS.md)):
 
 ```bash
 python3 ki_auftraege/werkzeuge/modelle_vergleichen.py
@@ -68,10 +71,10 @@ ant auth login      # oder ANTHROPIC_API_KEY in der Umgebung setzen
 python3 ki_auftraege/werkzeuge/fallsatz_auswerten.py --modell claude:claude-haiku-5-5 --modell claude:claude-sonnet-5-5
 ```
 
-Hinaus geht nur Text: Auftrag, Raumnamen, Meldungen. Ein Lauf über den
-Fallsatz kostet wenige Cent; die Auswertung schätzt die Kosten aus den Token.
-Für Opus 5.5 und Sonnet 5.5 ist der Rückfall der API bei Ablehnung
-eingeschaltet (`fallbacks: "default"`); Haiku 5.5 hat keinen.
+Hinaus geht nur Text: Auftrag, Raumnamen und Rückfragen mit Antworten. Ein
+Lauf über den Fallsatz kostet wenige Cent; die Auswertung schätzt die Kosten
+aus den Token. Für Opus 5.5 und Sonnet 5.5 ist der Rückfall der API bei
+Ablehnung eingeschaltet (`fallbacks: "default"`); Haiku 5.5 hat keinen.
 
 **4. Dienst starten:**
 
@@ -100,7 +103,7 @@ zu?
   „Hinfahren“, danach prüft der Roboter wie immer (`mission_manager`,
   Fahrtor, Kollisionsmonitor, NOT-AUS).
 - Der Dienst schlägt nur Räume aus der mitgeschickten Liste vor, und nur
-  solche, die der Auftrag nennt. Rät die KI, fragt er nach. Er schlägt
+  solche, die der Auftrag nennt; sonst fragt er nach. Er schlägt
   nicht den Raum vor, in dem Amadeus bestätigt steht, und nach zwei
   gescheiterten Fahrten nicht ein drittes Mal dasselbe Ziel. Nach Abbruch,
   NOT-AUS oder „Nein“ endet der Auftrag ohne KI.
@@ -113,7 +116,8 @@ zu?
   erreichen; fahren kann Amadeus nur über die App.
 - **Protokoll:** jede Entscheidung als Textzeile in
   `~/.local/share/amadeus_ki_auftraege/protokoll.jsonl` (`--ohne-protokoll`
-  schaltet es ab). Es enthält Raumnamen und bleibt auf dem KI-Rechner;
+  schaltet es ab), auch was die KI verstanden hat (`meta.verstanden`). Es
+  enthält Raumnamen und bleibt auf dem KI-Rechner;
   Code-Datei und Protokoll im Repository lehnt der Dienst ab.
 - Nie ins Repository: Kopplungscode, API-Schlüssel, Protokolle, Raumnamen
   der echten Wohnung.

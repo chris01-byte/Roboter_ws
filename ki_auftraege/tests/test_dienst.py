@@ -12,7 +12,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from hilfe import Skript, beispiel
+from hilfe import NICHTS, Skript, beispiel
 
 import auftragsdienst
 from auftragsdienst import (CODE_KOPF, Dienst, Takt, baue_bearbeiter, code_laden, code_normal,
@@ -70,6 +70,8 @@ class DienstTest(unittest.TestCase):
         self.assertEqual(len(zeilen), 1)
         eintrag = json.loads(zeilen[0])
         self.assertEqual(eintrag['anfrage']['auftrag'], beispiel()['auftrag'])
+        self.assertEqual(eintrag['meta']['verstanden'],
+                         {'verlangt': 'fahren', 'ziele': ['Bad', 'Küche']})
         self.assertEqual(stat.S_IMODE(os.stat(self.protokoll).st_mode), 0o600)
 
     def test_ohne_oder_mit_falschem_code_abgelehnt(self):
@@ -104,7 +106,7 @@ class DienstTest(unittest.TestCase):
 
         def langsam(anfrage, anweisung):
             freigabe.wait(5)
-            return {'art': 'fertig', 'raum': '', 'text': ''}
+            return NICHTS
 
         dienst = Dienst(Skript(langsam), CODE, protokoll=None, warten_s=0.3)
         with Laufend(dienst) as laufend:
@@ -127,11 +129,10 @@ class DienstTest(unittest.TestCase):
         kurz und wird beantwortet; eine aufgegebene, die noch wartet, kostet das
         Modell nichts."""
         freigabe = threading.Event()
-        fertig = {'art': 'fertig', 'raum': '', 'text': 'ok'}
 
         def langsam(anfrage, anweisung):
             freigabe.wait(5)
-            return fertig
+            return NICHTS
 
         def aufgeben(url, auftrag_id):
             """Frage senden und die Verbindung ohne Antwort beenden."""
@@ -142,7 +143,7 @@ class DienstTest(unittest.TestCase):
                                  f'\r\nContent-Length: {len(inhalt)}\r\n\r\n').encode() + inhalt)
                 time.sleep(0.3)
 
-        modell = Skript(langsam, fertig, fertig)
+        modell = Skript(langsam, NICHTS, NICHTS)
         dienst = Dienst(modell, CODE, protokoll=None)
         with Laufend(dienst) as laufend:
             aufgeben(laufend.url, 'erste')      # läuft schon im Modell

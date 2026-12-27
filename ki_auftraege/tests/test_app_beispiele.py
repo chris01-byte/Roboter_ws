@@ -17,6 +17,15 @@ BEISPIELE = json.loads(
     (Path(__file__).with_name('app_beispiele.json')).read_text(encoding='utf-8'))
 
 
+def antwort_des_dienstes(anfrage, *modell) -> dict:
+    """``None`` als Modellantwort: Der Dienst antwortet, ohne die KI zu fragen."""
+    skript = Skript(*modell)
+    antwort = entscheide(anfrage, skript).als_antwort(anfrage)
+    assert len(skript.anweisungen) == len([m for m in modell if m is not None])
+    assert antwort.pop('dauer_s') >= 0
+    return antwort
+
+
 class AppBeispieleTest(unittest.TestCase):
     def test_ablauf_der_app(self):
         self.assertEqual([s['anfrage']['schritt'] for s in BEISPIELE['ablauf']], [1, 2, 3, 4, 5])
@@ -33,26 +42,22 @@ class AppBeispieleTest(unittest.TestCase):
                                  schritt['anfrage']['standort'])
                 self.assertEqual(len(anfrage.verlauf), len(schritt['anfrage']['verlauf']))
 
-                antwort = entscheide(anfrage, Skript(schritt['modell'])).als_antwort(anfrage)
-                self.assertGreaterEqual(antwort.pop('dauer_s'), 0)
-                self.assertEqual(antwort, schritt['antwort'])
+                self.assertEqual(antwort_des_dienstes(anfrage, schritt['modell']),
+                                 schritt['antwort'])
 
-    def test_geraten_nachgefragt_bestaetigt(self):
+    def test_unbekannt_nachgefragt_bestaetigt(self):
         self.assertEqual(len(BEISPIELE['namensprobe']), 2)
         for schritt in BEISPIELE['namensprobe']:
             with self.subTest(schritt=schritt['anfrage']['schritt']):
                 anfrage = anfrage_aus_bytes(json.dumps(schritt['anfrage']).encode('utf-8'))
-                modell = Skript(*([schritt['modell']] if schritt['modell'] else []))
-                antwort = entscheide(anfrage, modell).als_antwort(anfrage)
-                antwort.pop('dauer_s')
-                self.assertEqual(antwort, schritt['antwort'])
+                self.assertEqual(antwort_des_dienstes(anfrage, schritt['modell']),
+                                 schritt['antwort'])
 
     def test_rueckfall_ist_als_solcher_erkennbar(self):
         fall = BEISPIELE['rueckfall']
         anfrage = anfrage_aus_bytes(json.dumps(fall['anfrage']).encode('utf-8'))
-        antwort = entscheide(anfrage, Skript(fall['modell'], fall['modell'])).als_antwort(anfrage)
-        antwort.pop('dauer_s')
-        self.assertEqual(antwort, fall['antwort'])
+        self.assertEqual(antwort_des_dienstes(anfrage, fall['modell'], fall['modell']),
+                         fall['antwort'])
 
     def test_saeubern_wie_in_der_app(self):
         for fall in BEISPIELE['saeubern']:

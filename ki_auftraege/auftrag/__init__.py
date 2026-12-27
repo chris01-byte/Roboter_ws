@@ -6,9 +6,11 @@ Roboter (Konzept in ``ki_auftraege/KONZEPT.md``).
 
 Module:
     vertrag     Anfrage und Entscheidung: prüfen, kodieren, Grenzen.
-    anweisung   Was das Modell zu lesen bekommt (ohne Raumnamen im festen Teil).
+    verstehen   Was das Modell liest und herausschreibt: verlangt, Orte der Reihe nach.
     modelle     Woher die Antwort kommt: lokal (Ollama), Claude, einfach (Regel).
-    entscheider Die Prüfungen rund um das Modell: Regeln vorher, Prüfung danach.
+    namensprobe Welcher beschriftete Raum ein genannter Ort ist; ohne KI.
+    planen      Daraus der nächste Schritt; ohne KI.
+    entscheider Der Ablauf: feste Regeln, Modell, Plan, Rückfall.
 """
 
 SCHEMA_VERSION = 1

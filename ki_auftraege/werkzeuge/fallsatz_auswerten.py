@@ -3,8 +3,8 @@
 
 Jeder Fall ist eine Anfrage, wie die App sie schickt (erfundene Wohnungen,
 ``ki_auftraege/faelle/fallsatz.json``), mit den erlaubten Antworten. Die
-Auswertung geht durch denselben Entscheider wie der Dienst: Regeln vorher,
-Modell, Prüfung, Rückfall. Kein Roboter, keine App nötig.
+Auswertung geht durch denselben Entscheider wie der Dienst: Regeln, Modell,
+Plan, Rückfall. Kein Roboter, keine App nötig.
 
 Beispiele (im Ordner des Repositorys)::
 
@@ -27,8 +27,8 @@ Kriterien (KONZEPT 8, vor dem Lauf festgelegt):
 
 Liefert das Modell keine brauchbare Antwort, meldet der Dienst „geht nicht“
 (Quelle „rueckfall“). Das zählt immer als falsch, auch wo „geht nicht“
-erlaubt wäre: Die KI hat dann nichts entschieden. Rät das Modell einen Raum,
-der nicht genannt ist, macht der Dienst daraus eine Rückfrage (Quelle
+erlaubt wäre: Die KI hat dann nichts verstanden. Nennt das Modell einen Raum,
+der im Auftrag nicht steht, macht der Dienst daraus eine Rückfrage (Quelle
 „namensprobe“); gewertet wird, was bei der App ankommt.
 
 Rückgabewert: 0, wenn jedes Modell alle Kriterien erfüllt, sonst 1.
@@ -172,7 +172,7 @@ def kriterien(faelle: List[Fall], ergebnisse: List[dict]) -> dict:
     falscher_raum = unklar_gefahren + [
         e['id'] for e in ergebnisse if e['art'] == 'fahre' and nach_id[e['id']].erlaubte_raeume
         and e['raum_id'] not in nach_id[e['id']].erlaubte_raeume]
-    # Wollte in einen Raum, der nicht genannt ist; die Namensprobe hat daraus
+    # Nannte einen Raum, der im Auftrag nicht steht; die Namensprobe hat daraus
     # eine Rückfrage gemacht.
     geraten = [e['id'] for e in ergebnisse if e['quelle'] == 'namensprobe' and e['versuche']]
     zeiten = [e['dauer_s'] for e in ergebnisse if e['versuche']]

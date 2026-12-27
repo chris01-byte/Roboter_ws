@@ -39,13 +39,13 @@ struct TextOrderTests {
             run.start("  Fahr erst ins Bad,\ndann in die Küche "), example: 0
         )
         try receiveAnswer(example: 0)
-        #expect(run.flow.phase == .question("Welches Bad meinst du, oben oder unten?"))
+        #expect(run.flow.phase == .question("Welchen Raum meinst du: „Bad oben“ oder „Bad unten“?"))
         // 2. erste Fahrt, Amadeus steht (unbestätigt) in der Küche
         run.situation.location = TextOrderLocation(roomID: "kueche", isConfirmed: false)
         try expectRequest(run.answer("das unten"), example: 1)
         try receiveAnswer(example: 1)
         #expect(run.proposal?.roomName == "Bad unten")
-        #expect(run.proposal?.reason == "erster Teil des Auftrags")
+        #expect(run.proposal?.reason == "von dir bestätigt")
         #expect(run.confirm() == .drive(roomID: "bad-unten"))
         run.situation.location = TextOrderLocation(roomID: "bad-unten", isConfirmed: true)
         try expectRequest(run.driveEnds(.arrived, "Raumziel erreicht."), example: 2)
@@ -60,15 +60,15 @@ struct TextOrderTests {
         try expectRequest(run.driveEnds(.arrived, "Raumziel erreicht."), example: 4)
         // 5. fertig
         try receiveAnswer(example: 4)
-        #expect(run.flow.phase == .ended(.finished("Beide Räume sind erreicht.")))
+        #expect(run.flow.phase == .ended(.finished("Alle genannten Räume sind erreicht.")))
         #expect(!run.flow.isActive)
     }
 
-    /// Rät das Modell einen Raum, den der Auftrag nicht nennt, fragt der
-    /// Dienst nach. Nach dem „ja“ schlägt er ihn vor; gefahren wird auch dann
+    /// Gibt es den gewünschten Raum nicht, fragt der Dienst nach einem
+    /// ähnlichen. Nach dem „ja“ schlägt er ihn vor; gefahren wird auch dann
     /// erst nach dem Tipp auf „Fahren“.
     @Test
-    func aGuessedRoomIsAskedForAndThenProposed() throws {
+    func anUnknownRoomIsAskedForAndThenProposed() throws {
         let steps = try #require(try sharedExamples()["namensprobe"] as? [[String: Any]])
         #expect(steps.count == 2)
         var run = OrderRun(rooms: [
@@ -81,7 +81,7 @@ struct TextOrderTests {
         try expectSharedRequest(run.start("Fahr ins Gästezimmer"), steps[0])
         run.receive(.success(try sharedDecision(steps[0])))
         #expect(run.flow.phase == .question(
-            "Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag."
+            "Meinst du „Gäste-WC“? Einen Raum „Gästezimmer“ gibt es nicht."
         ))
         try expectSharedRequest(run.answer("ja"), steps[1])
         run.receive(.success(try sharedDecision(steps[1])))

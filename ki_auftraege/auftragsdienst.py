@@ -407,7 +407,7 @@ def main(argv=None) -> int:
     print(f'Modell: {beschreibung["art"]} {beschreibung["name"]} '
           f'(bereit: {"ja" if modell.bereit() else "NEIN"})')
     if modell.art == 'claude':
-        print('Achtung: Auftrag, Raumnamen und Meldungen gehen als Text an die Claude-API.')
+        print('Achtung: Auftrag, Raumnamen und Rückfragen gehen als Text an die Claude-API.')
     print(app_hinweis(args.adresse, server.server_address[1], code, adresse_im_haus()))
     print('Protokoll: ' + ('aus' if args.ohne_protokoll else str(args.protokoll.expanduser())))
     print('Beenden mit Strg+C.', flush=True)

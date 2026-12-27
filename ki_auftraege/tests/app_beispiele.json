@@ -1,10 +1,10 @@
 {
   "beschreibung": [
     "Gemeinsame Beispiele für den Vertrag zwischen App und Auftragsdienst (erfundene Räume).",
-    "ablauf: ein ganzer Auftrag. Die App muss genau diese Anfragen senden und diese Antworten verstehen (ios/Robotersteuerung/RobotersteuerungTests/TextOrderTests.swift); der Dienst muss diese Anfragen annehmen und bei dieser Modellantwort genau so antworten (ki_auftraege/tests/test_app_beispiele.py).",
+    "ablauf: ein ganzer Auftrag. Die App muss genau diese Anfragen senden und diese Antworten verstehen (ios/Robotersteuerung/RobotersteuerungTests/TextOrderTests.swift); der Dienst muss diese Anfragen annehmen und bei dieser Modellantwort genau so antworten („modell“ null: ohne die KI zu fragen) (ki_auftraege/tests/test_app_beispiele.py).",
     "saeubern: beide Seiten kürzen und säubern Texte gleich.",
     "rueckfall: Das Modell antwortet Unsinn. Die App zeigt das als Problem des Dienstes, nicht als Urteil der KI über den Auftrag (quelle „rueckfall“).",
-    "namensprobe: Das Modell rät einen Raum, den der Auftrag nicht nennt. Der Dienst fragt nach und schlägt ihn nach dem „ja“ ohne KI vor (quelle „namensprobe“).",
+    "namensprobe: Den gewünschten Raum gibt es nicht. Der Dienst fragt nach dem ähnlichen, den das Modell nennt, und schlägt ihn nach dem „ja“ ohne KI vor.",
     "Wer den Vertrag ändert, ändert vertrag.py, diese Datei und die App zusammen."
   ],
   "ablauf": [
@@ -34,17 +34,13 @@
         },
         "verlauf": []
       },
-      "modell": {
-        "art": "frage",
-        "raum": "",
-        "text": "Welches Bad meinst du, oben oder unten?"
-      },
+      "modell": {"verlangt": "fahren", "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-1",
         "schritt": 1,
         "art": "frage",
-        "text": "Welches Bad meinst du, oben oder unten?",
+        "text": "Welchen Raum meinst du: „Bad oben“ oder „Bad unten“?",
         "quelle": "modell",
         "modell": "skript",
         "versuche": 1
@@ -78,25 +74,21 @@
           {
             "schritt": 1,
             "art": "frage",
-            "frage": "Welches Bad meinst du, oben oder unten?",
+            "frage": "Welchen Raum meinst du: „Bad oben“ oder „Bad unten“?",
             "antwort": "das unten"
           }
         ]
       },
-      "modell": {
-        "art": "fahre",
-        "raum": "R2",
-        "text": "erster Teil des Auftrags"
-      },
+      "modell": null,
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-1",
         "schritt": 2,
         "art": "fahre",
-        "text": "erster Teil des Auftrags",
-        "quelle": "modell",
+        "text": "von dir bestätigt",
+        "quelle": "namensprobe",
         "modell": "skript",
-        "versuche": 1,
+        "versuche": 0,
         "raum_id": "bad-unten",
         "raum_name": "Bad unten"
       }
@@ -129,7 +121,7 @@
           {
             "schritt": 1,
             "art": "frage",
-            "frage": "Welches Bad meinst du, oben oder unten?",
+            "frage": "Welchen Raum meinst du: „Bad oben“ oder „Bad unten“?",
             "antwort": "das unten"
           },
           {
@@ -141,17 +133,13 @@
           }
         ]
       },
-      "modell": {
-        "art": "fahre",
-        "raum": "R3",
-        "text": "zweiter Teil des Auftrags"
-      },
+      "modell": {"verlangt": "fahren", "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-1",
         "schritt": 3,
         "art": "fahre",
-        "text": "zweiter Teil des Auftrags",
+        "text": "im Auftrag genannt",
         "quelle": "modell",
         "modell": "skript",
         "versuche": 1,
@@ -187,7 +175,7 @@
           {
             "schritt": 1,
             "art": "frage",
-            "frage": "Welches Bad meinst du, oben oder unten?",
+            "frage": "Welchen Raum meinst du: „Bad oben“ oder „Bad unten“?",
             "antwort": "das unten"
           },
           {
@@ -206,17 +194,13 @@
           }
         ]
       },
-      "modell": {
-        "art": "fahre",
-        "raum": "R3",
-        "text": "ein zweiter Versuch"
-      },
+      "modell": {"verlangt": "fahren", "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-1",
         "schritt": 4,
         "art": "fahre",
-        "text": "ein zweiter Versuch",
+        "text": "noch ein Versuch",
         "quelle": "modell",
         "modell": "skript",
         "versuche": 1,
@@ -252,7 +236,7 @@
           {
             "schritt": 1,
             "art": "frage",
-            "frage": "Welches Bad meinst du, oben oder unten?",
+            "frage": "Welchen Raum meinst du: „Bad oben“ oder „Bad unten“?",
             "antwort": "das unten"
           },
           {
@@ -278,17 +262,13 @@
           }
         ]
       },
-      "modell": {
-        "art": "fertig",
-        "raum": "",
-        "text": "Beide Räume sind erreicht."
-      },
+      "modell": {"verlangt": "fahren", "ziele": ["Bad", "Küche"], "raum": "", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-1",
         "schritt": 5,
         "art": "fertig",
-        "text": "Beide Räume sind erreicht.",
+        "text": "Alle genannten Räume sind erreicht.",
         "quelle": "modell",
         "modell": "skript",
         "versuche": 1
@@ -360,23 +340,16 @@
         },
         "verlauf": []
       },
-      "modell": {
-        "art": "fahre",
-        "raum": "R1",
-        "text": "der Raum für Gäste"
-      },
+      "modell": {"verlangt": "fahren", "ziele": ["Gästezimmer"], "raum": "R1", "text": ""},
       "antwort": {
         "schema_version": 1,
         "auftrag_id": "app-beispiel-3",
         "schritt": 1,
         "art": "frage",
-        "text": "Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag.",
-        "quelle": "namensprobe",
+        "text": "Meinst du „Gäste-WC“? Einen Raum „Gästezimmer“ gibt es nicht.",
+        "quelle": "modell",
         "modell": "skript",
-        "versuche": 1,
-        "fehler": [
-          "namensprobe: „Gäste-WC“ ist im Auftrag nicht eindeutig genannt"
-        ]
+        "versuche": 1
       }
     },
     {
@@ -403,7 +376,7 @@
           {
             "schritt": 1,
             "art": "frage",
-            "frage": "Meinst du „Gäste-WC“? Dieser Name steht nicht in deinem Auftrag.",
+            "frage": "Meinst du „Gäste-WC“? Einen Raum „Gästezimmer“ gibt es nicht.",
             "antwort": "ja"
           }
         ]

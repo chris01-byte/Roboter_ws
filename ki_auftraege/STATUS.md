@@ -1,20 +1,69 @@
 # KI-Aufträge – Stand
 
-Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.3).
+Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.4).
 
 ## Nächster Schritt
 
-Zwei Dinge, unabhängig voneinander, beide ohne Roboter:
+Beides ohne Roboter:
 
-1. **`qwen3.5:9b` berät die App** (entschieden am 26.12.2026). In Arbeit: eine
-   klarere Anweisung für Sätze mit mehreren Räumen, danach kurz nachmessen.
-2. **Neue App-Version aufs iPhone** (Branch `claude/ki-auftraege`) und
-   ausprobieren. Ohne Roboter geht das mit dem Mac als Gegenstelle:
-   [README der App](../ios/Robotersteuerung/README.md), Abschnitt
-   „Raumfahrt und „Auftrag in Worten“ ohne Roboter“.
+1. **Nachmessen am KI-Rechner** (P-1b, etwa vier Minuten): [AUFTRAG.md](AUFTRAG.md)
+   für den lokalen Agenten, sobald die Vorabmessung in der Cloud fertig ist.
+2. **Danach mit dem iPhone ausprobieren:** [AUSPROBIEREN.md](AUSPROBIEREN.md).
+   Dienst mit `qwen3.5:9b` und gespielter Amadeus laufen dabei beide auf dem
+   KI-Rechner; der Mac installiert nur die App.
 
 Danach **P-2, Teil 2**: dieselbe Kette am Roboter ohne Antrieb (KONZEPT 9).
 Das braucht einen eigenen Auftrag; am Roboter läuft immer nur einer.
+
+## 27.12.2026: Die KI versteht nur noch den Auftrag, ein festes Programm plant
+
+Nach „qwen3.5:9b nehmen“ sollte die Anweisung für Sätze mit mehreren Räumen
+klarer werden. Klarere Worte allein reichten nicht: Die verschachtelten Sätze
+gelangen dann, dafür lehnte das Modell anderes ab („Der Flur ist voller Schuhe,
+fahr ins Wohnzimmer“) oder übersprang einen fehlenden Raum. Es sollte zu viel
+auf einmal: verstehen, Räume zuordnen und entscheiden.
+
+**Umgebaut** (KONZEPT 6.1):
+
+- Das Modell schreibt nur noch heraus, ob bloß Fahren verlangt ist und welche
+  Orte der Reihe nach genannt sind (`auftrag/verstehen.py`). Den Raum dazu
+  findet der Namensvergleich, den nächsten Schritt macht `auftrag/planen.py`.
+- Keinen Ort, den die KI herausschreibt, übergeht das Programm: Gibt es den
+  Raum nicht, fragt es nach, auch mitten im Auftrag.
+- Der Vorschlag sagt, was danach kommt („danach: Küche“). Überliest die KI
+  einen Ort, fehlt er auch dort; so sieht man es vor dem ersten „Fahren“.
+- „In jeden Raum, nur nicht ins Bad“ geht ebenfalls.
+- Das Protokoll auf dem KI-Rechner hält fest, was die KI verstanden hat.
+- `mit_auftragsdienst.py --modell lokal:qwen3.5:9b` startet Dienst und
+  gespielten Amadeus mit der echten KI in einem Befehl, für die Probe mit dem
+  iPhone.
+- Vertrag und App sind unverändert; in der App sind nur Tests an die neuen
+  Texte angepasst.
+
+**Gemessen** in der Cloud mit echtem Ollama 0.32.15 und `qwen3.5:9b`, nur auf
+dem Prozessor. Es zählt nur, was richtig war, nicht die Zeit:
+
+Die Messung läuft noch; die Zahlen folgen hier.
+
+**Geprüft ohne Modell:**
+
+- Der Namensvergleich urteilt nach dem Umbau wie vorher: 184 000 Vergleiche,
+  kein Unterschied.
+- 23 000 Paare üblicher Raumnamen: nie der falsche, nie unnötig gefragt. 88 000
+  zufällige Tippfehler: 88 % erkannt, sonst eine Rückfrage; der falsche Raum in
+  0,12 %, nur bei fast gleichen Namen.
+- 21 000 zufällige Aufträge mit mehreren Orten, jede Fahrt gelungen: Jeder Ort
+  wurde der Reihe nach angefahren oder erfragt.
+- Alle Tests des Dienstes; die App-Tests laufen bei GitHub.
+
+**Nicht geprüft:** das Modell in dieser Fassung auf dem KI-Rechner (das ist der
+nächste Schritt); noch hat kein Mensch dem Dienst einen Auftrag gegeben.
+
+**Am Roboter:** nichts geändert, nichts gestartet.
+
+**Rückfall:** Dienst beenden; die App arbeitet dann wie ohne KI. Der Umbau steckt
+in zwei aufeinanderfolgenden Commits (`61564bff` und der nächste) und lässt sich
+zurücknehmen.
 
 ## 26.12.2026: P-1 gemessen – empfohlen wird `qwen3.5:9b`
 

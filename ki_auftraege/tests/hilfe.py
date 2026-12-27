@@ -30,6 +30,14 @@ BEISPIEL = {
 }
 
 
+def versteht(*ziele, verlangt='fahren', raum='', text='') -> dict:
+    """Antwort des Modells: was verlangt ist und wohin es der Reihe nach geht."""
+    return {'verlangt': verlangt, 'ziele': list(ziele), 'raum': raum, 'text': text}
+
+
+NICHTS = versteht(verlangt='nichts')
+
+
 def beispiel(**aenderungen) -> dict:
     daten = copy.deepcopy(BEISPIEL)
     daten.update(aenderungen)
@@ -154,8 +162,7 @@ class OllamaAttrappe:
 class ClaudeAttrappe:
     """Steht für ``anthropic.Anthropic()``; merkt sich die Parameter."""
 
-    def __init__(self, text='{"art": "fertig", "raum": "", "text": "ok"}',
-                 stop_reason='end_turn', fehler=None):
+    def __init__(self, text=json.dumps(NICHTS), stop_reason='end_turn', fehler=None):
         self.aufrufe = []
         self.text, self.stop_reason, self.fehler = text, stop_reason, fehler
         self.messages = SimpleNamespace(create=self._create('messages'))
