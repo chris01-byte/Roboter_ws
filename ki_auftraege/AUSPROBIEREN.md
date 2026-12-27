@@ -66,9 +66,13 @@ gilt nur für diesen Lauf und gehört nicht ins Repository.
 |---|---|
 | Fahr erst ins Bad, dann in die Küche | Bad, nach „Fahren“ dann Küche |
 | Bevor du in die Küche fährst, fahr noch ins Wohnzimmer | erst Wohnzimmer, dann Küche |
+| Im Bad ist gerade geputzt, fahr in die Küche | Küche; darunter steht „kein Ziel: Bad“ |
 | In alle Räume außer der Küche | ein Raum nach dem anderen, nie die Küche |
 | Fahr in die Garage | eine Rückfrage, keine Fahrt |
 | Hol mir ein Glas Wasser aus der Küche | „Geht nicht“, keine Fahrt |
+
+Unter jedem Vorschlag steht, was die KI verstanden hat: was danach kommt und
+welche Räume sie nur nebenbei erwähnt fand. Stimmt das nicht, tippe auf „Nein“.
 
 Danach so, wie du wirklich redest. Versteht sie etwas falsch, schreib dir den
 Satz auf. Der Agent findet dazu in `~/ki_auftraege_probe/protokoll.jsonl`, was die

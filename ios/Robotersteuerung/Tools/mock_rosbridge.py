@@ -1310,12 +1310,14 @@ def telemetry_loop():
             pose = None if STATE.room_drive is None else STATE.room_drive.pose()
         estop_text = ros_publish('/safety/estop', estop)
         for client in clients:
+            # Wie beim Roboter: der NOT-AUS vor dem Ende der Fahrt, das er
+            # auslöst. Auf einem trägen Rechner fällt beides in einen Umlauf.
+            if client.estop_subscribed and not estop_paused:
+                client.send_text(estop_text)
             if client.status_subscribed and not status_paused:
                 client.send_text(status_text)
             if client.explore_status_subscribed and not status_paused:
                 client.send_text(explore_status_text)
-            if client.estop_subscribed and not estop_paused:
-                client.send_text(estop_text)
             if pose is not None and client.localization_ready_subscribed:
                 client.send_text(ros_publish(LOCALIZATION_READY_TOPIC, True))
             if pose is not None and client.robot_pose_subscribed:

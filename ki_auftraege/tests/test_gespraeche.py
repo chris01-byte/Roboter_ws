@@ -102,6 +102,16 @@ class GespraecheTest(unittest.TestCase):
                     'Fahr erst ins Bad, dann in den Flur',
                     [versteht('Bad', 'Flur'), versteht('Bad unten', 'Flur'),
                      versteht('Bad unten', 'das unten')], ['Bad unten', 'das unten'])
+        self.pruefe([BAD, 'Bad oben', 'fertig'], ETAGEN, 'Fahr ins Bad',
+                    [versteht('Bad'), versteht('Bad', 'oben')], ['oben'])
+        self.pruefe([BAD, 'Bad unten', FLUR, 'Flur oben', 'fertig'], ETAGEN,
+                    'Fahr erst ins Bad, dann in den Flur',
+                    [versteht('Bad', 'Flur'), versteht('unten', 'Flur')], ['unten', 'oben'])
+        # Zweimal dieselbe Antwort: jede für den Ort, nach dem gefragt war
+        self.pruefe([FLUR, 'Flur unten', BAD, 'Bad unten', 'fertig'], ETAGEN,
+                    'Fahr in den Flur, dann ins Bad',
+                    [versteht('Flur', 'Bad'), versteht('das unten', 'Bad'),
+                     versteht('das unten', 'das unten')], ['das unten', 'das unten'])
         # Auch wenn das Modell den fehlenden Ort danach stehen lässt
         self.pruefe([fehlt('Garage'), 'Flur', 'Küche', 'fertig'], HAUS,
                     'In die Garage und dann in die Küche', versteht('Garage', 'Küche'),

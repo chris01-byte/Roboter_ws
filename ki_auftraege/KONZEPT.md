@@ -322,13 +322,6 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   nennen, gefragt wird trotzdem: „Meinst du „Gäste-WC“? Einen Raum
   „Gästezimmer“ gibt es nicht.“ Zusätzlich muss jeder Raum im Auftrag selbst
   stehen, nicht nur in dem, was das Modell herausschreibt.
-- **Antworten auf Rückfragen:** Eine Antwort gilt nur dem Ort, nach dem gefragt
-  war. Nennt sie einen der angebotenen Räume und sonst nichts („unten“, „na
-  klar“, „in beide“), ist er ohne KI vorgeschlagen; alles andere liest das
-  Modell mit („unten, aber vorher noch in die Küche“). Was sie ablehnt („nicht
-  oben“), wird nicht vorgeschlagen, und dieselbe Frage kommt nie zweimal.
-- **„Alle Räume“** heißt: jeder Raum mit Fahrziel, außer den genannten, die kein
-  Ziel sind („nur nicht ins Bad“).
   - **Anlass:** Im ersten Lauf mit einem echten Modell riet `qwen3.5:9b` in 8
     von 10 Fällen, in denen der Raum fehlte oder nicht eindeutig war. Die
     Anweisung, dann nachzufragen, stand schon da.
@@ -338,6 +331,13 @@ eine Entscheidung heraus) bleibt dabei gleich; es wechselt nur, wer fragt.
   - **Grenze:** Kleingeschrieben erkennt sie einen fremden Namen nicht
     („kinderzimmer ben“, wenn es nur „Kinderzimmer Mia“ gibt). Dann sieht
     Christopher den falschen Vorschlag und tippt „Nein“.
+- **Antworten auf Rückfragen:** Eine Antwort gilt nur dem Ort, nach dem gefragt
+  war. Nennt sie einen der angebotenen Räume und sonst nichts („unten“, „na
+  klar“, „in beide“), ist er ohne KI vorgeschlagen; alles andere liest das
+  Modell mit („unten, aber vorher noch in die Küche“). Was sie ablehnt („nicht
+  oben“), wird nicht vorgeschlagen, und dieselbe Frage kommt nie zweimal.
+- **„Alle Räume“** heißt: jeder Raum mit Fahrziel, außer den genannten, die kein
+  Ziel sind („nur nicht ins Bad“).
 - **Kein Gedächtnis:** Die App schickt den Verlauf jedes Mal mit. Der
   Dienst schreibt ein Entscheidungsprotokoll (nur Text) lokal auf den
   KI-Rechner, nie ins Repository.

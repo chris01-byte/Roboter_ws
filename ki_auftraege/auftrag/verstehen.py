@@ -40,7 +40,8 @@ gerade steht, wo etwas ist oder passiert, was der Nutzer zurücknimmt oder \
 ausschließt.
 - ziele: alle anderen Orte im Auftrag, also die, zu denen der Roboter fahren \
 soll. Vorn steht der Ort, zu dem er zuerst fahren soll; der steht im Satz oft \
-nicht vorn. Leer, wenn kein Ort genannt ist.
+nicht vorn. Soll er erst an einem Ort gewesen sein („nachdem du im …“, „sobald du \
+im … warst“), ist der das erste Ziel. Leer, wenn kein Ort genannt ist.
 Schreibe Orte mit den Worten des Nutzers, auch wenn sie nicht in der Raumliste \
 stehen, und ersetze sie nie durch andere. Beispiele:
   „erst in den Stall, dann in den Turm“: nebenbei [], ziele ["Stall", "Turm"]
@@ -48,11 +49,13 @@ stehen, und ersetze sie nie durch andere. Beispiele:
   „Bevor du in den Turm fährst, fahr in den Stall“: nebenbei [], ziele \
 ["Stall", "Turm"]
   „in den Turm, nachdem du im Stall warst“: nebenbei [], ziele ["Stall", "Turm"]
-  „Nachdem du im Stall warst, fahr in den Turm“: nebenbei [], ziele ["Stall", \
-"Turm"]
   „Nach dem Stall bitte in den Turm“: nebenbei [], ziele ["Stall", "Turm"]
   „Vor dem Turm bitte erst in den Stall“: nebenbei [], ziele ["Stall", "Turm"]
   „in den Turm, nein, quatsch, in den Stall“: nebenbei ["Turm"], ziele ["Stall"]
+  „Nachdem du im Stall warst, fahr in den Turm“: nebenbei [], ziele ["Stall", \
+"Turm"]
+  „Du warst ja schon im Stall, fahr in den Turm“: nebenbei ["Stall"], ziele \
+["Turm"]
   „Du stehst ja noch im Turm, fahr in den Stall“: nebenbei ["Turm"], ziele \
 ["Stall"]
   „Im Turm ist es laut, fahr in den Stall und dann in die Scheune“: nebenbei \
@@ -61,8 +64,7 @@ stehen, und ersetze sie nie durch andere. Beispiele:
 ziele am ehesten meint, auch in Mundart oder einer anderen Sprache. Leer, wenn \
 keiner passt.
 - text: Ist etwas anderes als Fahren verlangt, ein kurzer deutscher Satz, was \
-der Roboter davon nicht kann, zum Beispiel „Ich kann nichts wegräumen.“ Sonst \
-leer.
+der Roboter davon nicht kann. Sonst leer.
 
 Hat der Nutzer eine Rückfrage beantwortet, ändert seine Antwort den Auftrag. \
 Schreibe auf, was danach gilt. Beispiele zum Auftrag „erst in den Stall, dann in \

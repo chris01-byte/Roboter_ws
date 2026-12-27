@@ -16,7 +16,8 @@ from dataclasses import replace
 from typing import List, NamedTuple, Optional
 
 from .namensprobe import (antworten, beim_namen, einzelne, frage_ob, frage_welchen, genannt,
-                          gewaehlt, gleiche_frage, ist_aus, meint_alle, rundfahrt, zuordnen)
+                          gewaehlt, gleiche_frage, ist_aus, meint_alle, nur_lage, rundfahrt,
+                          worte, zuordnen)
 from .vertrag import MAX_FEHLVERSUCHE_JE_RAUM, Anfrage, Entscheidung, Raum
 from .verstehen import Verstanden
 
@@ -37,7 +38,7 @@ class Ziel(NamedTuple):
 def plan(anfrage: Anfrage, verstanden: Verstanden) -> List[Ziel]:
     """Alle Ziele des Auftrags der Reihe nach, auch schon erreichte."""
     raeume = anfrage.raeume
-    orte = [einer for ort in verstanden.ziele for einer in einzelne(ort, raeume)]
+    orte = _orte(anfrage, verstanden)
     zugeordnet = {ort: zuordnen(ort, raeume) for ort in orte if not meint_alle(ort)}
     als_ziel = [r for gemeint, _ in zugeordnet.values() for r in gemeint]
     alle = rundfahrt(als_ziel, verstanden.nebenbei, anfrage)
@@ -65,6 +66,26 @@ def plan(anfrage: Anfrage, verstanden: Verstanden) -> List[Ziel]:
     return ziele
 
 
+def _orte(anfrage: Anfrage, verstanden: Verstanden) -> List[str]:
+    """Die Ziele einzeln; „Klo“, „Erdgeschoss“ wird wieder ein Ort, wenn es einer ist."""
+    orte = [einer for ort in verstanden.ziele for einer in einzelne(ort, anfrage.raeume)]
+    for i in reversed(range(len(orte))):
+        for j in (i - 1, i + 1):
+            if nur_lage(orte[i]) and 0 <= j < len(orte) and _gehoert_zu(orte[i], orte[j], anfrage):
+                orte[j] += ' ' + orte[i]
+                del orte[i]
+                break
+    return orte
+
+
+def _gehoert_zu(lage: str, ort: str, anfrage: Anfrage) -> bool:
+    """Erst zusammen ein Raum, und nicht aus der Antwort zu einem anderen abgeschrieben"""
+    allein, nachbar, beides = (zuordnen(o, anfrage.raeume)[0] for o in (lage, ort, f'{ort} {lage}'))
+    return (len(beides) == 1 and len(allein) != 1 and len(nachbar) != 1
+            and all(gewaehlt(s, anfrage.raeume)[0] == beides for s in antworten(anfrage)
+                    if ist_aus(lage, s.antwort)))
+
+
 def _frage(ort: str, gemeint: List[Raum], passend: List[Raum], aehnlich: Optional[Raum]) -> str:
     if len(gemeint) == 1:
         return frage_ob(gemeint[0], UNGENANNT)
@@ -79,17 +100,17 @@ def _antwort(ort: str, frage: str, anfrage: Anfrage, bisher: List[Ziel]) -> List
     """Was der Nutzer gewählt hat, als er nach genau diesem Ort gefragt wurde."""
     # „Erst ins eine Bad, dann ins andere“: Die Antwort galt nur dem ersten.
     vergeben = [z.raum for z in bisher if z.erfragt and z.ort != ort]
-    beantwortet = antworten(anfrage)
-    for passende in (
-            [s for s in beantwortet if gleiche_frage(s.frage, frage)
-             or f'„{ort}“ gibt es nicht.' in s.frage],
-            sorted((s for s in beantwortet if ist_aus(ort, s.antwort)),
-                   key=lambda s: s.antwort != ort)):
-        for s in passende:
-            wahl = [r for r in gewaehlt(s, anfrage.raeume)[0] if r not in vergeben]
-            if wahl:
-                return wahl
-    return []
+    gefragt, abgeschrieben = [], []
+    for s in antworten(anfrage):
+        wahl = [r for r in gewaehlt(s, anfrage.raeume)[0] if r not in vergeben]
+        if wahl and (gleiche_frage(s.frage, frage) or f'„{ort}“ gibt es nicht.' in s.frage):
+            gefragt.append(wahl)
+        elif wahl and ist_aus(ort, s.antwort):
+            # Zweimal dieselbe Antwort („unten“ für Flur und Bad): eine nach der anderen
+            schon = all(r in [z.raum for z in bisher] for r in wahl)
+            abgeschrieben.append((s.antwort != ort, schon, wahl))
+    abgeschrieben.sort(key=lambda a: a[:2])
+    return (gefragt + [a[2] for a in abgeschrieben] + [[]])[0]
 
 
 def offene(anfrage: Anfrage, ziele: List[Ziel]) -> List[Ziel]:
@@ -126,7 +147,9 @@ def naechster_schritt(anfrage: Anfrage, verstanden: Verstanden, max_fragen: int)
     if verstanden.verlangt == 'nichts':
         return Entscheidung('fertig', 'Nichts zu tun.')
     if verstanden.verlangt == 'anderes':
-        return Entscheidung('geht_nicht', verstanden.text or 'Das kann Amadeus noch nicht.')
+        # Manchmal schreibt das Modell statt eines Grundes nur den Auftrag ab.
+        grund = verstanden.text if worte(verstanden.text) != worte(anfrage.auftrag) else ''
+        return Entscheidung('geht_nicht', grund or 'Das kann Amadeus noch nicht.')
     ziele = plan(anfrage, verstanden)
     rest = offene(anfrage, ziele)
     # Damit man vor dem ersten „Fahren“ sieht, wie der Auftrag verstanden ist

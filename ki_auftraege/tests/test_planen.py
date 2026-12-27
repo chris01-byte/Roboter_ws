@@ -15,12 +15,12 @@ def fahrt(schritt, raeume, raum, ergebnis='angekommen'):
 
 
 def schritt(raeume, auftrag, ziele, verlauf=(), standort=None, verlangt='fahren', aehnlich='',
-            nebenbei=()):
+            nebenbei=(), text=''):
     """Der nächste Schritt als 'Raumname' oder 'art: text'."""
     a = anfrage(raeume, auftrag, verlauf, f'r{raeume.index(standort)}' if standort else None)
     kurz = f'R{raeume.index(aehnlich) + 1}' if aehnlich else ''
     verstanden = lesen(json.dumps(versteht(*ziele, verlangt=verlangt, raum=kurz,
-                                           nebenbei=nebenbei)), a)
+                                           nebenbei=nebenbei, text=text)), a)
     e = naechster_schritt(a, verstanden, 2)
     return a.raum(e.raum_id).name if e.art == 'fahre' else f'{e.art}: {e.text}'
 
@@ -100,6 +100,11 @@ class PlanenTest(unittest.TestCase):
                  ['Bad'] + ohne_bad)):
             with self.subTest(auftrag=auftrag, ziele=ziele):
                 self.assertEqual(durchfahren(HAUS, auftrag, ziele)[0], erwartet)
+        self.assertEqual(durchfahren(HAUS, 'Im Bad ist geputzt, einmal durch jeden Raum',
+                                     ['jeden Raum'], nebenbei=['Bad'])[0], ohne_bad)
+        # Zählt sie als Nebensache auf, was der Auftrag gar nicht nennt, zählt das nicht.
+        self.assertEqual(durchfahren(HAUS, 'Einmal in jeden Raum', ['jeden Raum'],
+                                     nebenbei=['Bad', 'Flur'])[0], HAUS)
         # Was die KI als Nebensache erkennt, bleibt weg.
         self.assertEqual(
             durchfahren(HAUS, 'Das Baby schläft im Schlafzimmer, fahr in alle anderen Räume',
@@ -159,9 +164,27 @@ class PlanenTest(unittest.TestCase):
         self.assertEqual(schritt(HAUS, 'Fahr mal los', ['Bad'],
                                  [frage(WOHIN, 'ins Bad')]), 'Bad')
 
+    def test_ein_ort_vom_modell_zerlegt(self):
+        for raeume, auftrag, ziele, erwartet in (
+                (['WC EG', 'WC OG', 'Küche'], 'Zum Klo im Erdgeschoss, dann in die Küche',
+                 ['Klo', 'Erdgeschoss', 'Küche'], ['WC EG', 'Küche']),
+                (BETRIEB, 'Ins Lager, dann nach oben ins Bad', ['Lager', 'oben', 'Bad'],
+                 ['Lager', 'Bad oben']),
+                # Hier ist es ein eigener Raum.
+                (['Küche', 'Bad', 'Dachgeschoss'], 'In die Küche und ins Dachgeschoss',
+                 ['Küche', 'Dachgeschoss'], ['Küche', 'Dachgeschoss'])):
+            with self.subTest(auftrag=auftrag):
+                self.assertEqual(durchfahren(raeume, auftrag, ziele)[0], erwartet)
+        # Was zu keinem Raum gehört, geht nicht still verloren.
+        self.assertIn('„2“ gibt es nicht',
+                      durchfahren(HAUS, 'In die Küche, dann in die 2', ['Küche', '2'])[1])
+
     def test_nur_fahren_fuehrt_zu_einer_fahrt(self):
-        self.assertEqual(schritt(HAUS, 'Räum die Küche auf', ['Küche'], verlangt='anderes')[:10],
-                         'geht_nicht')
+        for text, erwartet in (('Ich kann nicht aufräumen.', 'Ich kann nicht aufräumen.'),
+                               ('', 'Das kann Amadeus noch nicht.'),
+                               ('Räum die Küche auf!', 'Das kann Amadeus noch nicht.')):
+            self.assertEqual(schritt(HAUS, 'Räum die Küche auf', ['Küche'], verlangt='anderes',
+                                     text=text), 'geht_nicht: ' + erwartet)
         self.assertEqual(schritt(HAUS, 'Bleib, wo du bist', ['Küche'], verlangt='nichts')[:6],
                          'fertig')
 

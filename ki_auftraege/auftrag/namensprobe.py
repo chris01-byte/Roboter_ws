@@ -369,9 +369,9 @@ def rundfahrt(ziele: Sequence[Raum], nebenbei: Sequence[str], anfrage: Anfrage) 
     satz = ' '.join(worte(text))
     if not _ALLE_RAEUME.search(satz):
         return []
-    ohne = [r for ort in nebenbei for r in zuordnen(ort, anfrage.raeume)[0]]
-    if _AUSNAHME.search(satz):
-        ohne += _gemeint(_ohne_bezug(anfrage.auftrag), anfrage.raeume)
+    ohne = _gemeint(_ohne_bezug(anfrage.auftrag), anfrage.raeume)
+    if not _AUSNAHME.search(satz):
+        ohne = [r for r in ohne for ort in nebenbei if r in zuordnen(ort, anfrage.raeume)[0]]
     return [r for r in anfrage.raeume if r in ziele or r not in ohne]
 
 
@@ -390,6 +390,11 @@ def beim_namen(anfrage: Anfrage) -> List[Raum]:
     text = _ohne_bezug(anfrage.auftrag)
     funde = _suchen(text, anfrage.raeume)
     return [r for r in _gemeint(text, anfrage.raeume) if funde[r.id].ganz]
+
+
+def nur_lage(ort: str) -> bool:
+    """„Erdgeschoss“, „oben“, „2“: allein kein Ort"""
+    return all(w in _LAGE or w.isdigit() for w in worte(ort))
 
 
 def einzelne(ort: str, raeume: Sequence[Raum]) -> List[str]:
@@ -464,7 +469,7 @@ def frage_welchen(raeume: Sequence[Raum]) -> str:
 def ist_aus(ort: str, antwort: str) -> bool:
     """„das unten“, „2“, „genau“: Der Ort ist nur aus der Antwort abgeschrieben."""
     kurz, voll = ({w.wort for w in _lesen(text)} - _FUELLWORT - _JA for text in (ort, antwort))
-    return kurz == voll and all(w in _LAGE or w.isdigit() for w in kurz)
+    return kurz == voll and nur_lage(' '.join(kurz))
 
 
 def gleiche_frage(a: str, b: str) -> bool:
