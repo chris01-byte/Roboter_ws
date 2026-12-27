@@ -3533,3 +3533,16 @@ Mit der HomeMY-Fahrsimulation abgestimmt: HomeMY fährt weiter mit Drehzahlen wi
 Positionsschritte sind verworfen. Lehre: **Vor einer neuen Messung die vorhandenen Werte
 durchrechnen.** Ob ein Stopp nach einem winzigen Tempowechsel verspätet kommt, stand schon in den
 Tischwerten (nein, rund 0,11 s).
+
+**Nachtrag 27.12.2026 – Tiefe und Farbe der OAK kamen aus verschiedener Sicht** (`ki_sehen/STATUS.md`).
+Der erste Anlauf von S-2 hielt an: Boden 1,06 m statt 1,34 m unter der Kamera. In beiden
+Kameraprofilen steht seit Juli `stereo.i_board_socket_id: 2`, übernommen aus der Vorlage `pcl.yaml`
+des Treibers. Damit rechnet die OAK die Tiefe für die rechte Seitenkamera; unsere Software nimmt sie
+als deckungsgleich mit dem Farbbild. Richtig ist 0. S-2 startet mit einem eigenen Profil; die
+Dateien der Fahrsoftware bleiben, bis S-2 den Wert bestätigt und Christopher zustimmt. Betroffen
+sind der Sucher (auch `amadeus-ki`) und RTAB-Map (`slam.launch.py`), nicht die Raumfahrt und nicht
+`/oak/points`. Neigungen, die `ki_erkundung/` im November aus Tiefenbildern bestimmt hat, sind wohl
+um rund ein Viertel zu klein. Lehren: (1) **Ein Kommentar ist kein Beleg.** „Tiefe deckungsgleich zu
+RGB“ stand direkt über der Zeile, die das verhinderte. (2) **Mit etwas Unabhängigem vergleichen:**
+Erst das Maßband hat es gezeigt, fünf Monate lang kein Test. (3) Der Agent hat angehalten, statt die
+Grenze zu lockern; das hat einen wertlosen Messtag gespart.
