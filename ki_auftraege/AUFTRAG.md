@@ -1,7 +1,5 @@
 # Auftrag P-1b: Versteht `qwen3.5:9b` die Aufträge jetzt besser?
 
-**Noch nicht starten:** Die Vorabmessung in der Cloud läuft noch.
-
 Für den lokalen KI-Agenten auf dem KI-Rechner. Festgehalten am 27.12.2026,
 nachdem Christopher `qwen3.5:9b` gewählt hat. Hintergrund:
 [KONZEPT.md](KONZEPT.md), Abschnitte 6.1 und 8. Der Modellvergleich P-1 ist
@@ -13,10 +11,11 @@ Ein Bericht mit Zahlen. In P-1 fragte `qwen3.5:9b` bei Sätzen mit mehreren
 Räumen oft unnötig nach („Fahr in den Wintergarten, aber vorher noch kurz in
 den Fuchsbau“). Seitdem schreibt das Modell nur noch heraus, was verlangt ist
 und welche Orte der Reihe nach genannt sind; den nächsten Schritt macht ein
-festes Programm. Ob das auf dem KI-Rechner hält, misst dieser Auftrag.
+festes Programm. In der Cloud waren damit 219 von 224 Antworten richtig (98 %).
+Ob das auf dem KI-Rechner hält, misst dieser Auftrag.
 
-Gemessen wird nur dieses eine Modell, mit rund 200 erfundenen Fällen, zweimal.
-Bei 0,6 Sekunden je Antwort wie in P-1 sind das etwa vier Minuten. Kein
+Gemessen wird nur dieses eine Modell, mit 224 erfundenen Fällen, zweimal.
+Bei 0,6 Sekunden je Antwort wie in P-1 sind das etwa fünf Minuten. Kein
 Roboter, kein iPhone, keine Kamera, keine Daten aus der Wohnung.
 
 ## Regeln, die immer gelten

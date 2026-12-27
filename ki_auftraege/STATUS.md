@@ -6,8 +6,8 @@ Einziger Stand dieser Linie. Konzept: [KONZEPT.md](KONZEPT.md) (Entwurf 0.4).
 
 Beides ohne Roboter:
 
-1. **Nachmessen am KI-Rechner** (P-1b, etwa vier Minuten): [AUFTRAG.md](AUFTRAG.md)
-   für den lokalen Agenten, sobald die Vorabmessung in der Cloud fertig ist.
+1. **Nachmessen am KI-Rechner** (P-1b, etwa fünf Minuten): [AUFTRAG.md](AUFTRAG.md)
+   für den lokalen Agenten.
 2. **Danach mit dem iPhone ausprobieren:** [AUSPROBIEREN.md](AUSPROBIEREN.md).
    Dienst mit `qwen3.5:9b` und gespielter Amadeus laufen dabei beide auf dem
    KI-Rechner; der Mac installiert nur die App.
@@ -46,7 +46,24 @@ auf einmal: verstehen, Räume zuordnen und entscheiden.
 **Gemessen** in der Cloud mit echtem Ollama 0.32.15 und `qwen3.5:9b`, nur auf
 dem Prozessor. Es zählt nur, was richtig war, nicht die Zeit:
 
-Die Messung läuft noch; die Zahlen folgen hier.
+| Fälle | richtig | was danebenging |
+|---|---|---|
+| 48 neue fremde Sätze, vorher nie angesehen | 46 (96 %) | eine unnötige Rückfrage, ein falscher Raum |
+| davon 24 mit mehreren Räumen | 22 | beide Male „Nachdem du in … warst, …“ |
+| ganzer Fallsatz, jetzt 224 Fälle | 219 (98 %) | vier unnötige Rückfragen, ein falscher Raum |
+
+- In P-1 waren bei verschachtelten Sätzen mit mehreren Räumen 9 von 24 Antworten
+  richtig. Von den 24 neuen Sätzen dieser Art stimmt bei 22 der erste Raum und
+  auch die ganze Reihenfolge bis „Fertig“.
+- Nie wollte der Dienst losfahren, wo Amadeus es nicht kann oder der Raum fehlt
+  oder unklar ist (72 Fälle).
+- **Schwach bleibt** eine Form: „Wenn du in der Kruschelkammer fertig bist, geht
+  es in die Höhle.“ Steht der erste Raum so vorn, hält die KI ihn manchmal für
+  nebenbei erwähnt. Der Vorschlag zeigt es: „kein Ziel: Kruschelkammer“.
+- Die zweite Runde mit umgedrehter Raumliste ist hier nur für die 22 heikelsten
+  Fälle gemessen: alle richtig. Ganz misst sie der KI-Rechner.
+- Die Antworten sind aufgezeichnet (`tests/antworten_qwen.json`). Jeder Testlauf
+  spielt sie durch und merkt, wenn das feste Programm damit schlechter wird.
 
 **Gegengeprüft:** Eine unabhängige Prüfung der ersten Fassung (`6c923427`) fand
 zehn Fehler im festen Programm, vor allem bei Gesprächen mit Rückfragen:
@@ -59,13 +76,15 @@ herausschreibt. Der Vorschlag zeigt es („kein Ziel: Küche, Bad“).
 
 **Geprüft ohne Modell:**
 
-- 8 400 zufällige Gespräche mit Rückfragen und gescheiterten Fahrten: kein
-  Fehler mehr (vorher in 4 von 100). 33 000 zufällige Entscheidungen: nur
-  genannte Räume, nie der Standort, kein dritter Versuch, höchstens zwei
-  Rückfragen, keine doppelt.
-- 23 000 Paare üblicher Raumnamen: nie der falsche, nie unnötig gefragt. 44 000
+- Jeden Auftrag mit den echten Antworten bis zum Ende durchgespielt: Er endet mit
+  „Fertig“ oder einer berechtigten Rückfrage. Mehr als sechs Schritte lässt die
+  App je Auftrag nicht zu, „in alle Räume“ reicht also für höchstens sechs.
+- 27 000 zufällige Gespräche mit Rückfragen und gescheiterten Fahrten: ein Fehler
+  (vorher in 4 von 100). 23 000 zufällige Entscheidungen: nur genannte Räume, nie
+  der Standort, kein dritter Versuch, höchstens zwei Rückfragen, keine doppelt.
+- 23 000 Paare üblicher Raumnamen: nie der falsche, nie unnötig gefragt. 36 000
   zufällige Tippfehler: 88 % erkannt, sonst eine Rückfrage; der falsche Raum in
-  0,13 %, nur bei fast gleichen Namen.
+  0,12 %, nur bei fast gleichen Namen.
 - Alle Tests des Dienstes; die App-Tests laufen bei GitHub.
 
 **Nicht geprüft:** das Modell in dieser Fassung auf dem KI-Rechner (das ist der

@@ -6,8 +6,8 @@ from hilfe import Skript, versteht
 from fallsatz_auswerten import RAUM_UNKLAR, fallsatz_laden
 
 from auftrag.entscheider import entscheide
-from auftrag.namensprobe import (abstand, einzelne, frage_ob, frage_welchen, genannt, gewaehlt,
-                                 worte, zuordnen)
+from auftrag.namensprobe import (abstand, beim_namen, einzelne, frage_ob, frage_welchen,
+                                 genannt, gewaehlt, worte, zuordnen)
 from auftrag.vertrag import MAX_TEXT_ZEICHEN, anfrage_lesen
 
 HAUS = ['Wohnzimmer', 'Küche', 'Bad', 'Schlafzimmer', 'Flur', 'Arbeitszimmer']
@@ -249,6 +249,17 @@ class GenanntTest(unittest.TestCase):
             with self.subTest(ort=ort):
                 self.assertEqual([[r.name for r in liste] for liste in zuordnen(
                     ort, anfrage(raeume, 'Fahr mal los').raeume)], erwartet)
+
+    def test_welche_raeume_der_auftrag_beim_ganzen_namen_nennt(self):
+        etagen = ['Bad oben', 'Bad unten', 'Flur oben', 'Flur unten', 'Arbeitszimmer Jan']
+        for raeume, auftrag, erwartet in (
+                (HAUS, 'Im Bad ist es nass, fahr in die Küche', ['Küche', 'Bad']),
+                (HAUS, 'Alle Räume außer dem Bad', ['Bad']),
+                (etagen, 'In den Flur, dann ins Bad unten', ['Bad unten']),
+                (etagen, 'fahr zu jan ins arbeitszimmer', ['Arbeitszimmer Jan']),
+                (etagen, 'In den Flur', [])):
+            with self.subTest(auftrag=auftrag):
+                self.assertEqual([r.name for r in beim_namen(anfrage(raeume, auftrag))], erwartet)
 
     def test_mehrere_orte_in_einem_eintrag(self):
         raeume = anfrage(HAUS + ['Bad und WC'], 'Fahr mal los').raeume

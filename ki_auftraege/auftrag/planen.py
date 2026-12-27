@@ -15,9 +15,9 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import List, NamedTuple, Optional
 
-from .namensprobe import (antworten, beim_namen, einzelne, frage_ob, frage_welchen, genannt,
-                          gewaehlt, gleiche_frage, ist_aus, meint_alle, nur_lage, rundfahrt,
-                          worte, zuordnen)
+from .namensprobe import (antworten, beim_namen, ein_ort, einzelne, frage_ob, frage_welchen,
+                          genannt, gewaehlt, gleiche_frage, ist_aus, meint_alle, rundfahrt,
+                          verneint, zuordnen)
 from .vertrag import MAX_FEHLVERSUCHE_JE_RAUM, Anfrage, Entscheidung, Raum
 from .verstehen import Verstanden
 
@@ -69,25 +69,10 @@ def plan(anfrage: Anfrage, verstanden: Verstanden) -> List[Ziel]:
 def _orte(anfrage: Anfrage, verstanden: Verstanden) -> List[str]:
     """Die Ziele einzeln; „Klo“, „Erdgeschoss“ wird wieder ein Ort, wenn es einer ist."""
     orte = [einer for ort in verstanden.ziele for einer in einzelne(ort, anfrage.raeume)]
-    for i in reversed(range(len(orte))):
-        for j in (i - 1, i + 1):
-            if nur_lage(orte[i]) and 0 <= j < len(orte) and _gehoert_zu(orte[i], orte[j], anfrage):
-                orte[j] += ' ' + orte[i]
-                del orte[i]
-                break
+    for i in reversed(range(1, len(orte))):
+        if ein_ort(orte[i - 1], orte[i], anfrage):
+            orte[i - 1:i + 1] = [f'{orte[i - 1]} {orte[i]}']
     return orte
-
-
-def _gehoert_zu(lage: str, ort: str, anfrage: Anfrage) -> bool:
-    """Steht „Erdgeschoss“ im Namen des Raums, den „Klo“ und „Erdgeschoss“ zusammen meinen?
-
-    Nicht, wenn es aus der Antwort zu einem anderen Raum abgeschrieben ist.
-    """
-    allein, nachbar, beides = (zuordnen(o, anfrage.raeume)[0] for o in (lage, ort, f'{ort} {lage}'))
-    return (len(beides) == 1 and set(worte(lage)) <= set(worte(beides[0].name))
-            and len(allein) != 1 and (len(nachbar) != 1 or nachbar == beides)
-            and all(gewaehlt(s, anfrage.raeume)[0] == beides for s in antworten(anfrage)
-                    if ist_aus(lage, s.antwort)))
 
 
 def _frage(ort: str, gemeint: List[Raum], passend: List[Raum], aehnlich: Optional[Raum]) -> str:
@@ -151,9 +136,9 @@ def naechster_schritt(anfrage: Anfrage, verstanden: Verstanden, max_fragen: int)
     if verstanden.verlangt == 'nichts':
         return Entscheidung('fertig', 'Nichts zu tun.')
     if verstanden.verlangt == 'anderes':
-        # Manchmal schreibt das Modell statt eines Grundes nur den Auftrag ab.
-        grund = verstanden.text if worte(verstanden.text) != worte(anfrage.auftrag) else ''
-        return Entscheidung('geht_nicht', grund or 'Das kann Amadeus noch nicht.')
+        # Selten schreibt das Modell nur den Auftrag ab oder gar „Ich kann Geräte einschalten.“
+        return Entscheidung('geht_nicht', verstanden.text if verneint(verstanden.text)
+                            else 'Das kann Amadeus noch nicht.')
     ziele = plan(anfrage, verstanden)
     rest = offene(anfrage, ziele)
     # Damit man vor dem ersten „Fahren“ sieht, wie der Auftrag verstanden ist

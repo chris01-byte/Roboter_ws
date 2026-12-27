@@ -33,6 +33,7 @@ Handkartierung (`docs/handkartierung/AUFTRAG.md`).
 | `werkzeuge/fallsatz_auswerten.py` | Ein Modell am Fallsatz messen, jede Antwort einzeln (Kriterien K1 bis K6, Antwortzeit, Kosten; auch Claude) |
 | `tests/` | Tests ohne Netz, ohne ROS (`python3 -m unittest discover -s ki_auftraege/tests`) |
 | `tests/app_beispiele.json` | Beispiele, an denen App und Dienst denselben Vertrag prüfen |
+| `tests/antworten_qwen.json` | Echte Antworten von `qwen3.5:9b` auf jeden Fall, zum Nachspielen ohne KI |
 
 Der App-Teil steht in `ios/Robotersteuerung/`
 ([README](../ios/Robotersteuerung/README.md), Abschnitt „Auftrag in Worten“).

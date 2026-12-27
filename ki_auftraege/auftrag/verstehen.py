@@ -144,7 +144,7 @@ def lesen(text: Optional[str], anfrage: Anfrage) -> Verstanden:
     daten = _json(text)
     if daten.get('verlangt') not in VERLANGT:
         raise VertragsFehler('modell.verlangt', 'unbekannt')
-    nebenbei, ziele = (_orte(daten, feld) for feld in ('nebenbei', 'ziele'))
+    nebenbei, ziele = (_orte(daten, feld, anfrage) for feld in ('nebenbei', 'ziele'))
     # In diesen beiden Feldern schadet Unbrauchbares nicht, es entfällt.
     aehnlich, grund = (x if isinstance(x, str) else '' for x in map(daten.get, ('raum', 'text')))
     return Verstanden(
@@ -153,11 +153,16 @@ def lesen(text: Optional[str], anfrage: Anfrage) -> Verstanden:
         saeubern(_mit_raumnamen(grund, anfrage), MAX_TEXT_ZEICHEN))
 
 
-def _orte(daten: dict, feld: str) -> Tuple[str, ...]:
+def _orte(daten: dict, feld: str, anfrage: Anfrage) -> Tuple[str, ...]:
     orte = daten.get(feld)
     if not isinstance(orte, list) or not all(isinstance(o, str) for o in orte):
         raise VertragsFehler(f'modell.{feld}', 'Liste von Texten erwartet')
-    return tuple(o for o in (saeubern(o, MAX_ORT_ZEICHEN) for o in orte[:MAX_ORTE]) if o)
+    # Selten schreibt es die Kennung statt des Orts. Dass der Auftrag den Raum
+    # auch nennt, prüft ``planen``.
+    namen = [r.name for r in anfrage.raeume]
+    statt = {k: name for k, name in zip(_kennungen(anfrage), namen) if k not in namen}
+    return tuple(statt.get(o, o) for o in (saeubern(o, MAX_ORT_ZEICHEN) for o in orte[:MAX_ORTE])
+                 if o)
 
 
 def _json(text: Optional[str]) -> dict:

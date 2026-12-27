@@ -64,6 +64,13 @@ class LesenTest(unittest.TestCase):
         viel = self.lies(versteht(*['Bad ' * 90] * 40, text='x' * 999))
         self.assertEqual((len(viel.ziele), len(viel.text)), (MAX_ORTE, MAX_TEXT_ZEICHEN))
 
+    def test_kennung_statt_des_orts(self):
+        gelesen = self.lies(versteht('R2', 'R9', 'Bad R2', nebenbei=['R3']))
+        self.assertEqual((gelesen.ziele, gelesen.nebenbei), (('Küche', 'R9', 'Bad R2'), ('Flur',)))
+        # Heißt ein Raum wirklich so, bleibt es dabei.
+        anfrage = anfrage_lesen(beispiel(raeume=[{'id': 'a', 'name': 'R2'}, {'id': 'b', 'name': 'Bad'}]))
+        self.assertEqual(lesen(json.dumps(versteht('R2')), anfrage).ziele, ('R2',))
+
     def test_unbrauchbares_wird_abgelehnt(self):
         for schlecht in ('', 'kein json', '[]', versteht(verlangt='fliegen'), {'ziele': []},
                          dict(versteht(), ziele='Bad'), versteht(1), versteht(nebenbei=[None])):

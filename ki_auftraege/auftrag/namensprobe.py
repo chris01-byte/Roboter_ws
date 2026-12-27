@@ -113,6 +113,11 @@ def worte(text: str) -> List[str]:
     return [wort for wort, _ in _zerlegen(text) if wort]
 
 
+def verneint(text: str) -> bool:
+    """„Ich kann nichts holen.“"""
+    return bool((_NICHT | {'nichts'}) & set(worte(text)))
+
+
 def abstand(a: str, b: str) -> int:
     """Tippfehler zwischen zwei Worten: ersetzt, ausgelassen, zu viel, vertauscht."""
     vorvorige: List[int] = []
@@ -386,15 +391,13 @@ def genannt(raum: Raum, anfrage: Anfrage) -> bool:
 
 
 def beim_namen(anfrage: Anfrage) -> List[Raum]:
-    """Räume, die der Auftrag beim vollen Namen nennt, ob als Ziel oder nebenbei."""
+    """Räume, deren ganzen Namen der Auftrag am Stück nennt, ob als Ziel oder nebenbei.
+
+    „In den Flur, dann ins Bad unten“ nennt nicht „Flur unten“.
+    """
     text = _ohne_bezug(anfrage.auftrag)
     funde = _suchen(text, anfrage.raeume)
-    return [r for r in _gemeint(text, anfrage.raeume) if funde[r.id].ganz]
-
-
-def nur_lage(ort: str) -> bool:
-    """„Erdgeschoss“, „oben“, „2“: allein kein Ort"""
-    return all(w in _LAGE or w.isdigit() for w in worte(ort))
+    return [r for r in _gemeint(text, anfrage.raeume) if funde[r.id].am_stueck]
 
 
 def einzelne(ort: str, raeume: Sequence[Raum]) -> List[str]:
@@ -433,6 +436,27 @@ def zuordnen(ort: str, raeume: Sequence[Raum]) -> Tuple[List[Raum], List[Raum]]:
                            or funde[r.id].endung and funde[r.id].endung >= stellen]
 
 
+def ein_ort(a: str, b: str, anfrage: Anfrage) -> bool:
+    """Hat das Modell einen Ort zerlegt („zu Oma in die Kammer“: „Oma“, „Kammer“)?
+
+    Ja, wenn erst beide Teile den Namen eines Raums ergeben und der Auftrag ihn
+    am Stück nennt; „zu Oma und dann in die Kammer“ sind zwei Orte. Stammt ein
+    Teil aus einer Antwort („Bad“, „oben“), muss sie diesen Raum gewählt haben.
+    """
+    gemeint = zuordnen(f'{a} {b}', anfrage.raeume)[0]
+    if len(gemeint) != 1:
+        return False
+    name = _namensworte(gemeint[0].name)
+    von_a, von_b = ({k for k, n in enumerate(name) for w in worte(teil) if gleich(w, n)}
+                    for teil in (a, b))
+    if not von_a or not von_b or von_a <= von_b or von_b <= von_a or len(von_a | von_b) < len(name):
+        return False
+    daher = [s for s in antworten(anfrage) if any(ist_aus(x, s.antwort) for x in (a, b))]
+    if daher:
+        return all(gewaehlt(s, anfrage.raeume)[0] == gemeint for s in daher)
+    return bool(_suchen(_lesen(anfrage.auftrag), anfrage.raeume)[gemeint[0].id].am_stueck)
+
+
 def _mehrere(alle: Wort, danach: List[Wort], raeume: Sequence[Raum]
              ) -> Tuple[List[Raum], List[Raum]]:
     """„beide Bäder“ (Bad und Gästebad), „alle drei Kinderzimmer“; stimmt die Zahl?"""
@@ -469,7 +493,7 @@ def frage_welchen(raeume: Sequence[Raum]) -> str:
 def ist_aus(ort: str, antwort: str) -> bool:
     """„das unten“, „2“, „genau“: Der Ort ist nur aus der Antwort abgeschrieben."""
     kurz, voll = ({w.wort for w in _lesen(text)} - _FUELLWORT - _JA for text in (ort, antwort))
-    return kurz == voll and nur_lage(' '.join(kurz))
+    return kurz == voll and all(w in _LAGE or w.isdigit() for w in kurz)
 
 
 def gleiche_frage(a: str, b: str) -> bool:

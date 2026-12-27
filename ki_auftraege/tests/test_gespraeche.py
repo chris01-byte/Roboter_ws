@@ -107,6 +107,11 @@ class GespraecheTest(unittest.TestCase):
         self.pruefe([BAD, 'Bad unten', FLUR, 'Flur oben', 'fertig'], ETAGEN,
                     'Fahr erst ins Bad, dann in den Flur',
                     [versteht('Bad', 'Flur'), versteht('unten', 'Flur')], ['unten', 'oben'])
+        # „unten“ galt dem Flur. Dass der Auftrag auch „Bad unten“ nennt, ändert daran nichts.
+        self.pruefe([FLUR, 'Flur unten', BAD, 'Bad oben', 'Bad unten', 'fertig'], ETAGEN,
+                    'Fahr in den Flur, dann ins Bad, dann ins Bad unten',
+                    [versteht('Flur', 'Bad', 'Bad unten'), versteht('unten', 'Bad', 'Bad unten')],
+                    ['unten', 'oben'])
         # Zweimal dieselbe Antwort: jede für den Ort, nach dem gefragt war
         self.pruefe([FLUR, 'Flur unten', BAD, 'Bad unten', 'fertig'], ETAGEN,
                     'Fahr in den Flur, dann ins Bad',

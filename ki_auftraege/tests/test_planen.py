@@ -170,14 +170,25 @@ class PlanenTest(unittest.TestCase):
                  ['Klo', 'Erdgeschoss', 'Küche'], ['WC EG', 'Küche']),
                 (['WC EG', 'Küche'], 'Runter zum Klo im Erdgeschoss', ['Klo', 'Erdgeschoss'],
                  ['WC EG']),
+                (['Speisekammer', 'Omas Kammer'], 'fahr zu oma in die kammer', ['Oma', 'Kammer'],
+                 ['Omas Kammer']),
                 (BETRIEB, 'Ins Lager, dann nach oben ins Bad', ['Lager', 'oben', 'Bad'],
                  ['Lager', 'Bad oben']),
+                # Hier sind es zwei Räume, auch wenn der eine Name im anderen steckt.
+                (['Esszimmer', 'Wohn-/Esszimmer'], 'Ins Esszimmer und danach ins Wohn-/Esszimmer',
+                 ['Esszimmer', 'Wohn-/Esszimmer'], ['Esszimmer', 'Wohn-/Esszimmer']),
+                (['Bad', 'Bad oben'], 'Ins Bad oben und dann ins Bad', ['Bad oben', 'Bad'],
+                 ['Bad oben', 'Bad']),
                 # Hier ist es ein eigener Raum.
                 (['Küche', 'Bad', 'Dachgeschoss'], 'In die Küche und ins Dachgeschoss',
                  ['Küche', 'Dachgeschoss'], ['Küche', 'Dachgeschoss'])):
             with self.subTest(auftrag=auftrag):
                 self.assertEqual(durchfahren(raeume, auftrag, ziele),
                                  (erwartet, 'fertig: Alle genannten Räume sind erreicht.'))
+        # Hier sind es wirklich zwei: Nach der zweiten Kammer wird gefragt.
+        self.assertIn('Welchen Raum meinst du', durchfahren(
+            ['Speisekammer', 'Omas Kammer'], 'Fahr zu Oma und dann in die Kammer',
+            ['Oma', 'Kammer'])[1])
         # Was zu keinem Raum gehört, geht nicht still verloren.
         self.assertIn('„2“ gibt es nicht',
                       durchfahren(HAUS, 'In die Küche, dann in die 2', ['Küche', '2'])[1])
@@ -185,7 +196,8 @@ class PlanenTest(unittest.TestCase):
     def test_nur_fahren_fuehrt_zu_einer_fahrt(self):
         for text, erwartet in (('Ich kann nicht aufräumen.', 'Ich kann nicht aufräumen.'),
                                ('', 'Das kann Amadeus noch nicht.'),
-                               ('Räum die Küche auf!', 'Das kann Amadeus noch nicht.')):
+                               ('Räum die Küche auf!', 'Das kann Amadeus noch nicht.'),
+                               ('Ich kann Räume aufräumen.', 'Das kann Amadeus noch nicht.')):
             self.assertEqual(schritt(HAUS, 'Räum die Küche auf', ['Küche'], verlangt='anderes',
                                      text=text), 'geht_nicht: ' + erwartet)
         self.assertEqual(schritt(HAUS, 'Bleib, wo du bist', ['Küche'], verlangt='nichts')[:6],
