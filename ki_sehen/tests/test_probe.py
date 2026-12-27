@@ -1,9 +1,8 @@
 """Die nachgestellte Kamera: Aus ihrem Bild kommt der wahre Ort der Tasse zurück."""
-import importlib.util
 import math
 import unittest
 
-from hilfe import ORDNER
+from hilfe import probe_kamera
 
 try:
     import numpy as np
@@ -15,9 +14,7 @@ except ImportError:
 class NachgestellteKamera(unittest.TestCase):
 
     def setUp(self):
-        angabe = importlib.util.spec_from_file_location('probe_kamera', ORDNER / 'probe' / 'kamera.py')
-        self.k = importlib.util.module_from_spec(angabe)
-        angabe.loader.exec_module(self.k)
+        self.k = probe_kamera()
 
     def test_tasse_liegt_wo_das_massband_sagt(self):
         k = self.k
@@ -38,9 +35,24 @@ class NachgestellteKamera(unittest.TestCase):
                 self.assertAlmostEqual(x, k.FRONT_X + fx * math.cos(d) + fy * math.sin(d), delta=0.02)
                 self.assertAlmostEqual(y, -fx * math.sin(d) + fy * math.cos(d), delta=0.02)
 
+    def test_rechte_kamera_sieht_dieselbe_szene_von_nebenan(self):
+        """Der Bildpunkt der Tasse ist dort ein anderer; an der alten Stelle liegt fremde Tiefe."""
+        k, s = self.k, {'szene': 'tisch', 'abstand': 3.0, 'marke': 1, 'neigung_grad': 19.0}
+        (tiefe, farbe), (tiefe_r, farbe_r) = k.szene(s), k.szene(s, 'rechts')
+        def tasse(f):
+            return np.where((f[:, :, 2] > 170) & (f[:, :, 1] < 60))
+        (vs, us), (vr, ur) = tasse(farbe), tasse(farbe_r)
+        z = float(np.percentile(tiefe[vs, us], 10))
+        # derselbe Punkt, 3,75 cm weiter rechts betrachtet und mit der kürzeren Brennweite
+        self.assertAlmostEqual((ur.min() + ur.max()) / 2, k.CX + k.RECHTS_FX * (((us.min() + us.max()) / 2 - k.CX) / k.FX
+                                                                               - k.RECHTS_M / z), delta=1.5)
+        self.assertAlmostEqual((vr.min() + vr.max()) / 2, k.CY + k.RECHTS_FX / k.FX * ((vs.min() + vs.max()) / 2 - k.CY), delta=1.5)
+        daneben = np.median(tiefe_r[vs, us]) - np.median(tiefe[vs, us])
+        self.assertGreater(abs(daneben), 0.10, 'der Sucher läse dort die Tiefe von etwas anderem')
+
     def test_ohne_tasse_und_nur_boden(self):
         for s in ({'szene': 'tisch', 'abstand': 2.0, 'marke': None, 'neigung_grad': 19},
-                  {'szene': 'boden', 'neigung_grad': 19}):
+                  {'szene': 'boden', 'neigung_grad': 19}, {'szene': 'zimmer', 'neigung_grad': 19}):
             tiefe, farbe = self.k.szene(s)
             self.assertFalse(((farbe[:, :, 2] > 170) & (farbe[:, :, 1] < 60)).any())
             self.assertTrue((tiefe[-1] > 1.0).all())

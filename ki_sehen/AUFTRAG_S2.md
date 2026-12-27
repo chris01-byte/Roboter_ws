@@ -19,10 +19,23 @@ bekommt die Session „OAK – Gegenstände finden und anfahren“.
 da (Christopher, 26.12.2026). S-2 benutzt es, wie es ist, und installiert
 nichts.
 
+**Zweiter Anlauf, Fassung vom 27.12.2026.** Der erste hielt am 27.12.2026 in
+Schritt 3 zu Recht an: Die OAK rechnete die Tiefe aus Sicht der rechten
+Seitenkamera, die Kenndaten gehören aber zur Farbkamera. Der Quelltext des
+Treibers bestätigt das ([STATUS.md](STATUS.md), 27.12.2026). Neu sind:
+
+- ein eigenes Kameraprofil für S-2, in genau einer Zeile anders (Schritt 2);
+- ein Messwerkzeug, dem ein freier Streifen Boden in einem normal möblierten Raum
+  genügt und das fremde Tiefe erkennt (Schritt 3);
+- der Rollwinkel wird mit ausgeglichen (`cam_roll`).
+
+Zahlen aus dem ersten Anlauf gelten nicht. Der Knoten hat sich geändert, darum
+Schritt 1 noch einmal ganz.
+
 ## Was erreicht werden soll
 
-1. Die Neigung der Mastkamera ist aus dem Boden gemessen, und die Kamera
-   läuft mit genau dieser Neigung.
+1. Neigung und Rollwinkel der Mastkamera sind aus dem Boden gemessen, und die
+   Kamera läuft mit genau diesen Werten.
 2. Der neue Sucher läuft auf dem KI-Rechner: llmdet base im Knoten
    `semantic_perception`, als zweite Instanz `ki_sehen_sucher` neben allem,
    was es schon gibt.
@@ -56,9 +69,11 @@ machst du.
 3. **Nichts ins Repository.** Nichts committen, nichts pushen. Messwerte und
    Logs liegen unter `~/amadeus_bilder/`. Die Bauordner `build/`, `install/`
    und `log/` in `~/roboter_ws_sehen` sind von git ausgenommen.
-4. **Nichts am Roboter ändern.** Keine Datei auf dem Jetson, kein
-   `oak.launch.py`, keine Parameterdatei. Die gemessene Neigung geht nur als
-   Startargument `cam_pitch:=…` in den Start der Kamera.
+4. **Nichts am Roboter ändern.** Keine vorhandene Datei auf dem Jetson, kein
+   `oak.launch.py`, keine installierte Parameterdatei. Neu angelegt wird nur der
+   Ordner `~/amadeus_kamera_s2/` mit Log, Prozessnummer und dem eigenen
+   Kameraprofil aus Schritt 2. Neigung und Rollwinkel gehen nur als
+   Startangaben `cam_pitch:=… cam_roll:=…` in den Start der Kamera.
 5. **`amadeus-ki` und `~/roboter_ws` bleiben, wie sie sind.** Den Dienst
    nicht starten, nicht beenden, nicht umstellen, auch nicht sein
    Netzwerkprofil. In `~/roboter_ws` nichts bauen und nichts umschalten.
@@ -95,9 +110,8 @@ Gewichte lädt Schritt 4 einmalig nach (etwa 0,9 GB).
    Das Auschecken nur, wenn `status --short` leer ist. Gibt es
    `~/roboter_ws_sehen` nicht, stattdessen
    `git worktree add --detach ~/roboter_ws_sehen origin/claude/oak-gegenstaende`.
-   Hast du die Punkte 2 bis 5 schon mit `claude/ki-sehen-s2` (`61cbfad`)
-   erledigt, reichen das Auschecken und Punkt 3: Die beiden gebauten Pakete
-   sind gleich geblieben, geändert ist nur die Auswertung.
+   Auch wenn im ersten Anlauf schon alles gebaut war: Die Punkte 2 bis 5
+   gehören danach noch einmal dazu.
 2. Server-Umgebung laden wie in S-1 (Pixi, RoboStack Humble, Python 3.12;
    `src/robot_bringup/README.md`, Abschnitt „Aktueller Ubuntu-26.04-Server
    ueber Pixi“). Bei `pixi run` oder `pixi shell` die Optionen setzen, die
@@ -148,29 +162,50 @@ Gewichte lädt Schritt 4 einmalig nach (etwa 0,9 GB).
 2. `ros2 node list` auf dem Jetson: Stehen dort Knoten von Nav2, des
    Fahrtors oder des Antriebs, läuft ein Fahrstart: Regel 1.
 3. Christopher fragen: „Steht die Mastkamera noch fest auf etwa 19° nach
-   unten wie in S-1, ist die Linse sauber, und ist der Boden vor Amadeus bis
-   etwa 4 m frei und eben, ohne Tisch, Stühle oder Teppichkante?“ Der Tisch
-   kommt erst in Schritt 5; bis dahin steht Amadeus davon weggedreht. Weiter
-   erst nach seinem Ja.
-4. Kamera starten wie in S-1 (640 × 360, ohne Punktwolke), Prozessnummer
-   merken:
+   unten wie in S-1, ist die Linse sauber, und ist vor Amadeus ein Streifen
+   Boden frei, etwa 1 m breit und von 1,5 bis 3 m vor seiner Front?“ Möbel
+   links, rechts und dahinter stören nicht. Der Tisch kommt erst in Schritt 5.
+   Weiter erst nach seinem Ja.
+4. Läuft noch deine Kamera aus dem ersten Anlauf, beende sie (`kill -INT` auf
+   `~/amadeus_kamera_s2/oak.pid`, warten, bis der Prozess weg ist). Dann auf dem
+   Jetson das Kameraprofil für S-2 anlegen, als Kopie der vorhandenen Datei mit
+   einer anderen Zeile:
 
    ```bash
    mkdir -p ~/amadeus_kamera_s2
+   VORLAGE=$(ros2 pkg prefix robot_bringup)/share/robot_bringup/config/oak_params_slam.yaml
+   sed 's/i_board_socket_id: 2/i_board_socket_id: 0/' "$VORLAGE" > ~/amadeus_kamera_s2/oak_params_s2.yaml
+   diff "$VORLAGE" ~/amadeus_kamera_s2/oak_params_s2.yaml
+   ```
+
+   Erwartet: Genau eine Zeile ist anders, `i_board_socket_id` steht auf 0 statt
+   auf 2. Damit rechnet die OAK die Tiefe für die Farbkamera (0) statt für die
+   rechte Seitenkamera (2). Zeigt `diff` etwas anderes: anhalten und berichten.
+5. Kamera damit starten (640 × 360, ohne Punktwolke), Prozessnummer merken:
+
+   ```bash
    nohup env --default-signal=INT ros2 launch robot_bringup oak.launch.py pointcloud:=false \
-     params_file:=$(ros2 pkg prefix robot_bringup)/share/robot_bringup/config/oak_params_slam.yaml \
+     params_file:=$HOME/amadeus_kamera_s2/oak_params_s2.yaml \
      > ~/amadeus_kamera_s2/oak.log 2>&1 < /dev/null & echo $! > ~/amadeus_kamera_s2/oak.pid
    ```
 
-5. Nach etwa 25 Sekunden auf dem KI-Rechner prüfen:
+6. Nach etwa 25 Sekunden auf dem KI-Rechner prüfen:
 
    ```bash
+   ros2 topic echo /oak/stereo/camera_info --once --field header.frame_id
    ros2 topic echo /oak/semantic/stream_status_json --once --full-length
    timeout -s INT 12 ros2 topic hz /oak/semantic/depth/compressed
    ```
 
-   Erwartet: `ready` wahr, 640 × 360, `codec_errors` 0, etwa 2 Bilder je
-   Sekunde. Sonst wie in S-1 einmal neu starten, dann anhalten und berichten.
+   Erwartet:
+   - Die erste Zeile nennt `oak_rgb_camera_optical_frame`. Steht dort
+     `oak_right_camera_optical_frame`, läuft die Kamera nicht mit dem Profil aus
+     Punkt 4.
+   - `ready` wahr, 640 × 360, `codec_errors` 0. Der Jetson sendet knapp 2 Bilder
+     je Sekunde. Im WLAN kamen am 27.12. nur 0,5 bis 1,3 an, mit Lücken bis 5 s;
+     das genügt, die Werkzeuge warten dann länger.
+
+   Sonst wie in S-1 einmal neu starten, dann anhalten und berichten.
 
 ## Schritt 3: Neigung messen
 
@@ -182,23 +217,40 @@ python3 ki_sehen/werkzeuge/neigung_messen.py
 ```
 
 Das Werkzeug liest 10 Tiefenbilder, sucht den Boden und gibt Neigung,
-Rollwinkel und Kamerahöhe aus, dazu eine Zeile `cam_pitch:=…`. Es legt nur
-Zahlen ab (`~/amadeus_bilder/s2_neigung.json`).
+Rollwinkel und Kamerahöhe aus, dazu eine Zeile `cam_pitch:=… cam_roll:=…`. Es
+legt nur Zahlen ab (`~/amadeus_bilder/s2_neigung.json`). Als Boden zählt nur
+eine Fläche, die 1,24 bis 1,44 m unter der Kamera liegt (Maßband: 1,34 m).
+Kommt also ein Ergebnis, passen Tiefe und Kenndaten zusammen.
 
-- **„Kein Boden erkannt“:** Christopher bitten, den Boden vor Amadeus frei
-  zu räumen, dann einmal wiederholen.
+- **„… aus Sicht einer anderen Kamera“:** Die Kamera läuft nicht mit dem Profil
+  aus Schritt 2. Beenden, richtig starten, einmal wiederholen.
+- **„Kein Boden erkannt“:** Die Meldung sagt, woran es liegt. Ist es zu wenig
+  Boden, Christopher bitten, Amadeus zu einer freieren Stelle zu drehen oder zu
+  schieben; höchstens zwei neue Versuche. Passt die Höhe nicht zum Maßband,
+  gleich anhalten. In beiden Fällen die Meldung im Wortlaut berichten, keine
+  eigenen Rechnungen als Ergebnis verwenden.
 - **Neigung unter 12° oder über 26°:** anhalten. Die Kamera steht nicht bei
   etwa 19°. Christopher die Zahl nennen und fragen, ob er sie richten will.
-- **Eine Zeile „Achtung“** (seitlich verkippt, Höhe weicht ab, Werte
-  schwanken): Christopher die Zeile zeigen und fragen: „Halterung prüfen und
-  neu messen, oder so weitermachen?“
+- **Eine Zeile „Achtung“** (stark verkippt, Höhe weicht ab, Werte schwanken):
+  Christopher die Zeile zeigen und fragen: „Halterung prüfen und neu messen,
+  oder so weitermachen?“ Ein Rollwinkel von wenigen Grad ist in Ordnung, die
+  Startangabe gleicht ihn aus.
 
-Danach die Kamera mit der gemessenen Neigung neu starten: eigene Kamera
+Danach die Kamera mit den gemessenen Werten neu starten: eigene Kamera
 beenden (`kill -INT` auf `~/amadeus_kamera_s2/oak.pid`, warten, bis der
-Prozess weg ist), dann denselben Befehl wie in Schritt 2 mit
-`cam_pitch:=<Wert aus der Ausgabe>` am Ende, Prozessnummer wieder merken,
-Prüfung aus Schritt 2, Punkt 5 wiederholen. Für den ganzen Rest von S-2
-läuft die Kamera mit diesem Wert.
+Prozess weg ist), dann denselben Befehl wie in Schritt 2, Punkt 5, mit
+`cam_pitch:=… cam_roll:=…` aus der Ausgabe direkt hinter `params_file:=…`,
+Prozessnummer wieder merken, Prüfung aus Schritt 2, Punkt 6 wiederholen. Für den
+ganzen Rest von S-2 läuft die Kamera mit diesen Werten.
+
+Zum Schluss auf dem KI-Rechner nachsehen, ob die Lage der Kamera dort ankommt:
+
+```bash
+timeout -s INT 8 ros2 run tf2_ros tf2_echo base_link oak_rgb_camera_optical_frame
+```
+
+Erwartet: `Translation: [0.150, 0.000, 1.250]`. Eine Meldung „frame does not
+exist“ in der ersten Sekunde ist normal.
 
 ## Schritt 4: Sucher starten
 
@@ -267,6 +319,7 @@ Sag Christopher, wie es geht:
 - **Messen:** Die Seite nennt die Marke. Tasse hinstellen, „Messen in 3 s“
   tippen, aus dem Bild gehen, kurz warten. Danach kommt die nächste Marke,
   nach drei Marken der nächste Standplatz.
+- Eine Messung dauert meist wenige Sekunden, bei langsamem WLAN bis 30.
 - Wird Amadeus zwischendurch verschoben: „Standplatz neu beginnen“. Eine
   einzelne falsche Messung lässt sich verwerfen.
 - **Drei Höhen, einmal,** über dem Boden und auf einen halben Zentimeter:
@@ -274,7 +327,11 @@ Sag Christopher, wie es geht:
   Sichtscheibe des Lasers. Einfach in den Chat schreiben.
 - Am Ende „fertig“ in den Chat schreiben.
 
-Danach wartest du. Fragt Christopher nach dem Stand:
+Danach wartest du. Meldet die Seite „Keine Tasse gemeldet“, obwohl die Tasse im
+Bild steht, sieh in `~/amadeus_bilder/s2_sucher.log` nach. Steht dort „Tiefe kommt
+aus Sicht von …“, läuft die Kamera mit dem falschen Profil (Schritt 2).
+
+Fragt Christopher nach dem Stand:
 
 ```bash
 cd ~/roboter_ws_sehen && python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht
@@ -300,7 +357,7 @@ cd ~/roboter_ws_sehen && python3 ki_sehen/werkzeuge/ort_pruefen.py --bericht
      (nur Zahlen, gemessen vom Roboter aus);
    - die drei Höhen. Beim Laser gibt es zwei alte Maße, 0,75 m (11.08.2026)
      und 0,705 m (10.11.2026). Davon hängt ab, ob er eine Tischplatte sieht;
-   - welcher `cam_pitch` galt;
+   - welche Werte für `cam_pitch` und `cam_roll` galten;
    - was nicht lief oder auffiel (Neustarts, verworfene Messungen,
      Fehlermeldungen aus `s2_sucher.log`, nur Textzeilen);
    - dass Kamera, Sucher und Seite beendet sind, `amadeus-ki` unberührt ist

@@ -236,6 +236,16 @@ class Tiefe(unittest.TestCase):
         self.assertAlmostEqual(flaeche.point.x, (120.0 - 160.0) * 2.0 / 200.0)
         self.assertAlmostEqual(flaeche.point.y, (70.0 - 90.0) * 2.0 / 200.0)
 
+    def test_tiefe_aus_fremder_sicht_gibt_keinen_ort(self):
+        """27.12.2026: Die OAK rechnete die Tiefe fuer die rechte Seitenkamera."""
+        logger = _Logger()
+        n = self.node('flaeche')
+        n.get_logger = lambda: logger
+        n._last_depth = SimpleNamespace(header=SimpleNamespace(
+            stamp=_stempel(100), frame_id='oak_right_camera_optical_frame'))
+        self.assertIsNone(SemanticPerception._pixel_to_3d(n, 120.0, 70.0, (100.0, 50.0, 140.0, 90.0)))
+        self.assertTrue(any('i_board_socket_id' in text for art, text in logger.meldungen if art == 'error'))
+
     def test_flaeche_ohne_rahmen_wie_bisher(self):
         punkt = SemanticPerception._pixel_to_3d(self.node('flaeche'), 120.0, 70.0)
         self.assertAlmostEqual(punkt.point.z, 3.0)

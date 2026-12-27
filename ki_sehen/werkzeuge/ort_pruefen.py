@@ -42,7 +42,7 @@ from urllib.parse import urlsplit
 ORDNER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ORDNER))
 
-from aufnehmen import MAX_ALTER_S, Eingang  # noqa: E402
+from aufnehmen import Eingang  # noqa: E402
 from sehen.bildsatz import im_repository  # noqa: E402
 from sehen.ort import (ABSTAND_MARKEN_M, FRONT_X_M, MARKEN, STANDARD_PLAETZE, Ablage,  # noqa: E402
                        Messung, Probe, abstand_pruefen, auswerten, bericht, grenze_m, hinweise, laden,
@@ -59,8 +59,9 @@ STANDARD_BILD = '/oak/semantic/rgb/compressed'
 STANDARD_ABLAGE = Path('~/amadeus_bilder/s2_ort.json')
 STANDARD_PORT = 8772
 PROBEN_JE_STELLE = 5
-FRIST_S = 15.0
+FRIST_S = 30.0          # im langsamen WLAN kamen Bilder mit Lücken bis 5 s an (27.12.2026)
 SICHT_ALLE_S = 2.0
+BILD_ALT_S = 10.0         # erst dann gilt das Live-Bild als stehen geblieben; gemessen wird nur mit neuen Bildern
 SEITE = Path(__file__).with_name('ort_pruefen.html')
 
 
@@ -155,7 +156,7 @@ class Pruefung:
         if letztes is None:
             return {'da': False}
         _, alter, nummer = letztes
-        return {'da': True, 'alter_s': round(alter, 2), 'frisch': alter <= MAX_ALTER_S, 'nummer': nummer}
+        return {'da': True, 'alter_s': round(alter, 2), 'frisch': alter <= BILD_ALT_S, 'nummer': nummer}
 
     def _messung(self, platz: int, marke: int) -> Optional[Messung]:
         return next((m for m in self.stand.messungen if m.platz == platz and m.marke == marke), None)

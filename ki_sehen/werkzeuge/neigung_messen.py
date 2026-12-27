@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Neigung der Mastkamera aus dem Boden messen (Stufe S-2), auf dem KI-Rechner.
 
-Amadeus steht still auf ebenem Boden. Vor ihm ist der Boden etwa 1,5 bis
-4 m weit frei. Das Werkzeug liest einige Tiefenbilder der Bildweitergabe
+Amadeus steht still auf ebenem Boden. Vor ihm ist ein Streifen Boden frei,
+etwa 1 m breit und von 1,5 bis 3 m vor der Front; Möbel daneben stören nicht.
+Das Werkzeug liest einige Tiefenbilder der Bildweitergabe
 (``/oak/semantic/depth/compressed`` und ``/oak/semantic/camera_info``),
 sucht darin die Bodenebene und gibt Neigung, Rollwinkel und Kamerahöhe aus.
+
+Tiefe und Kenndaten müssen aus Sicht derselben Kamera kommen. Die OAK rechnet
+die Tiefe wahlweise für die Farbkamera oder für eine Seitenkamera; mit fremden
+Kenndaten wäre jedes Maß falsch (so geschehen am 27.12.2026). Dann bricht das
+Werkzeug ab.
 
     # in der ROS-Umgebung des KI-Rechners; auf dem Jetson läuft nur die Kamera
     python3 ki_sehen/werkzeuge/neigung_messen.py
@@ -15,9 +21,9 @@ sucht darin die Bodenebene und gibt Neigung, Rollwinkel und Kamerahöhe aus.
 Die Tiefenbilder bleiben im Speicher und werden nicht abgelegt. Abgelegt
 werden nur die Zahlen (Vorgabe ``~/amadeus_bilder/s2_neigung.json``).
 
-Die gemessene Neigung gilt für S-2 nur als Startangabe der Kamera
-(``cam_pitch:=…``). Die Datei oak.launch.py bleibt unverändert, bis B3
-bestanden ist.
+Neigung und Rollwinkel gelten für S-2 nur als Startangaben der Kamera
+(``cam_pitch:=… cam_roll:=…``). Die Datei oak.launch.py bleibt unverändert, bis
+B3 bestanden ist.
 """
 from __future__ import annotations
 
@@ -57,9 +63,9 @@ def tiefe_aus_png(daten: bytes):
     return tiefe
 
 
-def auswerten(bilder: Sequence[Tuple[object, Sequence[float]]]) -> dict:
+def auswerten(bilder: Sequence[Tuple[object, Sequence[float]]], kamerahoehe: float = KAMERAHOEHE_M) -> dict:
     """Je Bild die Bodenebene, danach der Median über alle guten Bilder."""
-    return zusammenfassen([ein_bild(tiefe, k) for tiefe, k in bilder])
+    return zusammenfassen([ein_bild(tiefe, k, kamerahoehe) for tiefe, k in bilder])
 
 
 def ablage_pruefen(pfad: Path) -> None:
@@ -93,16 +99,22 @@ class Sammler:
     def __init__(self, anzahl: int):
         self.anzahl = anzahl
         self.k: Optional[List[float]] = None
+        self.rahmen = ''                        # Sicht, zu der die Kenndaten gehören
+        self.fremd: Optional[str] = None        # andere Sicht, aus der die Tiefe kommt
         self.bilder: List[Tuple[object, List[float]]] = []
         self.fehler = 0
         self._stempel = set()
         self._fertig = threading.Event()
 
-    def info(self, k: Sequence[float]) -> None:
-        self.k = [float(v) for v in k]
+    def info(self, k: Sequence[float], rahmen: str = '') -> None:
+        self.k, self.rahmen = [float(v) for v in k], rahmen
 
-    def tiefe(self, daten: bytes, stempel: float) -> None:
+    def tiefe(self, daten: bytes, stempel: float, rahmen: str = '') -> None:
         if self._fertig.is_set() or self.k is None or stempel in self._stempel:
+            return
+        if rahmen and self.rahmen and rahmen != self.rahmen:
+            self.fremd = rahmen
+            self._fertig.set()
             return
         try:
             tiefe = tiefe_aus_png(daten)
@@ -129,10 +141,10 @@ def ros_sammeln(sammler: Sammler, frist_s: float, tiefe_thema: str = TIEFE_THEMA
     qos = QoSProfile(history=QoSHistoryPolicy.KEEP_LAST, depth=1,
                      reliability=QoSReliabilityPolicy.BEST_EFFORT,
                      durability=QoSDurabilityPolicy.VOLATILE)
-    knoten.create_subscription(CameraInfo, info_thema, lambda m: sammler.info(m.k), qos)
+    knoten.create_subscription(CameraInfo, info_thema, lambda m: sammler.info(m.k, m.header.frame_id), qos)
     knoten.create_subscription(
         CompressedImage, tiefe_thema,
-        lambda m: sammler.tiefe(m.data, m.header.stamp.sec + m.header.stamp.nanosec * 1e-9), qos)
+        lambda m: sammler.tiefe(m.data, m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, m.header.frame_id), qos)
     beenden = im_hintergrund(knoten)
     try:
         sammler.warten(frist_s)
@@ -145,9 +157,10 @@ def ros_sammeln(sammler: Sammler, frist_s: float, tiefe_thema: str = TIEFE_THEMA
 def main(argv=None, sammeln: Optional[Callable[[Sammler, float], None]] = None) -> int:
     p = argparse.ArgumentParser(description='Neigung der Mastkamera aus dem Boden messen (Stufe S-2).')
     p.add_argument('--bilder', type=int, default=STANDARD_BILDER, help='so viele Tiefenbilder (Vorgabe 10)')
-    p.add_argument('--frist', type=float, default=30.0, help='höchstens so lange warten, in s (Vorgabe 30)')
+    p.add_argument('--frist', type=float, default=60.0, help='höchstens so lange warten, in s (Vorgabe 60)')
     p.add_argument('--kamerahoehe', type=float, default=KAMERAHOEHE_M,
-                   help=f'eingetragene Kamerahöhe über dem Boden in m (Vorgabe {KAMERAHOEHE_M})')
+                   help='Kamerahöhe über dem Boden in m, mit dem Maßband gemessen; nur dort wird der Boden '
+                        f'gesucht, ±10 cm (Vorgabe {KAMERAHOEHE_M})')
     p.add_argument('--ablage', default=str(STANDARD_ABLAGE), help=f'Zahlen hierhin (Vorgabe {STANDARD_ABLAGE})')
     p.add_argument('--zeigen', action='store_true', help='nur das abgelegte Ergebnis zeigen (ohne ROS)')
     a = p.parse_args(argv)
@@ -182,10 +195,15 @@ def main(argv=None, sammeln: Optional[Callable[[Sammler, float], None]] = None) 
         print(f'Fehler: Keine Kameradaten von {INFO_THEMA}. Läuft die Kamera auf dem Jetson, '
               'und kommt die Weitergabe hier an?', file=sys.stderr)
         return 2
+    if sammler.fremd:
+        print(f'Fehler: Die Tiefenbilder kommen aus Sicht einer anderen Kamera ({sammler.fremd}) als die '
+              f'Kenndaten ({sammler.rahmen}). Alle Maße wären falsch. Im Kameraprofil auf dem Jetson muss '
+              'stereo.i_board_socket_id auf 0 stehen (Farbkamera).', file=sys.stderr)
+        return 2
     if not sammler.bilder:
         print(f'Fehler: Kein Tiefenbild von {TIEFE_THEMA} in {a.frist:g} s.', file=sys.stderr)
         return 2
-    ergebnis = auswerten(sammler.bilder)
+    ergebnis = auswerten(sammler.bilder, a.kamerahoehe)
     if len(sammler.bilder) < a.bilder:
         print(f'Nur {len(sammler.bilder)} von {a.bilder} Tiefenbildern in {a.frist:g} s.')
     print(bericht(ergebnis, a.kamerahoehe))

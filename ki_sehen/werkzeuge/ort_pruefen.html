@@ -179,7 +179,7 @@ function zeichne() {
   else {
     zeile(`Tasse ${de(sicht.entfernung, 2)} m von der Gehäusefront` +
       (!fragtMass && marke === 0 ? ` (Maßband ${de(p.abstand, 2)} m)` : ''));
-    zeile(`zuletzt erkannt vor ${de(sicht.alter_s, 1)} s · Sicherheit ${de(sicht.wert, 2)}`, sicht.alter_s > 5);
+    zeile(`zuletzt erkannt vor ${de(sicht.alter_s, 1)} s · Sicherheit ${de(sicht.wert, 2)}`, sicht.alter_s > 10);
   }
   if (sicht.meldung) zeile(sicht.meldung, true);
   // Knöpfe
@@ -202,7 +202,8 @@ function zeichne() {
   const st = $('status'); st.textContent = '';
   const teil = (text, schlecht) => { const x = document.createElement('span'); x.textContent = text; if (schlecht) x.className = 'schlecht'; st.append(x); };
   if (!bild.da) teil('Noch kein Bild von der Kamera', true);
-  else teil(bild.frisch ? 'Kamera: live' : `Kein neues Bild seit ${Math.round(bild.alter_s)} s`, !bild.frisch);
+  else if (!bild.frisch) teil(`Kein neues Bild seit ${Math.round(bild.alter_s)} s`, true);
+  else teil(bild.alter_s <= 2 ? 'Kamera: live' : `Kamera: Bild von vor ${Math.round(bild.alter_s)} s`);
   teil(`${a.gemessen} von ${a.noetig} Tassen gemessen`);
 }
 

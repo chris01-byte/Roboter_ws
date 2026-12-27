@@ -4,6 +4,7 @@ Alles läuft ohne Netz, ohne Grafikkarte und ohne ROS. Bildsätze entstehen in
 einem Ordner außerhalb des Repositorys und verschwinden nach dem Test.
 """
 import contextlib
+import importlib.util
 import shutil
 import struct
 import sys
@@ -43,6 +44,14 @@ class MitOrdner(unittest.TestCase):
         bildsatz = beispiel_bauen(self.ordner / name, **({'plan': plan} if plan is not None else {}))
         speichern(bildsatz)
         return bildsatz
+
+
+def probe_kamera():
+    """Die nachgestellte Mastkamera (``probe/kamera.py``) als Modul; braucht numpy."""
+    angabe = importlib.util.spec_from_file_location('probe_kamera', ORDNER / 'probe' / 'kamera.py')
+    modul = importlib.util.module_from_spec(angabe)
+    angabe.loader.exec_module(modul)
+    return modul
 
 
 FEHLT = object()       # für module_ersetzen: diesen Eintrag während des Tests entfernen
@@ -128,4 +137,4 @@ class Kamera:
 
 
 __all__ = ['FEHLT', 'ORDNER', 'GROSSER_PLAN', 'Kamera', 'MitOrdner', 'grafikkarte_nachgestellt',
-           'jpeg_kopf', 'module_ersetzen', 'ohne_grafikkarte', 'png_bytes']
+           'jpeg_kopf', 'module_ersetzen', 'ohne_grafikkarte', 'png_bytes', 'probe_kamera']

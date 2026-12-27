@@ -567,6 +567,16 @@ class SemanticPerception(Node):
                 self.get_logger().warn(
                     "RGB/Tiefe zeitlich zu weit auseinander - keine 3D-Projektion.")
                 return None
+            # Die OAK rechnet die Tiefe fuer die Farbkamera oder fuer eine
+            # Seitenkamera (stereo.i_board_socket_id). Nur aus derselben Sicht
+            # gehoert zum Bildpunkt auch die richtige Tiefe.
+            sicht_farbe = self._camera_info.header.frame_id
+            sicht_tiefe = self._last_depth.header.frame_id
+            if sicht_farbe and sicht_tiefe and sicht_farbe != sicht_tiefe:
+                self.get_logger().error(
+                    f"Tiefe kommt aus Sicht von {sicht_tiefe}, Farbe aus {sicht_farbe} - keine "
+                    "3D-Projektion. Im Kameraprofil stereo.i_board_socket_id auf 0 setzen.")
+                return None
             depth = self._depth_array()
             if depth is None:
                 return None

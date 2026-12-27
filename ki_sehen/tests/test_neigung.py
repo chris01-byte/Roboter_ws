@@ -64,21 +64,107 @@ class Bodenebene(unittest.TestCase):
 
     def test_zusammenfassen_nimmt_nur_klare_bilder(self):
         gute = [neigung.ein_bild(boden(19.0, rauschen=0.005, kern=k), K) for k in range(4)]
-        schlecht = dict(gute[0], neigung=math.radians(30.0), anteil=0.2)
+        schlecht = dict(gute[0], neigung=math.radians(30.0), klar=False)
         z = neigung.zusammenfassen(gute + [schlecht, None])
         self.assertEqual((z['bilder'], z['gute']), (6, 4))
         self.assertAlmostEqual(z['neigung_grad'], 19.0, delta=0.1)
         self.assertLess(z['streuung_grad'], 0.2)
 
     def test_bericht_nennt_startangabe_und_warnt(self):
-        z = neigung.zusammenfassen([neigung.ein_bild(boden(19.0, 1.30, 2.0), K)])
+        z = neigung.zusammenfassen([neigung.ein_bild(boden(19.0, 1.27, 6.0), K)])
         text = neigung.bericht(z)
-        self.assertIn(f'cam_pitch:={z["neigung_rad"]:.4f}', text)
-        self.assertIn('seitlich verkippt', text)
-        self.assertIn('mehr als 3 cm', text)
+        self.assertIn(f'cam_pitch:={z["neigung_rad"]:.4f} cam_roll:=-0.10', text)
+        self.assertIn('seitlich stark verkippt', text)
+        self.assertIn('mehr als 5 cm', text)
+        self.assertNotIn('Achtung', neigung.bericht(neigung.zusammenfassen([neigung.ein_bild(boden(19.0, 1.36, 2.0), K)])),
+                         'ein kleiner Rollwinkel wird ausgeglichen, nicht bemängelt')
 
     def test_bericht_ohne_boden(self):
         self.assertIn('Kein Boden erkannt', neigung.bericht(neigung.zusammenfassen([None, None])))
+
+    def test_startangaben_passen_zur_urdf_des_treibers(self):
+        """cam_roll und cam_pitch wie in der URDF (erst Rollen um x, dann Neigung um y), dann der
+        optische Rahmen: Zurückgedreht muss „oben“ wieder senkrecht stehen."""
+        for grad, roll_grad in ((19.0, 3.0), (17.5, -4.0)):
+            z = neigung.zusammenfassen([neigung.ein_bild(boden(grad, roll_grad=roll_grad), K)])
+            p, r = z['cam_pitch'], z['cam_roll']
+            dreh_y = np.array([[math.cos(p), 0, math.sin(p)], [0, 1, 0], [-math.sin(p), 0, math.cos(p)]])
+            dreh_x = np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
+            optisch = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]])       # rpy -90°, 0, -90°
+            th, ph = math.radians(grad), math.radians(roll_grad)
+            oben = np.array([math.sin(ph) * math.cos(th), -math.cos(ph) * math.cos(th), -math.sin(th)])
+            with self.subTest(neigung=grad, roll=roll_grad):
+                np.testing.assert_allclose(dreh_y @ dreh_x @ optisch @ oben, [0, 0, 1], atol=0.003)
+
+
+@unittest.skipIf(np is None, 'numpy fehlt')
+class EchteZimmer(unittest.TestCase):
+    """Räume der nachgestellten Kamera (probe/kamera.py), mit Rauschen und Lücken wie bei der OAK."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kamera = hilfe.probe_kamera()
+
+    def bild(self, kern=1, **szene):
+        k = self.kamera
+        zufall = np.random.default_rng(kern)
+        z = k.szene(szene, szene.get('tiefe_aus', 'farbe'))[0]
+        z = z + z**2 / (880 * 0.075) * zufall.normal(0, k.RAUSCHEN_PX, z.shape)
+        return np.clip(np.where(zufall.random(z.shape) < k.LUECKEN, 0, z) * 1000, 0, 65000).astype(np.uint16)
+
+    def k(self, fx=None):
+        k = self.kamera
+        return [fx or k.FX, 0.0, k.CX, 0.0, fx or k.FX, k.CY, 0.0, 0.0, 1.0]
+
+    def test_moeblierter_raum_genuegt(self):
+        e = neigung.ein_bild(self.bild(szene='zimmer', neigung_grad=18.2, roll_grad=2.0), self.k())
+        self.assertTrue(e['klar'])
+        self.assertLess(e['anteil'], 0.5, 'die alte Regel (mindestens die Hälfte) wäre hier gescheitert')
+        self.assertAlmostEqual(math.degrees(e['neigung']), 18.2, delta=0.3)
+        self.assertAlmostEqual(math.degrees(e['roll']), -2.0, delta=0.3)
+        self.assertAlmostEqual(e['hoehe'], 1.34, delta=0.01)
+
+    def test_tiefe_aus_fremder_sicht_wie_am_27_12(self):
+        """Tiefe der rechten Kamera mit den Kenndaten der Farbkamera: rund 1,05 statt 1,34 m."""
+        tiefe = self.bild(szene='zimmer', neigung_grad=18.5, roll_grad=2.0, tiefe_aus='rechts')
+        z = neigung.zusammenfassen([neigung.ein_bild(tiefe, self.k())])
+        self.assertEqual(z['gute'], 0)
+        self.assertAlmostEqual(z['flaeche_hoehe'], 1.05, delta=0.02)
+        self.assertGreater(z['flaeche_anteil'], 0.4)
+        text = neigung.bericht(z)
+        self.assertIn('Maßband 1,34 m', text)
+        self.assertIn('gehören nicht zum Tiefenbild', text)
+        richtig = neigung.ein_bild(tiefe, self.k(self.kamera.RECHTS_FX))
+        self.assertTrue(richtig['klar'], 'mit den passenden Kenndaten ist derselbe Boden klar zu sehen')
+        self.assertAlmostEqual(math.degrees(richtig['neigung']), 18.5, delta=0.4)
+
+    def test_moebel_auf_falscher_hoehe_sind_kein_boden(self):
+        tiefe = boden(19.0, hoehe_m=0.60)                      # nur eine Tischplatte im Bild
+        z = neigung.zusammenfassen([neigung.ein_bild(tiefe, K)])
+        self.assertEqual(z['gute'], 0)
+        self.assertAlmostEqual(z['flaeche_hoehe'], 0.60, delta=0.01)
+        andere = neigung.zusammenfassen([neigung.ein_bild(tiefe, K, kamerahoehe=0.62)])
+        self.assertEqual(andere['gute'], 1, 'eine andere Kamerahöhe (HomeMY) lässt sich angeben')
+
+    def test_zu_wenig_boden(self):
+        tiefe = boden(19.0)
+        tiefe[:, 110:] = 1400                                  # Schrank dicht davor, links ein Spalt Boden
+        z = neigung.zusammenfassen([neigung.ein_bild(tiefe, K)])
+        self.assertEqual(z['gute'], 0)
+        self.assertIn('zu wenig', neigung.bericht(z))
+
+    def test_unter_dem_boden_ist_nichts(self):
+        """Eine schräge Fläche, größer als der sichtbare Boden und gleich weit von der Kamera entfernt:
+        Der Boden daneben liegt tiefer, also ist sie nicht der Boden."""
+        tiefe = boden(19.0)
+        tiefe[:, :400] = boden(31.0)[:, :400]                  # steigt nach vorn um 12° an
+        n, d, _ = neigung.ebene_ransac(neigung.punkte_aus_tiefe(tiefe, K))
+        self.assertAlmostEqual(math.degrees(neigung.neigung_aus_ebene(n, d)[0]), 31.0, delta=0.2,
+                               msg='nach der Größe allein gewänne die schräge Fläche')
+        e = neigung.ein_bild(tiefe, K)
+        self.assertTrue(e['klar'])
+        self.assertLess(e['anteil'], 0.5)
+        self.assertAlmostEqual(math.degrees(e['neigung']), 19.0, delta=0.2)
 
 
 class Werkzeug(unittest.TestCase):
@@ -108,7 +194,7 @@ class Werkzeug(unittest.TestCase):
     @unittest.skipIf(np is None, 'numpy fehlt')
     def test_messen_ablegen_und_zeigen(self):
         def sammeln(sammler, frist):
-            sammler.info(K)
+            sammler.info(K, 'oak_rgb_camera_optical_frame')
             sammler.bilder = [(boden(18.0, rauschen=0.005, kern=k), list(K)) for k in range(3)]
 
         ablage = self.ordner / 'unter' / 'n.json'
@@ -122,6 +208,19 @@ class Werkzeug(unittest.TestCase):
         code, aus, _ = self.lauf('--ablage', str(ablage), '--zeigen')
         self.assertEqual(code, 0)
         self.assertRegex(aus, r'Neigung: 1[78],\d\d° nach unten')
+
+    def test_tiefe_aus_fremder_sicht_bricht_ab(self):
+        def sammeln(sammler, frist):
+            sammler.info(K, 'oak_rgb_camera_optical_frame')
+            sammler.tiefe(b'x', 1.0, 'oak_right_camera_optical_frame')
+            self.assertTrue(sammler.warten(0), 'sofort fertig, nicht erst nach der Frist')
+
+        ablage = self.ordner / 'n.json'
+        code, aus, fehler = self.lauf('--ablage', str(ablage), sammeln=sammeln)
+        self.assertEqual((code, aus), (2, ''))
+        self.assertIn('oak_right_camera_optical_frame', fehler)
+        self.assertIn('stereo.i_board_socket_id auf 0', fehler)
+        self.assertFalse(ablage.exists(), 'keine falschen Zahlen ablegen')
 
     def test_sammler_zaehlt_jeden_stempel_einmal(self):
         sammler = self.werkzeug.Sammler(2)
