@@ -3574,3 +3574,15 @@ Kamerabilder von einem anderen Prozess liest (RTAB-Map, Entzerrer, `amadeus-ki`)
 Probe ohne Nebenlast sagt nichts über den Betrieb;** allein lief die Weitergabe im August 17 Minuten
 fehlerfrei. (2) **Beim Nachstellen auch die Grenzen des Zielrechners einstellen:** In der Cloud ist der
 Puffer 20-mal größer, darum fiel es in keiner Generalprobe auf.
+
+**Nachtrag 27.12.2026 (spät nachts) – Der Kameratreiber staut, wenn das WLAN langsamer ist als die
+Kamera** (`ki_sehen/STATUS.md`). S-3a, Teil 2, ohne Antrieb: Kein Bild ging mehr verloren, aber die Tiefe
+kam bis zu 5,7 s zu spät, und der Sucher fand nach einer halben Minute nichts mehr. `depthai-core` ruft
+das Verschicken im Lesefaden der Kamera auf; `i_max_q_size` wirkt dort nicht. Der Stau leert sich nur,
+wenn niemand mehr zuhört. Entschieden: Der Sucher hört nur zu, solange jemand sucht, hört bei Verzug kurz
+weg und fordert verlorene Pakete nach; die Kamera macht 2 statt 5 Tiefenbilder je Sekunde. Lehren:
+(1) **Messen, was am Ende zählt:** Der Bilderzähler meldete „genügt“, während der Sucher nichts fand; jetzt
+zählt die Probe die Funde. (2) **Große Bilder übers WLAN immer mit Nachfordern** (RELIABLE): Ein Tiefenbild
+sind etwa 110 Pakete, bei 1,5 % Verlust kam ohne Nachfordern keines vollständig an. (3) **Ein langsames WLAN
+lässt sich in der Cloud nachstellen** (zwei Netzräume, `tc tbf`; `ki_sehen/README.md`); das hätte Teil 2
+erspart.

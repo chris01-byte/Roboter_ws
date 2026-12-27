@@ -16,8 +16,7 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `werkzeuge/neigung_messen.py` | S-2: Neigung, Rollwinkel und Höhe der Mastkamera aus dem Boden im Tiefenbild (braucht ROS 2, numpy, OpenCV) |
 | `werkzeuge/ort_pruefen.py` | S-2: Seite, die den Sucher nach der Tasse fragt und den Ort mit dem Maßband vergleicht, Kriterium B3 (braucht ROS 2 und `robot_interfaces`) |
 | `werkzeuge/last_messen.py` | S-3a: Rechenlast des Jetson und Pünktlichkeit wichtiger Meldungen, eine Datei zum Kopieren, nur lesend |
-| `werkzeuge/bilder_zaehlen.py` | zählt auf dem KI-Rechner, ob Farbe und Tiefe der Mastkamera ankommen |
-| `kamera/oak_sehen.yaml` | Kameraprofil dieser Linie: Tiefe aus Sicht der Farbkamera, 5 Bilder je Sekunde, vom Treiber selbst verkleinert |
+| `kamera/oak_sehen.yaml` | Kameraprofil dieser Linie: Tiefe aus Sicht der Farbkamera, 5 Farb- und 2 Tiefenbilder je Sekunde, vom Treiber selbst verkleinert |
 | `werkzeuge/s3a_fahrsoftware.sh` | S-3a: startet, misst und beendet die Fahrsoftware auf dem Jetson, immer ohne Antrieb |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
@@ -28,7 +27,8 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Kamera einmessen, Sucher starten, B3 prüfen |
 | `AUFTRAG_S2N.md` | zurückgezogen, nicht ausführen |
 | `AUFTRAG_S3A.md` | Auftrag S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb (ausgeführt am 27.12.2026) |
-| `AUFTRAG_S3A2.md` | S-3a, Teil 2: Kommen die Bilder jetzt neben der Fahrsoftware an? |
+| `AUFTRAG_S3A2.md` | S-3a, Teil 2: Kommen die Bilder neben der Fahrsoftware an? (ausgeführt am 27.12.2026, nicht bestanden) |
+| `AUFTRAG_S3A3.md` | S-3a, Teil 3: Findet der Sucher die Tasse fünf Minuten lang ohne Aussetzer? |
 
 ## Auf dem KI-Rechner
 
@@ -86,7 +86,7 @@ ros2 launch robot_bringup oak.launch.py pointcloud:=false semantic_relay:=false 
 5. Auf dem KI-Rechner prüfen, dass die Bilder ankommen:
 
 ```bash
-python3 ki_sehen/werkzeuge/bilder_zaehlen.py --sekunden 20
+timeout -s INT 12 ros2 topic hz /oak/rgb/image_raw/compressed
 ```
 
 6. Auf dem KI-Rechner, in der ROS-Umgebung:
@@ -293,6 +293,12 @@ Was neben der Fahrsoftware laufen soll, auch mit deren Bedingungen proben: der k
 Empfangspuffer des Jetson (`sudo sysctl -w net.core.rmem_max=212992`, danach den alten
 Wert zurückstellen) und Last durch viele weitere ROS-Teilnehmer. Ohne beides blieb der
 Ausfall aus S-3a in jeder Probe unsichtbar.
+
+Dazu gehört ein **langsames WLAN**. Zwei Netzräume (`ip netns`) sind die zwei Rechner, ein
+`veth`-Paar ist die Leitung, `tc qdisc … tbf rate 5.5mbit` bremst sie, und eine Regel in
+`nft` (`numgen random mod 1000 < 5 drop`) verliert Pakete. Die nachgestellte Kamera muss
+dann wie der Treiber je Strom in einem Faden senden, mit bis zu 28 wartenden Bildern.
+`test_zuhoeren.py` spielt dasselbe ohne ROS in Sekunden durch.
 
 ## Sicherheit und Daten
 

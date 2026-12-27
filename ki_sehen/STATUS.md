@@ -6,18 +6,78 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**S-3a, Teil 2: Kommen die Bilder jetzt neben der Fahrsoftware an?**
-([AUFTRAG_S3A2.md](AUFTRAG_S3A2.md)). Zehn Minuten zählen und einmal suchen, mit dem
-neuen Bildweg, ohne Antrieb, vor K-7. Er gilt, sobald Christopher dem Agenten den
-Freigabesatz schreibt.
+**S-3a, Teil 3: Findet der Sucher die Tasse fünf Minuten lang ohne Aussetzer?**
+([AUFTRAG_S3A3.md](AUFTRAG_S3A3.md)). Mit dem Sucher, der ein langsames WLAN aushält,
+neben der Fahrsoftware, ohne Antrieb. Er gilt, sobald Christopher dem Agenten den
+Freigabesatz schreibt. K-7 hängt nicht daran: Die Kamera bleibt dort aus.
 
-In der Cloud kommt danach S-3b: Der Sucher hört nur zu, wenn er suchen soll, und merkt
-sich Gegenstand, Ort auf der Karte, Raum und Zeit.
+In der Cloud kommt danach S-3b: Der Sucher merkt sich Gegenstand, Ort auf der Karte,
+Raum und Zeit.
 
 Mit Christophers Ja, spätestens vor der ersten Suche: Neigung und Rollwinkel als
 eigener Sensor-Schritt in `oak.launch.py`, die Zeile `i_board_socket_id` in den beiden
 Kameraprofilen der Fahrsoftware, und der Dienst `amadeus-ki` auf llmdet samt
 Netzwerkprofil. Bis dahin startet die Kamera für diese Linie mit eigenem Profil.
+
+## 27.12.2026 (spät nachts): S-3a, Teil 2 – kein Bild geht mehr verloren, aber das WLAN ist zu langsam
+
+**Ergebnis am Jetson** (Stand K-6x, ohne Antrieb, Bericht des lokalen Agenten):
+
+| Frage | Ergebnis |
+|---|---|
+| Gehen neben der Fahrsoftware noch Bilder auf dem Jetson verloren? | **nein**, 0 verworfene Pakete in zehn Minuten; alle Fristen eingehalten, 56 °C |
+| Findet der Sucher die Tasse? | **nicht zuverlässig**: gleich nach dem Start dreimal (1,54 bis 1,55 m), eine Minute später gar nicht |
+| Warum nicht? | Die Tiefe kam bis zu 5,7 s zu spät. Der Sucher suchte nur in den letzten 2 s nach einem passenden Farbbild |
+
+**Ursache, im Quelltext gelesen und nachgestellt:** Der Kameratreiber verschickt jedes
+Bild in dem Faden, der die Kamera ausliest (`depthai-core` 2.31.1, `DataOutputQueue`).
+Dauert das übers WLAN länger als der Bildabstand, stauen sich davor bis zu etwa 28
+Bilder. `i_max_q_size` hilft dagegen nicht, diese Warteschlange liest hier niemand. Im
+Bericht flossen 5,9 Mbit/s; 5 Tiefenbilder zu geschätzt 160 kB und 5 Farbbilder je
+Sekunde bräuchten 8. Nachgestellt mit zwei getrennten Rechnern und einer Leitung mit 5,5 Mbit/s:
+Farbe pünktlich, Tiefe nach 25 s 10 s zu spät, kein Fund mehr. Genau das Bild aus dem
+Bericht.
+
+**Behoben, alles in dieser Linie:**
+
+- **Sucher** (`semantic_perception/zuhoeren.py`): Er hört nur zu, solange jemand nach
+  etwas fragt. Kommen die Bilder mehr als 2 s später als am Anfang, hört er 2 s weg. Ohne
+  Zuhörer verschickt der Treiber nichts, der Stau ist sofort leer. Die Uhren der Rechner
+  dürfen verschieden gehen.
+- Er hebt Farbbilder 10 s lang auf, bis die Tiefe da ist, wertet jedes Bild nur einmal
+  aus und **fordert verlorene Pakete nach**. Vorher verdarb ein fehlendes Stück das ganze
+  Bild.
+- **Kameraprofil:** 2 statt 5 Tiefenbilder je Sekunde. Weniger können die Kameras laut
+  Hersteller kaum (1,6 bis 2 je Sekunde).
+- `ort_pruefen.py --dauer 300` zählt die Funde selbst. `bilder_zaehlen.py` ist entfernt:
+  Es sah den Verzug nicht, der Einwand des Agenten war richtig.
+- `last_messen.py` zeigt jetzt auch, wie viel über WLAN und Kabel geht.
+- Alle neuen Schalter des Knotens stehen in der Vorgabe auf aus; der Dienst `amadeus-ki`
+  verhält sich wie bisher.
+
+| Nachgestellte Leitung | Funde je Minute vorher | jetzt |
+|---|---|---|
+| 5,5 Mbit/s | 0 | 60 |
+| 5,5 Mbit/s, 0,5 % der Pakete verloren | – | 60 |
+| 6 Mbit/s, 34 weitere Teilnehmer wie die Fahrsoftware | – | 39 |
+| 6 Mbit/s, 1,5 % der Pakete verloren | 0 (schon mit dem neuen Zuhören) | 61 |
+| 2 Mbit/s | 0 | 36 |
+| 1 Mbit/s | – | 13, das genügt nicht |
+| 15 s ganz weg | – | 3 s danach wieder da |
+
+**Nicht geprüft:** echte Kamera mit 2 Tiefenbildern je Sekunde, echtes WLAN, echtes
+Modell. Die Leitung war nachgestellt, der Knoten, DDS und die Werkzeuge waren echt.
+
+**Außerdem:**
+
+- **Standort:** Diesmal war auch die Mitte des Labors knapp nicht eindeutig (1,13 bis
+  1,14, nötig 1,15; davor 1,205). Der Grund stand schon vor dem Start der Kamera da.
+  Vermutung, nicht geprüft: Der Laser misst auf 70 cm Höhe und sah Stuhl oder Karton
+  unter der Tasse. Für S-3b und K-7 zählt das, für Teil 3 nicht.
+- **Offen, Netzprofil des Jetson:** Nennt es feste Gegenstellen und viele
+  Teilnehmernummern, schickt jeder der rund 35 Teilnehmer alle 8 s je 120 kleine Pakete
+  zur gegenseitigen Suche, in der Probe zusammen 1,6 MB. Das stört kurz. Teil 3 misst
+  mit; ändern nur mit Christophers Ja, weil es auch die Fahrsoftware betrifft.
 
 ## 27.12.2026 (nachts): S-3a gemessen – Platz ist genug, aber die Bildweitergabe fiel aus
 

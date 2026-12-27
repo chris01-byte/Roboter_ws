@@ -1,5 +1,9 @@
 # Auftrag S-3a, Teil 2: Kommen die Bilder jetzt neben der Fahrsoftware an?
 
+> **Ausgeführt am 27.12.2026, nicht bestanden.** Nicht noch einmal ausführen; weiter geht
+> es mit [Teil 3](AUFTRAG_S3A3.md). Es gingen keine Bilder mehr verloren, aber die Tiefe
+> kam zu spät. `bilder_zaehlen.py` gibt es nicht mehr.
+
 Für den lokalen KI-Agenten auf dem KI-Rechner, wie [S-3a](AUFTRAG_S3A.md). Festgehalten
 am 27.12.2026 nach dem Bericht zu S-3a.
 
