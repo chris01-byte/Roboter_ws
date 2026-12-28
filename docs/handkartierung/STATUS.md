@@ -7,6 +7,13 @@
 - **Für K-7 wichtig:** Fällt der Jetson oder das Kabel mitten in der Fahrt aus, hält Amadeus nur noch
   der Funk-Not-Halt oder der Not-Halt am Gerät an. Der Funk-Not-Halt gehört bei jeder Fahrt in
   die Hand; so steht es im Auftrag (Nachricht N).
+- **Nach K-7 mit erledigen, nur lesend** (Bitte der HomeMY-Fahrsimulation, 28.12.2026): am Jetson aus
+  den Standphasen einer Fahraufzeichnung zählen, wie oft der Laser einen Strahl verliert und wie
+  oft neben einer Kante ein Punkt in der Luft liegt. `/scan_normiert` genügt; die Rechnung ist
+  `measuring_faults` in HomeMy, `src/homemy_lidar_bringup/homemy_lidar_bringup/lidar_check_core.py`.
+  Weitergegeben werden nur die Zahlen. Für Amadeus wichtig: In der HomeMY-Simulation schloss ein
+  einziger solcher Punkt eine enge Tür in der Kostenkarte. Zeigt K-7 ungeklärte Wartezeiten an
+  Türen, zuerst hier nachsehen. Ein Filter dagegen ist vorgemerkt, nicht beauftragt.
 
 **26.12.2026: K-7 kann starten. Am Jetson ist alles unverändert.**
 - **Klargestellt** (Christopher): „Ich meinte mit leer sein nicht, dass die kompletten Ordner und
