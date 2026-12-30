@@ -1,7 +1,7 @@
 # Auftrag S-3a: Hat der Jetson Platz für die Kamera?
 
-> **Ausgeführt am 27.12.2026.** Nicht noch einmal ausführen; offen ist nur
-> [Teil 3](AUFTRAG_S3A3.md). Zwei Angaben hier stimmten nicht: Die Kamera startet aus dem
+> **Ausgeführt am 27.12.2026.** Nicht noch einmal ausführen. S-3a ist mit
+> [Teil 3](AUFTRAG_S3A3.md) seit dem 31.12.2026 abgeschlossen. Zwei Angaben hier stimmten nicht: Die Kamera startet aus dem
 > Release `we1-10e1858074e7-r1`, nicht aus `~/roboter_ws`, und über SSH müssen
 > `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION` und `CYCLONEDDS_URI` gesetzt werden.
 

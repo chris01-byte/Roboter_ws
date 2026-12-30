@@ -1,5 +1,8 @@
 # Auftrag S-3a, Teil 3: Findet der Sucher die Tasse fünf Minuten lang ohne Aussetzer?
 
+> **Ausgeführt am 30./31.12.2026, bestanden** ([STATUS.md](STATUS.md)). Nicht noch einmal
+> ausführen.
+
 Für den lokalen KI-Agenten auf dem KI-Rechner, wie [Teil 2](AUFTRAG_S3A2.md). Festgehalten
 am 27.12.2026 nach dem Bericht zu Teil 2.
 

@@ -3586,3 +3586,10 @@ zählt die Probe die Funde. (2) **Große Bilder übers WLAN immer mit Nachforder
 sind etwa 110 Pakete, bei 1,5 % Verlust kam ohne Nachfordern keines vollständig an. (3) **Ein langsames WLAN
 lässt sich in der Cloud nachstellen** (zwei Netzräume, `tc tbf`; `ki_sehen/README.md`); das hätte Teil 2
 erspart.
+
+**Nachtrag 31.12.2026 – S-3a ist bestanden: Kamera und Suche laufen neben der Fahrsoftware**
+(`ki_sehen/STATUS.md`, Teil 3, ohne Antrieb). 292 Funde in fünf Minuten, immer dieselbe Stelle auf 2 mm,
+alle Fristen eingehalten, 56 °C. Das WLAN zu Hause schwankt stark: 1,2 bis 5,5 Mbit/s, zwanzig Minuten
+später 18 bis 23; die Suche braucht etwa 4,6. Ohne Kamera schickt die Fahrsoftware nur 0,1 Mbit/s. Lehre:
+**Eine Zustandszeile nie abschneiden.** Der Grund „Radsensoren schweigen“ (Not-Halt gedrückt) stand
+hinter der Stelle, an der unser Skript die Zeile abschnitt.

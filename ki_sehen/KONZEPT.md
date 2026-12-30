@@ -210,7 +210,7 @@ Nahsensor ist eine eigene Sicherheitsänderung mit eigenem Test
 |---|---|---|---|
 | S-1 Vergleichen | Sucher und Prüfer am Schreibtisch auf Fotos der Mastkamera vergleichen. Ergebnis: ein Sucher, ein Prüfer, gemessener Speicher. | keine | nichts |
 | S-2 Sehen im Stand | llmdet base im Knoten `semantic_perception` (zweite Instanz `ki_sehen_sucher`), Tiefe über die Fläche des Rahmens. Kamera auf etwa 19°, an der Bodenebene nachmessen. Berechneten Ort einer Tasse gegen das Maßband prüfen (B3). Der Speicher kennt die Zeit des letzten Sehens; den Raum bekommt er erst in S-3 (braucht Karte und Lokalisierung). 4:3-Bild verschoben. | keine | S-1 |
-| S-3a Last messen | Kamera und Fahrsoftware laufen zusammen auf dem Jetson, ohne Antrieb: Reicht die Rechenzeit, bleiben die Sensoren pünktlich? Auftrag: `AUFTRAG_S3A.md`. | keine | S-2; gemessen am 27.12.2026: Platz ist genug, aber das WLAN war zu langsam; Teil 3 offen (`AUFTRAG_S3A3.md`) |
+| S-3a Last messen | Kamera und Fahrsoftware laufen zusammen auf dem Jetson, ohne Antrieb: Reicht die Rechenzeit, bleiben die Sensoren pünktlich? Auftrag: `AUFTRAG_S3A.md`. | keine | S-2; **bestanden am 31.12.2026** (Teil 3, `AUFTRAG_S3A3.md`) |
 | S-3b Fund auf der Karte | Der Sucher merkt sich Gegenstand, Ort auf der Karte, Raum und Zeit; die App zeigt den Fund. Im Stand. | keine | S-3a |
 | S-3 Suchen mit Fahrt | Raumfahrt, dann Umsehen an festen Standplätzen. Die App meldet den Fund mit Bildausschnitt. | wie heute | K-6q, OAK im Start der Raumfahrt, Last auf dem Jetson gemessen |
 | S-4 Heranfahren | Zum Standplatz 0,5 m vor dem Tisch fahren und stillstehen. Ohne Arm. | neu | Standplatz in der App |
@@ -423,3 +423,22 @@ gibt“):
 - Keine Koordinaten und keine Bilder an den Planer.
 - Bis P-4 behandelt die App eine unbekannte Art als Fehler und schlägt dann
   keine Fahrt vor.
+
+## 16. Was der Arm später braucht
+
+Angabe der Arm-Sitzung vom 30.12.2026, hier nicht geprüft; maßgeblich ist deren
+Repository `chris01-byte/roboterarm-robstride` (`contracts/auftrag.md`,
+`contracts/flaeche.md`, Stand `a882237`). Alles lief dort nur in der Simulation, die Maße
+gelten für den HomeMY. Beschlossen ist davon hier nichts.
+
+- **Form** statt Klasse: `dose` (rund, oben zu, auch Flasche), `becher` (rund, oben offen,
+  auch Glas und Tasse) oder `schachtel` (eckig).
+- **Ort:** die Mitte des Gegenstands, auf 5 cm genau, wenn der Roboter steht. Als Höhe
+  zählt die Tischfläche. Der Sucher misst heute die nahe Seite und die Tischfläche gar
+  nicht.
+- **Standplatz:** 28 cm vor der Tischkante. Dort sieht die Mastkamera von Amadeus den
+  Gegenstand nicht mehr (Abschnitt 5: Tisch im Bild ab 0,60 m). Der Ort muss also vorher
+  gemessen und auf dem letzten Stück mit den Rädern mitgenommen werden.
+- **Ohne vermessene Tischkante** (Lage, Drehung, Höhe, freier Platz daneben) greift der Arm
+  nicht. Am HomeMY misst sie ein eigener Laser. Womit Amadeus sie messen soll, ist offen und
+  Christophers Entscheidung (S-4b, E-S7).

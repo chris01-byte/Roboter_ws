@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  s3a_fahrsoftware.sh  -  Fahrsoftware OHNE ANTRIEB für den Versuch S-3a
+#  s3a_fahrsoftware.sh  -  Fahrsoftware OHNE ANTRIEB für die Versuche S-3a, S-3b
 # ---------------------------------------------------------------------
-#  Läuft auf dem Jetson; Ablauf: ki_sehen/AUFTRAG_S3A.md. Benutzt nur die
+#  Läuft auf dem Jetson; Ablauf: ki_sehen/AUFTRAG_S3A3.md. Benutzt nur die
 #  vorhandenen Werkzeuge des Stands, der am Roboter liegt (K-6x), und ändert
 #  dort nichts. Dieses Skript kennt kein --antrieb. Raumaufträge gehen nur mit
 #  --ohne-antrieb hinaus: raumauftrag.py lehnt ab, sobald base_hardware läuft
@@ -54,10 +54,16 @@ laeuft() {                                # der eigene Start, an seiner Befehlsz
     tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q 'raumfahrt'
 }
 
+gruende() {                               # letzte Zeile ganz, jeder Grund für sich (S-3a, Teil 3)
+    tail -n 1 "$1" | sed 's/; /;\n    /g'
+    ! tail -n 1 "$1" | grep -q 'encoderkonfiguration_ungueltig' ||
+        echo "    -> Die Radsensoren antworten nicht. Ist der Not-Halt am Roboter gedrückt?"
+}
+
 zustand() {
     python3 "$T/raumfahrt_pruefen.py" --zustand --ohne-antrieb "${SCHALTER[@]}" > "$D/zustand_$1.txt" 2>&1
     grep '^Raumfahrt möglich nach' "$D/zustand_$1.txt" | cut -c1-300
-    tail -n 1 "$D/zustand_$1.txt" | cut -c1-400
+    gruende "$D/zustand_$1.txt"
     tail -n 1 "$D/zustand_$1.txt" | grep -q '^BEREIT (ohne Antrieb)'
 }
 
@@ -141,7 +147,7 @@ case "${1:-}" in
         python3 "$D/last_messen.py" --bericht --ablage "$D/last.json"
         cat "$D"/zahl_*.txt 2>/dev/null
         for f in "$D"/zustand_*.txt; do
-            [ -f "$f" ] && echo "$(basename "$f" .txt): $(tail -n 1 "$f" | cut -c1-300)"; done
+            [ -f "$f" ] && { printf '%s: ' "$(basename "$f" .txt)"; gruende "$f"; }; done
         [ -f "$D/raumfahrt.log" ] &&
             echo "Sensorprüfung hielt an: $(grep -c 'Sensorpruefung haelt an' "$D/raumfahrt.log")-mal; Fehlerzeilen: $(grep -c '\[ERROR\]' "$D/raumfahrt.log")"
         exit 0 ;;

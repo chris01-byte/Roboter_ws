@@ -28,7 +28,7 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `AUFTRAG_S2N.md` | zurückgezogen, nicht ausführen |
 | `AUFTRAG_S3A.md` | Auftrag S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb (ausgeführt am 27.12.2026) |
 | `AUFTRAG_S3A2.md` | S-3a, Teil 2: Kommen die Bilder neben der Fahrsoftware an? (ausgeführt am 27.12.2026, nicht bestanden) |
-| `AUFTRAG_S3A3.md` | S-3a, Teil 3: Findet der Sucher die Tasse fünf Minuten lang ohne Aussetzer? |
+| `AUFTRAG_S3A3.md` | S-3a, Teil 3: Findet der Sucher die Tasse fünf Minuten lang ohne Aussetzer? (ausgeführt am 31.12.2026, bestanden) |
 
 ## Auf dem KI-Rechner
 

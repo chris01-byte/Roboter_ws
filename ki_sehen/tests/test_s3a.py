@@ -122,6 +122,19 @@ class S3a(MitOrdner):
         self.assertNotIn('raumauftrag.py', self.aufrufe())
         self.assertEqual(self.lauf('start', 'wohnung/x', ZUSTAND='NICHT BEREIT: x')[0], 1)
 
+    def test_alle_gruende_und_der_not_halt(self):
+        """S-3a, Teil 3: Der wahre Grund stand hinter der Stelle, an der die Zeile abgeschnitten war."""
+        zeile = ('NICHT BEREIT: Wiederfinden: Stelle nicht eindeutig ' + 'x' * 500
+                 + '; Räder: encoderkonfiguration_ungueltig; App nicht verbunden')
+        for angaben in (('zustand', 'g'), ('bericht',)):
+            code, aus = self.lauf(*angaben, ZUSTAND=zeile)
+            zeilen = [z.strip() for z in aus.splitlines()]
+            self.assertIn('Räder: encoderkonfiguration_ungueltig;', zeilen)
+            self.assertIn('App nicht verbunden', zeilen)
+            self.assertIn('Not-Halt am Roboter gedrückt?', aus)
+        self.assertEqual(code, 0)
+        self.assertNotIn('Not-Halt', self.lauf('zustand', 'g', ZUSTAND='NICHT BEREIT: App nicht verbunden')[1])
+
     def test_skript_kennt_keinen_antrieb(self):
         befehle = [z for z in SKRIPT.read_text(encoding='utf-8').splitlines() if not z.lstrip().startswith('#')]
         self.assertFalse([z for z in befehle if '--antrieb' in z.replace('--ohne-antrieb', '')])

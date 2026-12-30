@@ -6,18 +6,50 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**S-3a, Teil 3: Findet der Sucher die Tasse fünf Minuten lang ohne Aussetzer?**
-([AUFTRAG_S3A3.md](AUFTRAG_S3A3.md)). Mit dem Sucher, der ein langsames WLAN aushält,
-neben der Fahrsoftware, ohne Antrieb. Er gilt, sobald Christopher dem Agenten den
-Freigabesatz schreibt. K-7 hängt nicht daran: Die Kamera bleibt dort aus.
-
-In der Cloud kommt danach S-3b: Der Sucher merkt sich Gegenstand, Ort auf der Karte,
-Raum und Zeit.
+**In der Cloud: S-3b, der Fund auf der Karte.** Der Sucher merkt sich Gegenstand, Ort auf
+der Karte, Raum und Zeit. Am Roboter hat diese Linie gerade keinen Auftrag; dort ist K-7
+an der Reihe (Christophers Reihenfolge vom 27.12.2026).
 
 Mit Christophers Ja, spätestens vor der ersten Suche: Neigung und Rollwinkel als
 eigener Sensor-Schritt in `oak.launch.py`, die Zeile `i_board_socket_id` in den beiden
 Kameraprofilen der Fahrsoftware, und der Dienst `amadeus-ki` auf llmdet samt
 Netzwerkprofil. Bis dahin startet die Kamera für diese Linie mit eigenem Profil.
+
+## 31.12.2026: S-3a ist bestanden – im Stand findet er die Tasse neben der Fahrsoftware
+
+**Ergebnis am Jetson** (Teil 3, Stand K-6x, ohne Antrieb, 23:24 bis 00:05 Uhr):
+
+| Bedingung | Ergebnis |
+|---|---|
+| Fünf Minuten suchen, mindestens 20 Funde je Minute, keine Lücke über 10 s | **erfüllt**: 292 Funde, 58 je Minute, längste Lücke 5,2 s |
+| Immer dieselbe Stelle, neun von zehn Funden höchstens 6 cm auseinander | **erfüllt**: 1,30 m, Streuung 2 mm |
+| Fahrsoftware hält ihre Fristen ein, unter 85 °C | **erfüllt**: 56 °C, 0,2 Kerne mehr als in Teil 2 |
+
+Im Protokoll nachgerechnet: Sicherheit 0,66 bis 0,72 (Schwelle 0,34). Die 5,2 s vergingen
+**am Anfang**, von der ersten Frage bis zum ersten Fund; danach höchstens 3 s. In der
+Suche mit Fahrt (S-3) fällt diese Zeit an jedem Halt an. Woran sie liegt, ist offen.
+
+Damit ist S-3a fertig: Die Kamera darf beim Fahren still mitlaufen, und im Stand darf er
+neben der Fahrsoftware suchen.
+
+**Grenzen dieser Messung:**
+
+- **Das WLAN war diesmal schnell** (18 bis 23 Mbit/s). Zwanzig Minuten vorher waren es 1,2
+  bis 5,5. Der Sucher musste nie weghören; dass er ein langsames WLAN aushält, ist nur
+  nachgestellt. Er braucht etwa 4,6 Mbit/s, darunter findet er seltener.
+- Die Tasse stand auf 1,30 m, ohne Maßband. Weiter weg gilt S-2.
+
+**Außerdem:**
+
+- **Netzprofil des Jetson: Vermutung aus Teil 2 widerlegt.** Ohne Kamera schickt die
+  Fahrsoftware nur 0,1 Mbit/s in 18 Paketen je Sekunde, keine Stöße.
+- **Wiederfinden:** Beide Starts „NICHT BEREIT“, Abstand zum zweitbesten Platz 1,06 bis 1,07
+  (nötig 1,15), Wandtreffer 0,83 bis 0,84 (nötig 0,85), schlechter als in Teil 2. Mit der
+  Kamera hat das nichts zu tun, aber S-3b und K-7 brauchen einen sicheren Standort. In K-7
+  darf er sich dafür umsehen, ohne Antrieb nicht.
+- **Not-Halt:** Beim ersten Start war er gedrückt, die Radsensoren schwiegen. Das Skript
+  schnitt den Grund ab. Behoben: Es zeigt jetzt jeden Grund auf einer eigenen Zeile und
+  fragt nach dem Not-Halt.
 
 ## 27.12.2026 (spät nachts): S-3a, Teil 2 – kein Bild geht mehr verloren, aber das WLAN ist zu langsam
 
