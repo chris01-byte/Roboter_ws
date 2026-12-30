@@ -6,14 +6,59 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**In der Cloud: S-3b, der Fund auf der Karte.** Der Sucher merkt sich Gegenstand, Ort auf
-der Karte, Raum und Zeit. Am Roboter hat diese Linie gerade keinen Auftrag; dort ist K-7
-an der Reihe (Christophers Reihenfolge vom 27.12.2026).
+**Am Roboter ist K-7 an der Reihe** (Christophers Reihenfolge vom 27.12.2026). Diese
+Linie hat dort gerade keinen Auftrag.
+
+**Danach die erste Suche auf der Karte.** Die Software dafür (S-3b) ist gebaut und in der
+Nachstellung geprüft. Vorschlag, noch nicht entschieden: gleich mit Fahrt. Christopher tippt
+in der App Räume an wie in K-7, und der Sucher meldet an jedem Halt, was er sieht. So prüfen
+wir den Ort auf der Karte und die Suche in einem, und Amadeus darf sich mit Antrieb umsehen,
+wenn er seinen Standort nicht gleich findet. Den Auftrag schreibe ich nach K-7, denn er
+startet dessen Stand. Er braucht eine eigene Freigabe.
 
 Mit Christophers Ja, spätestens vor der ersten Suche: Neigung und Rollwinkel als
 eigener Sensor-Schritt in `oak.launch.py`, die Zeile `i_board_socket_id` in den beiden
 Kameraprofilen der Fahrsoftware, und der Dienst `amadeus-ki` auf llmdet samt
 Netzwerkprofil. Bis dahin startet die Kamera für diese Linie mit eigenem Profil.
+
+## 31.12.2026 (nachts): S-3b gebaut – der Sucher merkt sich, in welchem Raum die Tasse steht
+
+Regeln: [KONZEPT 17](KONZEPT.md). Bedienung: README, „Funde auf der Karte“.
+
+- **Fundbuch** (`semantic_perception/fundbuch.py`): Gegenstand, Ort auf der Karte, Raum,
+  Zeit. Es zählt nur, was er im Stand sieht, während die Fahrsoftware ihren Standort als
+  sicher meldet. Es bleibt auf dem KI-Rechner und übersteht einen Neustart.
+- **Die Kamera schweigt in der Fahrt** von selbst: Der Sucher hört nur zu, wenn Amadeus
+  steht und weiß, wo er ist.
+- **Werkzeug** `funde.py`: „Tasse: Labor, 0,8 m hoch, zuletzt gesehen vor 1 Sekunde“. Es
+  nennt nie Orte auf der Karte, die Ausgabe darf in einen Bericht.
+- Alles hängt am Schalter `find_log`, Vorgabe aus. An der Fahrsoftware ist nichts geändert.
+
+**In der Nachstellung geprüft** (`probe/welt.py`: zwei Räume, Standort und TF wie von der
+Fahrsoftware; echter Knoten, echtes ROS, Modell ersetzt):
+
+| Fall | Ergebnis |
+|---|---|
+| Dieselbe Tasse von drei Plätzen, Standort absichtlich um 6 cm und 1,5 bis 2° falsch | ein Fund, Orte höchstens 12 cm auseinander, richtiger Raum |
+| Standort genau | 1 cm neben dem wahren Ort |
+| Zweite Tasse, 30 cm daneben | eigener Fund |
+| Suche läuft schon in der Fahrt | in der Fahrt hört niemand der Kamera zu, Fund 4 s nach dem Anhalten |
+| Standort nicht sicher, Amadeus bewegt sich, falsche Karte | kein Eintrag, Grund wird genannt |
+| Neustart | der Fund ist noch da |
+
+**Nebenbei gefunden und behoben:** Seit der Änderung vom 27.12. bekam der Sucher von einer
+Kamera, die ihre Kenndaten ohne Bestätigung schickt, keine Kenndaten mehr. Am Roboter fiel
+es nicht auf, der Treiber dort schickt sie mit.
+
+**Offen:**
+
+- Nichts davon lief am Roboter. Wie genau der Ort auf der echten Karte ist, muss gemessen
+  werden; Grenze im Vergleich 25 cm.
+- **Anzeige in der App:** Die Dateien des Reiters „Karte“ gehören bis zum Ende von P-2 der
+  Session KI-Integration, und die App darf das neue Thema noch nicht lesen (Liste in der
+  eingefrorenen Fahrsoftware). Beides braucht erst P-2 und dann Christophers Ja.
+- Was weggeräumt wurde, bleibt im Fundbuch, nur mit seinem Alter. `funde.py --suche` sieht
+  frisch nach.
 
 ## 31.12.2026: S-3a ist bestanden – im Stand findet er die Tasse neben der Fahrsoftware
 

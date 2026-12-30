@@ -1,0 +1,24 @@
+# =====================================================================
+#  semantic_perception_karte_params.yaml  -  Funde auf der Karte (S-3b)
+# ---------------------------------------------------------------------
+#  Nur die Unterschiede zur Probe im Stand. Als ZWEITE Datei angeben, dann
+#  gelten Modell, Schwelle, Themen und Massstab von dort weiter:
+#
+#    semantic_perception --ros-args -r __node:=ki_sehen_sucher \
+#      --params-file semantic_perception_s2_params.yaml \
+#      --params-file semantic_perception_karte_params.yaml
+#
+#  Der Sucher traegt nur ein, was er im Stand sieht, waehrend die Fahrsoftware
+#  ihren Standort als sicher meldet (/localization/status_json). Raeume kommen
+#  aus der App (/semantic_map/status_json). Regeln: fundbuch.py.
+#
+#  Die Ablage enthaelt Orte der Wohnung. Sie bleibt auf dem KI-Rechner und
+#  gehoert nicht ins Repository.
+# =====================================================================
+/**:
+  ros__parameters:
+    global_frame: "map"
+    find_log: true
+    find_log_directory: "~/.local/share/amadeus/funde"
+    # base_link ueber dem Fussboden, ein Mass von Amadeus (oak.launch.py)
+    robot_frame_height_m: 0.09

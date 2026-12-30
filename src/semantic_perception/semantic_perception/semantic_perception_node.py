@@ -34,6 +34,9 @@
 #    Subscribe: komprimiertes RGB, 16-Bit-Tiefen-PNG und CameraInfo
 #    Publish : <catalog_topic> (std_msgs/String)  dynamischer Katalog (optional)
 #    TF      : <camera_frame> -> <global_frame>    [fuer echte 3D-Projektion]
+#    Nur mit find_log (S-3b, fundbuch.py):
+#    Subscribe: /localization/status_json, /semantic_map/status_json
+#    Publish : /ki_sehen/funde_json (std_msgs/String)  Funde mit Raum und Zeit
 #
 #  ALLE PARAMETER -> config/semantic_perception_params.yaml.
 # ============================================================================
@@ -46,6 +49,7 @@ from typing import Optional, Tuple
 import rclpy
 from rclpy.node import Node
 from rclpy.duration import Duration
+from rclpy.time import Time
 from rclpy.qos import (
     QoSHistoryPolicy,
     QoSProfile,
@@ -63,11 +67,13 @@ import tf2_geometry_msgs  # noqa: F401  (registriert do_transform fuer PointStam
 
 from .erkennung import (
     GroundingErkenner,
+    alle_treffer,
     baue_prompt_map,
     bester_treffer,
     flaechen_tiefe,
     vokabular,
 )
+from .fundbuch import Fundbuch, Standort, raeume_lesen, zur_mitte
 from .stream_codec import (
     decode_depth_png,
     decode_rgb_jpeg,
@@ -157,6 +163,24 @@ class SemanticPerception(Node):
             self._zuhoeren = Zuhoeren(
                 halten_s=float(self.declare_parameter('listen_hold_s', 10.0).value),
                 verzug_s=float(self.declare_parameter('listen_max_lag_s', 2.0).value))
+        # --- Fundbuch auf der Karte (fundbuch.py, seit S-3b) ---
+        # False: Gedaechtnis wie bisher. True: Nur was im Stand und bei sicherem
+        # Standort gesehen wurde, wird mit Raum und Zeit gemerkt und abgelegt.
+        self._fundbuch: Optional[Fundbuch] = None
+        if bool(self.declare_parameter('find_log', False).value):
+            if self._global_frame == 'base_link' or self._backend == 'stub':
+                raise ValueError('find_log braucht ein echtes Modell und global_frame map')
+            if self._zuhoeren is None:
+                raise ValueError('find_log braucht listen_on_demand, sonst sendet die Kamera auch in der Fahrt')
+            # base_link liegt auf der Karte bei z = 0, am Roboter aber hoeher.
+            self._fundbuch = Fundbuch(
+                self.declare_parameter('find_log_directory', '~/.local/share/amadeus/funde').value,
+                boden_z=-float(self.declare_parameter('robot_frame_height_m', 0.0).value))
+            self._standort = Standort()
+            self._robot_frame = self.declare_parameter('robot_frame', 'base_link').value
+            self._fund_meldung = None       # zuletzt gemeldeter Inhalt
+            self._fund_neu = True           # die Raeume haben sich geaendert
+            self._fund_gewarnt = -60.0
         # --- Objekt-Gedaechtnis / semantische Karte (Befund K2) ---
         # Ein Hintergrund-Scan erkennt laufend und merkt sich Objekte im map-Frame.
         # So findet get_object_pose ein Objekt auch, wenn es GERADE nicht im Bild
@@ -193,11 +217,15 @@ class SemanticPerception(Node):
             reliability=QoSReliabilityPolicy.BEST_EFFORT,
             durability=QoSDurabilityPolicy.VOLATILE,
         )
-        self._sensor_qos = sensor_qos
+        self._sensor_qos = self._bild_qos = sensor_qos
         if bool(self.declare_parameter('reliable_images', False).value):
             # Verlorene Stuecke eines Bildes nachfordern. Ohne das verdirbt ein
             # einziges verlorenes Paket das ganze Bild (Tiefe: etwa 110 Pakete).
-            sensor_qos.reliability = QoSReliabilityPolicy.RELIABLE
+            # Die winzigen Kenndaten nicht: So passen sie zu jeder Kamera.
+            self._bild_qos = QoSProfile(
+                history=QoSHistoryPolicy.KEEP_LAST, depth=1,
+                reliability=QoSReliabilityPolicy.RELIABLE,
+                durability=QoSDurabilityPolicy.VOLATILE)
         self._bild_abos = []
         if self._zuhoeren is None:
             self._bilder_abonnieren()
@@ -207,9 +235,21 @@ class SemanticPerception(Node):
             self._vorladen = self.create_timer(0.1, self._modell_vorladen)
         self._service = self.create_service(
             GetObjectPose, self._service_name, self._on_get_object_pose)
+        if self._fundbuch is not None:
+            fest = QoSProfile(depth=1)
+            fest.reliability = QoSReliabilityPolicy.RELIABLE
+            fest.durability = QoSDurabilityPolicy.TRANSIENT_LOCAL
+            self._funde_pub = self.create_publisher(String, self.declare_parameter(
+                'find_log_topic', '/ki_sehen/funde_json').value, fest)
+            self.create_subscription(String, self.declare_parameter(
+                'localization_status_topic', '/localization/status_json').value,
+                self._on_standort, fest)
+            self.create_subscription(String, self.declare_parameter(
+                'semantic_map_status_topic', '/semantic_map/status_json').value, self._on_raeume, fest)
 
         # Hintergrund-Scan fuellt das Objekt-Gedaechtnis (K2).
-        self.create_timer(self._scan_period_s, self._scan_cb)
+        self.create_timer(self._scan_period_s, (
+            self._scan_cb if self._fundbuch is None else self._karten_scan))
 
         if self._publish_catalog:
             latched = QoSProfile(depth=1)
@@ -238,15 +278,21 @@ class SemanticPerception(Node):
     # ======================= Kamera-Eingang =============================
     def _bilder_abonnieren(self):
         image_type = CompressedImage if self._compressed_input else Image
-        self._bild_abos = [self.create_subscription(typ, thema, rueckruf, self._sensor_qos)
-                           for typ, thema, rueckruf in (
-                               (image_type, self._rgb_topic, self._on_image),
-                               (image_type, self._depth_topic, self._on_depth),
-                               (CameraInfo, self._caminfo_topic, self._on_caminfo))]
+        self._bild_abos = [self.create_subscription(typ, thema, rueckruf, qos)
+                           for typ, thema, rueckruf, qos in (
+                               (image_type, self._rgb_topic, self._on_image, self._bild_qos),
+                               (image_type, self._depth_topic, self._on_depth, self._bild_qos),
+                               (CameraInfo, self._caminfo_topic, self._on_caminfo, self._sensor_qos))]
 
     def _zuhoer_takt(self):
         jetzt = time.monotonic()
-        soll = self._zuhoeren.takt(jetzt)
+        if self._fundbuch is None:
+            soll = self._zuhoeren.takt(jetzt)
+        else:                   # auf der Karte nur im Stand und bei sicherem Standort
+            grund = self._hindernis_jetzt(jetzt)
+            if self._fund_neu or grund != self._fund_meldung['standort_grund']:
+                self._funde_melden(grund)
+            soll = self._zuhoeren.takt(jetzt, darf=not grund)
         if soll and not self._bild_abos:
             self._image_frames.clear()
             self._depth_frames.clear()
@@ -297,13 +343,17 @@ class SemanticPerception(Node):
             response.found = True
             response.pose = pose
             response.confidence = float(conf)
+            # Auf der Karte ohne Ort im Protokoll: Es wandert in Berichte.
+            wo = ('' if self._fundbuch is not None else
+                  f' bei ({pose.pose.position.x:.2f}, {pose.pose.position.y:.2f})')
             self.get_logger().info(
-                f"'{query}' aus Gedaechtnis bei ({pose.pose.position.x:.2f}, "
-                f"{pose.pose.position.y:.2f}), conf={conf:.2f}, zuletzt vor {age:.1f}s.")
+                f"'{query}' aus Gedaechtnis{wo}, conf={conf:.2f}, zuletzt vor {age:.1f}s.")
             return response
 
         # 2) Cache-Miss -> aktuelles Bild live pruefen und das Ergebnis merken.
-        det = self._detect(query) if (query and self._live_fallback) else None
+        #    Mit Fundbuch nicht: Dort zaehlt erst, was mehrere Bilder zeigen.
+        det = self._detect(query) if (
+            query and self._live_fallback and self._fundbuch is None) else None
         if det is not None:
             pose, conf = det
             self._remember(query, pose, conf)
@@ -347,6 +397,8 @@ class SemanticPerception(Node):
     def _recall(self, query: str):
         """Bestes (konfidentestes, frisches) Gedaechtnis-Objekt zur Anfrage.
         Rueckgabe (pose, conf, alter_s) oder None. Tolerant/teilstring."""
+        if self._fundbuch is not None:
+            return self._fund_als_pose(query)
         q = query.lower()
         now = self.get_clock().now()
         best = None
@@ -359,6 +411,132 @@ class SemanticPerception(Node):
             if best is None or e['conf'] > best[1]:
                 best = (e['pose'], e['conf'], age)
         return best
+
+    # ======================= Fundbuch auf der Karte (S-3b) ==============
+    def _karten_scan(self):
+        results = self._predict_current_image()
+        if results is not None:
+            self._funde_eintragen(results)
+
+    def _on_standort(self, msg: String):
+        self._standort.meldung(msg.data, time.monotonic())
+
+    def _on_raeume(self, msg: String):
+        karte, name, raeume = raeume_lesen(msg.data)
+        if karte is None:
+            return
+        self._fund_neu = self._fundbuch.karte_setzen(karte, name, raeume) or self._fund_neu
+        if self._fundbuch.hinweis:
+            self.get_logger().error(self._fundbuch.hinweis)
+            self._fundbuch.hinweis = ''
+
+    def _hindernis_jetzt(self, jetzt: float) -> str:
+        """Warum ein Bild gerade keinen Fund ergaebe; leer: Es lohnt sich hinzusehen."""
+        grund = self._standort.hindernis(jetzt)
+        if grund:
+            return grund
+        if self._fundbuch.karte is None:
+            return 'noch keine Karte mit Raeumen empfangen'
+        if self._fundbuch.karte != self._standort.karte:
+            return 'Raeume und Standort gehoeren nicht zur selben Karte'
+        try:
+            neueste = self._tf_buffer.get_latest_common_time(self._global_frame, self._robot_frame).nanoseconds
+        except Exception:
+            return 'Lage des Roboters auf der Karte fehlt'
+        return self._bewegung(neueste)
+
+    def _fund_hindernis(self, stempel) -> str:
+        """Warum dieses Bild keinen Fund auf der Karte ergibt; leer: Es darf zaehlen."""
+        grund = self._hindernis_jetzt(time.monotonic())
+        if grund:
+            return grund
+        if not self._standort.gilt(stamp_seconds(stempel)):
+            return 'das Bild ist aelter als der sichere Standort'
+        return self._bewegung(stempel.sec * 10**9 + stempel.nanosec)
+
+    def _bewegung(self, zeit_ns: int) -> str:
+        """Leer, wenn der Roboter in der Sekunde vor ``zeit_ns`` stand.
+
+        In ganzen Nanosekunden: Als Kommazahl gerundet laege die neueste Lage
+        manchmal knapp in der Zukunft, und TF lehnte sie ab.
+        """
+        try:
+            lagen = [self._tf_buffer.lookup_transform(
+                self._global_frame, self._robot_frame, Time(nanoseconds=ns)).transform
+                for ns in (zeit_ns, zeit_ns - 10**9)]
+        except Exception:
+            return 'Lage des Roboters auf der Karte fehlt'
+        (a, b), (p, q) = [(t.translation, t.rotation) for t in lagen]
+        weg = ((a.x - p.x) ** 2 + (a.y - p.y) ** 2) ** 0.5
+        gleich = abs(b.x * q.x + b.y * q.y + b.z * q.z + b.w * q.w)     # cos(Drehwinkel / 2)
+        return 'Amadeus bewegt sich' if weg > 0.02 or gleich < 0.99996 else ''      # 2 cm, 1 Grad in 1 s
+
+    def _funde_eintragen(self, results):
+        grund = self._fund_hindernis(self._last_depth.header.stamp)
+        if not grund:
+            sichtungen = []
+            for klasse in self._class_queries:
+                gruppe = self._model_prompt_for_class(klasse)
+                if self._backend == 'grounding':
+                    rahmen = alle_treffer(results, gruppe)
+                else:
+                    bester = self._best_rect(results, gruppe)
+                    rahmen = [] if bester is None else [(bester[:4], bester[4])]
+                for rect, conf in rahmen:
+                    ort = self._ort_auf_karte(rect)
+                    if ort is not None:
+                        sichtungen.append((klasse, *ort, conf))
+            if self._fundbuch.bild(sichtungen, time.time()):
+                self._fundbuch.speichern()
+        self._funde_melden(grund)
+
+    def _ort_auf_karte(self, rect) -> Optional[Tuple[float, float, float]]:
+        """Mitte des Gegenstands im Rahmen ``rect``, in Metern auf der Karte."""
+        punkt = self._pixel_to_3d(0.5 * (rect[0] + rect[2]), 0.5 * (rect[1] + rect[3]), rect)
+        if punkt is None:
+            return None
+        auge = PointStamped()
+        auge.header = punkt.header
+        vorn, kamera = self._to_global(punkt), self._to_global(auge)
+        if vorn is None or kamera is None:
+            return None
+        vorn, kamera = vorn.pose.position, kamera.pose.position
+        breite = (rect[2] - rect[0]) * punkt.point.z / self._camera_info.k[0]
+        x, y = zur_mitte((kamera.x, kamera.y), (vorn.x, vorn.y), breite)
+        return x, y, vorn.z
+
+    def _funde_melden(self, grund: str):
+        self._fund_neu = False
+        meldung = self._fundbuch.meldung(time.time(), grund)
+        inhalt = {k: w for k, w in meldung.items() if k != 'zeit'}
+        if inhalt == self._fund_meldung:
+            return
+        vorher = self._fund_meldung
+        if vorher is not None and vorher['karte'] == inhalt['karte']:
+            bekannt = {f['nr'] for f in vorher['funde']}
+            for fund in meldung['funde']:
+                if fund['nr'] not in bekannt:
+                    self.get_logger().info(
+                        f"Fund {fund['nr']}: {fund['gegenstand']}, Raum {fund['raum'] or 'unbekannt'}.")
+        jetzt = time.monotonic()
+        if grund and jetzt - self._fund_gewarnt >= 30.0:    # die Gruende wechseln staendig ihre Zahlen
+            self._fund_gewarnt = jetzt
+            self.get_logger().warn(f'Zurzeit kein Fund moeglich: {grund}.')
+        self._fund_meldung = inhalt
+        self._funde_pub.publish(String(data=json.dumps(meldung, ensure_ascii=False)))
+
+    def _fund_als_pose(self, query: str):
+        klasse = self._canonical_class(query)
+        funde = self._fundbuch.funde(klasse) if klasse else []
+        if not funde:
+            return None
+        fund, pose = funde[0], PoseStamped()
+        pose.header.frame_id = self._global_frame
+        pose.header.stamp = Time(nanoseconds=int(fund['zuletzt'] * 1e9)).to_msg()
+        pose.pose.position.x, pose.pose.position.y = fund['x'], fund['y']
+        pose.pose.position.z = fund['z']
+        pose.pose.orientation.w = 1.0
+        return pose, fund['sicherheit'], time.time() - fund['zuletzt']
 
     # ======================= Detektions-Dispatch ========================
     def _detect(self, query: str) -> Optional[Tuple[PoseStamped, float]]:

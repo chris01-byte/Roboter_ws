@@ -82,6 +82,16 @@ Ort in `base_link`, kein Katalog. Der Dienst `amadeus-ki` und seine
 Parameterdatei bleiben unverändert (YOLO-World, Tiefe an der Mitte). Ablauf:
 `ki_sehen/AUFTRAG_S2.md`.
 
+**Funde auf der Karte (S-3b, `find_log`).** Als zweite Parameterdatei dazu:
+[config/semantic_perception_karte_params.yaml](config/semantic_perception_karte_params.yaml).
+Statt des einfachen Gedaechtnisses fuehrt der Knoten dann ein Fundbuch (`fundbuch.py`):
+Gegenstand, Ort auf der Karte, Raum und Zeit, abgelegt je Karte in `find_log_directory`.
+Es zaehlt nur, was er im Stand sieht, waehrend `/localization/status_json` den Standort als
+sicher meldet; Raeume kommen aus `/semantic_map/status_json`. Ausgabe auf
+`/ki_sehen/funde_json`, der Dienst antwortet mit dem juengsten Fund. Braucht
+`listen_on_demand`, damit die Kamera in der Fahrt schweigt. Regeln und Gruende:
+`ki_sehen/KONZEPT.md`, Abschnitt 17.
+
 ## OAK-Transport zum KI-Server
 
 `robot_bringup/oak.launch.py` startet auf dem Jetson standardmaessig den

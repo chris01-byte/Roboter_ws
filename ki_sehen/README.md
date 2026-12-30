@@ -15,13 +15,14 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `werkzeuge/vergleichen.py` | Modelle über die Fotos laufen lassen, Kriterien B1, B2, B4, B5 messen |
 | `werkzeuge/neigung_messen.py` | S-2: Neigung, Rollwinkel und Höhe der Mastkamera aus dem Boden im Tiefenbild (braucht ROS 2, numpy, OpenCV) |
 | `werkzeuge/ort_pruefen.py` | S-2: Seite, die den Sucher nach der Tasse fragt und den Ort mit dem Maßband vergleicht, Kriterium B3 (braucht ROS 2 und `robot_interfaces`) |
+| `werkzeuge/funde.py` | S-3b: Wo ist die Tasse? Funde auf der Karte zeigen, suchen und von mehreren Standplätzen vergleichen |
 | `werkzeuge/last_messen.py` | S-3a: Rechenlast des Jetson und Pünktlichkeit wichtiger Meldungen, eine Datei zum Kopieren, nur lesend |
 | `kamera/oak_sehen.yaml` | Kameraprofil dieser Linie: Tiefe aus Sicht der Farbkamera, 5 Farb- und 2 Tiefenbilder je Sekunde, vom Treiber selbst verkleinert |
 | `werkzeuge/s3a_fahrsoftware.sh` | S-3a: startet, misst und beendet die Fahrsoftware auf dem Jetson, immer ohne Antrieb |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
 | `umgebung/` | auf Vorrat: KI-Rechner und Jetson von null an einrichten, falls einer neu aufgesetzt werden muss ([EINRICHTEN.md](umgebung/EINRICHTEN.md)). S-2 benutzt die Umgebung aus S-1 |
-| `probe/` | nachgestellte Mastkamera und Sucher ohne Modell, um S-2 mit echtem ROS ohne Roboter durchzuspielen |
+| `probe/` | nachgestellte Mastkamera, Fahrsoftware und Sucher ohne Modell, um S-2 und S-3b mit echtem ROS ohne Roboter durchzuspielen |
 | `tests/` | Tests ohne Grafikkarte, ohne Netz, ohne ROS |
 | `AUFTRAG.md` | Auftrag S-1 für den lokalen KI-Agenten: richtet alles ein, du klickst nur |
 | `AUFTRAG_S2.md` | Auftrag S-2 für den lokalen KI-Agenten: Kamera einmessen, Sucher starten, B3 prüfen |
@@ -263,6 +264,28 @@ womöglich mit dem Ort von vorhin. Die Gehäusefront liegt 0,27 m vor
 `base_link` (URDF); abweichend mit `--front-x`. Andere Standplätze mit
 `--plaetze`, anderer Abstand der Marken mit `--abstand-marken`.
 
+## Funde auf der Karte (S-3b)
+
+Gebaut, am Roboter noch nicht gelaufen. Auf dem Jetson laufen Fahrsoftware und Kamera, der
+Sucher startet mit **zwei** Parameterdateien:
+
+```bash
+$(ros2 pkg prefix semantic_perception)/lib/semantic_perception/semantic_perception --ros-args -r __node:=ki_sehen_sucher \
+  --params-file src/semantic_perception/config/semantic_perception_s2_params.yaml \
+  --params-file src/semantic_perception/config/semantic_perception_karte_params.yaml
+```
+
+```bash
+python3 ki_sehen/werkzeuge/funde.py                          # was im Fundbuch steht, ohne ROS
+python3 ki_sehen/werkzeuge/funde.py --suche Tasse            # jetzt nachsehen
+python3 ki_sehen/werkzeuge/funde.py --suche Tasse --frist 1800   # während Amadeus durch die Räume fährt
+python3 ki_sehen/werkzeuge/funde.py --suche Tasse --platz 1  # Ort von diesem Standplatz merken, dann vom nächsten
+python3 ki_sehen/werkzeuge/funde.py --vergleich              # liegt sie von überall aus gleich?
+```
+
+Findet er nichts, steht der Grund dabei, etwa „Standort nicht sicher“ oder „Amadeus bewegt
+sich“. Die Regeln stehen in [KONZEPT.md](KONZEPT.md), Abschnitt 17.
+
 ## Probe ohne Roboter
 
 Vor jeder Änderung an S-2 oder am Auftrag lohnt sich ein Durchlauf ohne
@@ -288,6 +311,16 @@ Für die Neigung `"szene": "zimmer"` (mit Möbeln) nehmen, dazu gern
 `neigung_messen.py` muss dann abbrechen. Die nachgestellte Kamera misst sonst
 richtig, der Sucher rechnet aber mit dem Maßstab von Amadeus: der Szene
 `"massstab": 1.036` geben oder den Sucher mit `-p depth_scale:=0.001` starten.
+
+Für die Funde auf der Karte ersetzt `probe/welt.py` die Fahrsoftware: Es liest dieselbe
+Szene und sendet Standort, Räume und TF. Die beiden `static_transform_publisher` entfallen
+dann, und der Sucher bekommt beide Parameterdateien (oben):
+
+```bash
+echo '{"szene": "tisch", "abstand": 1.8, "marke": 0, "schraeg_grad": -7, "richtung_grad": 25, "neigung_grad": 18, "roll_grad": 2.09, "massstab": 1.036}' > /tmp/szene.json
+python3 ki_sehen/probe/kamera.py /tmp/szene.json & python3 ki_sehen/probe/welt.py /tmp/szene.json &
+python3 ki_sehen/werkzeuge/funde.py --suche Tasse --ordner /tmp/funde    # Sucher mit -p find_log_directory:=/tmp/funde
+```
 
 Was neben der Fahrsoftware laufen soll, auch mit deren Bedingungen proben: der kleine
 Empfangspuffer des Jetson (`sudo sysctl -w net.core.rmem_max=212992`, danach den alten

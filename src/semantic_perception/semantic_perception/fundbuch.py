@@ -1,0 +1,261 @@
+"""Fundbuch: Was hat der Sucher wo auf der Karte gesehen, und wann? (S-3b)
+
+Zwei Teile, beide ohne ROS, damit sie sich pruefen lassen:
+
+``Standort``  sagt, ob Amadeus seinen Platz auf der Karte kannte, als ein Bild
+              aufgenommen wurde. Nur dann ist der berechnete Ort etwas wert.
+``Fundbuch``  fasst Sichtungen zu Funden zusammen, ordnet sie einem Raum zu und
+              legt sie je Karte in einer Datei ab.
+
+Orte in Metern im Rahmen der Karte. Zeiten der Funde: Sekunden seit 1970 auf dem
+Rechner des Suchers. Zeiten im ``Standort``: Uhr des Roboters, wie im Bild.
+Die Ablage enthaelt Orte der Wohnung und bleibt auf diesem Rechner.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+from pathlib import Path
+from statistics import median
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+Punkt = Tuple[float, float]
+Sichtung = Tuple[str, float, float, float, float]       # Gegenstand, x, y, z, Sicherheit
+
+
+# ---------------------------------------------------------------- Standort
+
+class Standort:
+    """Zeitraum, in dem der Roboter ohne Unterbrechung wusste, wo er ist.
+
+    Quelle ist die Meldung des Waechters der Fahrsoftware
+    (``/localization/status_json``: ready, map_fingerprint, reasons, time).
+    """
+
+    LUECKE_S = 1.5          # der Waechter meldet 5-mal je s; nach einer Luecke neu anfangen
+    FRISCH_S = 3.0          # so lange nach der letzten Meldung gilt die Fahrsoftware noch als da
+    NACHLAUF_S = 0.5        # so viel juenger als die letzte Meldung darf ein Bild sein
+
+    def __init__(self) -> None:
+        self.karte: Optional[str] = None
+        self.grund = 'keine Meldung zum Standort'
+        self._ab = self._bis = None
+        self._ankunft = -math.inf
+
+    def meldung(self, text: str, jetzt: float = 0.0) -> None:
+        self._ankunft = jetzt
+        try:
+            m = json.loads(text)
+            zeit, bereit, karte = float(m['time']), m['ready'] is True, m.get('map_fingerprint')
+        except (ValueError, KeyError, TypeError):
+            self._ab = self._bis = None
+            self.grund = 'Meldung zum Standort nicht lesbar'
+            return
+        if not bereit or not isinstance(karte, str) or not karte:
+            self._ab = self._bis = None
+            gruende = m.get('reasons')
+            erster = str(gruende[0])[:120] if isinstance(gruende, list) and gruende else 'ohne Grund'
+            self.grund = f'Standort nicht sicher ({erster})'
+            return
+        if self._bis is None or karte != self.karte or not 0.0 <= zeit - self._bis <= self.LUECKE_S:
+            self._ab = zeit
+        self.karte, self._bis, self.grund = karte, zeit, ''
+
+    def hindernis(self, jetzt: float) -> str:
+        """Warum der Standort gerade nicht sicher ist; leer: Er ist es. ``jetzt`` wie in ``meldung``."""
+        if self._ab is not None and jetzt - self._ankunft > self.FRISCH_S:
+            return 'keine frische Meldung zum Standort'
+        return self.grund
+
+    def gilt(self, aufnahme: float) -> bool:
+        """War der Standort sicher, als dieses Bild aufgenommen wurde?"""
+        return self._ab is not None and self._ab <= aufnahme <= self._bis + self.NACHLAUF_S
+
+
+# ---------------------------------------------------------------- Raeume
+
+def raeume_lesen(text: str) -> Tuple[Optional[str], str, List[dict]]:
+    """(Fingerabdruck, Name, Raeume) aus ``/semantic_map/status_json``."""
+    try:
+        karte = json.loads(text).get('semantic_map') or {}
+        bezug = karte.get('map_ref') or {}
+        raeume = []
+        for raum in karte.get('rooms') or []:
+            ecken = [(float(p['x']), float(p['y'])) for p in raum['polygon']]
+            if len(ecken) >= 3:
+                raeume.append({'id': str(raum['id']), 'name': str(raum['name']), 'ecken': ecken})
+        finger = bezug.get('fingerprint')
+        return (finger if isinstance(finger, str) and finger else None), str(bezug.get('name') or ''), raeume
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None, '', []
+
+
+def im_vieleck(x: float, y: float, ecken: Sequence[Punkt]) -> bool:
+    innen = False
+    for (x1, y1), (x2, y2) in zip(ecken, list(ecken[1:]) + [ecken[0]]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            innen = not innen
+    return innen
+
+
+def abstand_zum_rand(x: float, y: float, ecken: Sequence[Punkt]) -> float:
+    kleinster = math.inf
+    for (x1, y1), (x2, y2) in zip(ecken, list(ecken[1:]) + [ecken[0]]):
+        laenge = (x2 - x1) ** 2 + (y2 - y1) ** 2
+        t = 0.0 if laenge == 0.0 else max(0.0, min(1.0, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / laenge))
+        kleinster = min(kleinster, math.hypot(x - x1 - t * (x2 - x1), y - y1 - t * (y2 - y1)))
+    return kleinster
+
+
+def raum_bei(x: float, y: float, raeume: Iterable[dict], rand_m: float = 0.5) -> Optional[dict]:
+    """Der Raum, in dem der Punkt liegt.
+
+    Die Grenzen sind von Hand in der App gezeichnet: Sie ueberlappen an Tueren
+    (dann zaehlt der Raum, in dem der Punkt tiefer liegt) und lassen Moebel an
+    der Wand gern aus (dann der naechste Raum bis ``rand_m``).
+    """
+    drin, nah = [], []
+    for raum in raeume:
+        rand = abstand_zum_rand(x, y, raum['ecken'])
+        if im_vieleck(x, y, raum['ecken']):
+            drin.append((-rand, raum))
+        elif rand <= rand_m:
+            nah.append((rand, raum))
+    wahl = drin or nah
+    return min(wahl, key=lambda e: e[0])[1] if wahl else None
+
+
+# ---------------------------------------------------------------- Funde
+
+def zur_mitte(kamera: Punkt, vorn: Punkt, breite: float, hoechstens: float = 0.10) -> Punkt:
+    """Von der gemessenen Vorderseite zur Mitte des Gegenstands, waagerecht in Blickrichtung.
+
+    Die Tiefe misst nur die nahe Seite. Tassen, Flaschen und Schuesseln sind
+    etwa so tief wie breit, also liegt die Mitte eine halbe Breite dahinter.
+    Ohne das laege dieselbe Tasse von zwei Seiten aus an zwei Orten.
+    """
+    weg = math.dist(kamera, vorn)
+    um = max(0.0, min(hoechstens, breite / 2)) / weg if weg > 0.0 else 0.0
+    return vorn[0] + um * (vorn[0] - kamera[0]), vorn[1] + um * (vorn[1] - kamera[1])
+
+
+class Fundbuch:
+    GLEICH_M = 0.25         # naeher beieinander ist derselbe Gegenstand (Standort und Kamera zusammen)
+    GLEICH_HOCH_M = 0.30
+    NOETIG = 3              # erst so viele Bilder machen einen Fund, ein einzelner Fehltreffer nicht
+    LETZTE = 15             # der Ort ist der Median der letzten Sichtungen
+    VERDACHT_S = 600.0      # was in dieser Zeit nicht zum Fund wird, faellt weg
+    HOECHSTENS = 200
+
+    def __init__(self, ordner: Optional[Path] = None, boden_z: float = 0.0):
+        self.ordner = None if ordner is None else Path(ordner).expanduser()
+        self.boden_z = boden_z          # so hoch liegt der Fussboden im Rahmen der Karte
+        self.karte: Optional[str] = None
+        self.karte_name = ''
+        self.raeume: List[dict] = []
+        self.hinweis = ''               # etwas fuer das Protokoll, etwa eine kaputte Ablage
+        self._funde: List[dict] = []
+
+    # ------------------------------------------------------------ Karte
+
+    def karte_setzen(self, karte: str, name: str = '', raeume: Sequence[dict] = ()) -> bool:
+        """Andere Karte: deren Funde laden. Dieselbe: nur die Raeume auffrischen. Wahr, wenn sich etwas aendert."""
+        neu = karte != self.karte
+        anders = neu or list(raeume) != self.raeume
+        self.karte, self.karte_name, self.raeume = karte, name, list(raeume)
+        if neu:
+            self._funde = self._laden()
+        return anders
+
+    def _datei(self) -> Optional[Path]:
+        return None if self.ordner is None or self.karte is None else self.ordner / f'{self.karte[:16]}.json'
+
+    def _laden(self) -> List[dict]:
+        datei = self._datei()
+        if datei is None or not datei.exists():
+            return []
+        try:
+            daten = json.loads(datei.read_text(encoding='utf-8'))
+            if daten['fassung'] != 1 or daten['karte'] != self.karte:
+                raise ValueError('andere Karte oder Fassung')
+            for fund in daten['funde']:
+                if not (isinstance(fund['nr'], int) and fund['orte']
+                        and all(math.isfinite(fund[k]) for k in ('x', 'y', 'z', 'zuerst', 'zuletzt', 'gesehen'))):
+                    raise ValueError('unvollstaendiger Fund')
+            self.boden_z = float(daten.get('boden_z', self.boden_z))
+            return daten['funde']
+        except (ValueError, KeyError, TypeError) as fehler:
+            beiseite = datei.with_suffix('.defekt')
+            os.replace(datei, beiseite)             # nicht ueberschreiben, vielleicht laesst sie sich retten
+            self.hinweis = f'Fundbuch nicht lesbar ({fehler}), beiseitegelegt als {beiseite.name}'
+            return []
+
+    def speichern(self) -> None:
+        datei = self._datei()
+        if datei is None:
+            return
+        datei.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        daneben = datei.with_suffix('.neu')
+        daneben.write_text(json.dumps({'fassung': 1, 'karte': self.karte, 'name': self.karte_name, 'raeume': self.raeume,
+                                       'boden_z': self.boden_z, 'funde': self._funde}, ensure_ascii=False), encoding='utf-8')
+        os.replace(daneben, datei)
+
+    # ------------------------------------------------------------ Eintragen
+
+    def bild(self, sichtungen: Iterable[Sichtung], zeit: float) -> int:
+        """Alles eintragen, was auf einem Bild zu sehen war. Je Bild und Fund zaehlt nur die sicherste Sichtung."""
+        if self.karte is None:
+            raise ValueError('ohne Karte kein Fund')
+        schon = set()
+        for gegenstand, x, y, z, sicherheit in sorted(sichtungen, key=lambda s: -s[4]):
+            if not all(map(math.isfinite, (x, y, z))):
+                continue
+            fund = self._derselbe(gegenstand, x, y, z)
+            if fund is None:
+                fund = {'nr': 1 + max((f['nr'] for f in self._funde), default=0), 'gegenstand': gegenstand,
+                        'zuerst': zeit, 'gesehen': 0, 'orte': []}
+                self._funde.append(fund)
+            if fund['nr'] in schon:
+                continue
+            schon.add(fund['nr'])
+            fund['orte'] = (fund['orte'] + [[round(x, 3), round(y, 3), round(z, 3)]])[-self.LETZTE:]
+            fund['x'], fund['y'], fund['z'] = (median(o[i] for o in fund['orte']) for i in range(3))
+            fund.update(zuletzt=zeit, gesehen=fund['gesehen'] + 1, sicherheit=round(sicherheit, 3))
+        self._funde = [f for f in self._funde if f['gesehen'] >= self.NOETIG or zeit - f['zuletzt'] <= self.VERDACHT_S]
+        if len(self._funde) > self.HOECHSTENS:
+            self._funde = sorted(self._funde, key=lambda f: f['zuletzt'])[-self.HOECHSTENS:]
+        return len(schon)
+
+    def _derselbe(self, gegenstand: str, x: float, y: float, z: float) -> Optional[dict]:
+        nah = [(math.hypot(x - f['x'], y - f['y']), f) for f in self._funde
+               if f['gegenstand'] == gegenstand and abs(z - f['z']) <= self.GLEICH_HOCH_M]
+        nah = [e for e in nah if e[0] <= self.GLEICH_M]
+        return min(nah, key=lambda e: e[0])[1] if nah else None
+
+    def vergessen(self, nr: Optional[int] = None) -> int:
+        """Einen Fund streichen, ohne Nummer alle dieser Karte."""
+        vorher = len(self._funde)
+        self._funde = [] if nr is None else [f for f in self._funde if f['nr'] != nr]
+        return vorher - len(self._funde)
+
+    # ------------------------------------------------------------ Lesen
+
+    def funde(self, gegenstand: Optional[str] = None) -> List[dict]:
+        """Bestaetigte Funde, der juengste zuerst, mit Raum und Hoehe ueber dem Boden."""
+        gut = [f for f in self._funde if f['gesehen'] >= self.NOETIG and gegenstand in (None, f['gegenstand'])]
+        ausgabe = []
+        for f in sorted(gut, key=lambda f: -f['zuletzt']):
+            raum = raum_bei(f['x'], f['y'], self.raeume)
+            ausgabe.append({**{k: f[k] for k in ('nr', 'gegenstand', 'x', 'y', 'z', 'zuerst', 'zuletzt', 'gesehen',
+                                                 'sicherheit')},
+                            'hoehe': round(f['z'] - self.boden_z, 3), 'letzter_ort': f['orte'][-1],
+                            'raum': raum['name'] if raum else None,
+                            'raum_id': raum['id'] if raum else None})
+        return ausgabe
+
+    def meldung(self, zeit: float, standort: str = '') -> Dict[str, object]:
+        """Inhalt von ``/ki_sehen/funde_json``. ``standort`` leer: Der Roboter weiss, wo er ist."""
+        return {'fassung': 1, 'zeit': zeit, 'standort_sicher': not standort, 'standort_grund': standort,
+                'karte': None if self.karte is None else {'fingerabdruck': self.karte, 'name': self.karte_name},
+                'funde': self.funde()}

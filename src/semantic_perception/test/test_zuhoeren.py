@@ -124,9 +124,23 @@ class Regel(unittest.TestCase):
         self.assertFalse(z.paar(5.0, 6.0), 'jedes Bild nur einmal')
         self.assertTrue(z.takt(10.9))
         self.assertFalse(z.takt(11.0))
-        self.assertEqual(z.fertig(11.0), '10 s zugehoert, 1 Bildpaare ausgewertet, laengste Luecke 4.1 s, '
+        self.assertEqual(z.fertig(11.0), '10 s zugehoert, 1 Bildpaare ausgewertet (erstes nach 4.1 s), laengste Luecke 4.1 s, '
                                          '0-mal weggehoert')
         self.assertIsNone(z.fertig(11.2), 'nur einmal melden')
+
+    def test_in_der_fahrt_still_und_danach_weiter(self):
+        z = Zuhoeren(halten_s=100.0)
+        z.anfrage(0.0)
+        self.assertFalse(z.takt(0.0, darf=False))
+        self.assertTrue(z.takt(20.0))
+        z.paar(1.0, 21.0)
+        self.assertFalse(z.takt(22.0, darf=False))
+        self.assertFalse(z.takt(60.0, darf=False))
+        self.assertTrue(z.takt(60.2), 'gleich nach dem Anhalten')
+        z.paar(2.0, 61.0)
+        self.assertTrue(z.takt(69.9))
+        self.assertLess(z.luecke, 1.5, 'die Fahrt zaehlt nicht als Luecke')
+        self.assertEqual(z.pausen, 0)
 
     def test_verzug_zaehlt_gegen_das_puenktlichste_bild(self):
         z = Zuhoeren(verzug_s=2.0, pause_s=2.0)

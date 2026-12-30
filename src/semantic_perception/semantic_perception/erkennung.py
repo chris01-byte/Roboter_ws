@@ -98,6 +98,25 @@ def bester_treffer(treffer: Iterable[Treffer], gruppe: str) -> Optional[Tuple[Ra
     return bester
 
 
+def alle_treffer(treffer: Iterable[Treffer], gruppe: str, doppelt_ab: float = 0.5) -> List[Tuple[Rahmen, float]]:
+    """Alle Treffer der Gruppe, der staerkste zuerst; stark ueberdeckte Rahmen zaehlen als derselbe Gegenstand."""
+    gesucht = {w.casefold() for w in prompt_gruppe(gruppe)}
+    offen = sorted(((tuple(float(v) for v in rahmen), float(wert)) for wort, wert, rahmen in treffer
+                    if str(wort).strip().casefold() in gesucht), key=lambda t: -t[1])
+    behalten: List[Tuple[Rahmen, float]] = []
+    for rahmen, wert in offen:
+        if all(ueberdeckung(rahmen, anderer) < doppelt_ab for anderer, _ in behalten):
+            behalten.append((rahmen, wert))
+    return behalten
+
+
+def ueberdeckung(a: Rahmen, b: Rahmen) -> float:
+    """Gemeinsame Flaeche, geteilt durch die kleinere der beiden: Eine Tasse im groesseren Rahmen zaehlt mit."""
+    breite, hoehe = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    kleiner = min((r[2] - r[0]) * (r[3] - r[1]) for r in (a, b))
+    return breite * hoehe / kleiner if breite > 0 and hoehe > 0 and kleiner > 0 else 0.0
+
+
 # ---------------------------------------------------------------- Tiefe
 
 def flaechen_tiefe(tiefe, rahmen: Rahmen, anteil: float = 0.5, perzentil: float = 25.0,

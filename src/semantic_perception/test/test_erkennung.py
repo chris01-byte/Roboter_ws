@@ -254,5 +254,15 @@ class Erkenner(unittest.TestCase):
             e.GroundingErkenner('x/y', [], 0.3)
 
 
+class AlleTreffer(unittest.TestCase):
+    def test_jeder_gegenstand_einmal(self):
+        from semantic_perception.erkennung import alle_treffer
+        treffer = [('cup', 0.6, (10, 10, 50, 50)), ('mug', 0.7, (12, 11, 49, 52)), ('mug', 0.5, (100, 10, 140, 50)),
+                   ('bottle', 0.9, (10, 10, 50, 50)), ('cup', 0.4, (0, 0, 60, 90))]
+        self.assertEqual(alle_treffer(treffer, 'cup|mug'),
+                         [((12.0, 11.0, 49.0, 52.0), 0.7), ((100.0, 10.0, 140.0, 50.0), 0.5)])
+        self.assertEqual(alle_treffer([], 'cup'), [])
+
+
 if __name__ == '__main__':
     unittest.main()

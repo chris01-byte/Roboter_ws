@@ -6,6 +6,7 @@ die wenigen ROS-Module nachgebaut, die das Laden des Knotenmoduls braucht;
 die Tests rufen die Methoden ohne laufenden Knoten auf.
 """
 from collections import deque
+import json
 from pathlib import Path
 import sys
 import types
@@ -44,6 +45,7 @@ def _ros_nachbauen():
                   spin=lambda *a, **k: None)
     rclpy.node = modul('rclpy.node', Node=_Leer)
     rclpy.duration = modul('rclpy.duration', Duration=_Leer)
+    rclpy.time = modul('rclpy.time', Time=_Leer)
     rclpy.qos = modul('rclpy.qos', QoSHistoryPolicy=_Leer, QoSProfile=_Leer,
                       QoSDurabilityPolicy=_Leer, QoSReliabilityPolicy=_Leer)
     modul('sensor_msgs')
@@ -68,6 +70,7 @@ import yaml  # noqa: E402
 
 from semantic_perception import semantic_perception_node as knoten  # noqa: E402
 from semantic_perception.semantic_perception_node import SemanticPerception  # noqa: E402
+from semantic_perception.fundbuch import Fundbuch, Standort  # noqa: E402
 from semantic_perception.zuhoeren import Zuhoeren  # noqa: E402
 
 PAKET = Path(__file__).resolve().parents[1]
@@ -266,13 +269,14 @@ class NurZuhoerenBeiSuche(unittest.TestCase):
         self.addCleanup(pose.stop)
         self.abos, logger = [], _Logger()
         self.n = n = SimpleNamespace(
-            _zuhoeren=Zuhoeren(), _bild_abos=[], _image_frames=deque(maxlen=60), _depth_frames=deque(maxlen=60),
+            _fundbuch=None, _zuhoeren=Zuhoeren(), _bild_abos=[], _image_frames=deque(maxlen=60), _depth_frames=deque(maxlen=60),
             _compressed_input=True, _rgb_topic='/farbe', _depth_topic='/tiefe', _caminfo_topic='/kenndaten',
-            _sensor_qos='best effort', _on_image=None, _on_depth=None, _on_caminfo=None, _global_frame='base_link',
+            _sensor_qos='best effort', _bild_qos='nachfordern', _on_image=None, _on_depth=None, _on_caminfo=None, _global_frame='base_link',
             _live_fallback=False, _recall=lambda klasse: None, get_logger=lambda: logger, logger=logger,
             _last_image=None, _last_image_received_s=0.0, _max_input_age_s=10.0, _max_rgb_depth_skew_s=0.2,
             _ensure_model=lambda: SimpleNamespace(erkenne=lambda bild: [bild]), _backend='grounding',
-            create_subscription=lambda typ, thema, rueckruf, qos: self.abos.append(thema) or thema)
+            create_subscription=lambda typ, thema, rueckruf, qos: self.abos.append(thema) or self.qos.append(qos) or thema)
+        self.qos = []
         n.destroy_subscription = self.abos.remove
         n._rgb_array = lambda: n._last_image.name
         for name in ('_bilder_abonnieren', '_zuhoer_takt', '_bild_merken', '_refresh_input_pair', '_input_is_fresh',
@@ -293,6 +297,7 @@ class NurZuhoerenBeiSuche(unittest.TestCase):
         self.frage()
         self.n._zuhoer_takt()
         self.assertEqual(self.abos, ['/farbe', '/tiefe', '/kenndaten'])
+        self.assertEqual(self.qos, ['nachfordern', 'nachfordern', 'best effort'], 'die Kenndaten passen zu jeder Kamera')
         self.jetzt += 9.0
         self.frage()
         self.bild('farbe', 50)
@@ -334,6 +339,165 @@ class NurZuhoerenBeiSuche(unittest.TestCase):
         self.assertEqual(self.n._predict_current_image(), ['farbe 50'])
         produktiv = yaml.safe_load((PAKET / 'config' / 'semantic_perception_params.yaml').read_text(encoding='utf-8'))
         self.assertNotIn('listen_on_demand', produktiv['semantic_perception']['ros__parameters'])
+
+
+class FundeAufDerKarte(unittest.TestCase):
+    """``find_log`` (S-3b): Was darf ins Fundbuch, wann hoert er zu, und was antwortet der Dienst?"""
+
+    KARTE = 'a' * 64
+    TASSE = ('mug', 0.7, (200, 300, 240, 340))
+
+    def setUp(self):
+        for name, ersatz in (('PoseStamped', lambda: SimpleNamespace(
+                header=SimpleNamespace(frame_id='', stamp=None), pose=SimpleNamespace(
+                    position=SimpleNamespace(), orientation=SimpleNamespace()))),
+                             ('Time', lambda nanoseconds: SimpleNamespace(ns=nanoseconds, to_msg=lambda: nanoseconds)),
+                             ('String', lambda data: SimpleNamespace(data=data)),
+                             ('time', SimpleNamespace(time=lambda: self.jetzt, monotonic=lambda: self.jetzt))):
+            flicken = mock.patch.object(knoten, name, ersatz)
+            flicken.start()
+            self.addCleanup(flicken.stop)
+        self.jetzt, self.lage, self.gesendet, self.abos, logger = 5000.0, lambda t: (1.0, 0.0), [], [], _Logger()
+
+        def tf(ziel, quelle, zeit):
+            if zeit.ns > self.stempel.sec * 10**9 + 7:
+                raise RuntimeError('in der Zukunft')
+            x, w = self.lage(zeit.ns / 1e9)
+            return SimpleNamespace(transform=SimpleNamespace(
+                translation=SimpleNamespace(x=x, y=2.0), rotation=SimpleNamespace(x=0.0, y=0.0, z=w, w=(1 - w * w) ** 0.5)))
+        self.stempel = SimpleNamespace(sec=1798673100, nanosec=0)      # echte Groesse: Als Kommazahl fehlen die Nanosekunden
+        self.n = n = SimpleNamespace(
+            _fundbuch=Fundbuch(), _standort=Standort(), _fund_meldung=None, _fund_neu=True, _fund_gewarnt=-60.0,
+            _zuhoeren=Zuhoeren(), _bild_abos=[], _image_frames=deque(), _depth_frames=deque(),
+            _global_frame='map', _robot_frame='base_link', _backend='grounding', _live_fallback=True,
+            _tf_buffer=SimpleNamespace(lookup_transform=tf, get_latest_common_time=lambda *_: SimpleNamespace(
+                nanoseconds=self.stempel.sec * 10**9 + 7)),
+            _class_queries=['Tasse', 'Flasche'], _last_depth=SimpleNamespace(header=SimpleNamespace(stamp=self.stempel)),
+            get_logger=lambda: logger, logger=logger, _camera_info=SimpleNamespace(k=[500.0]),
+            _model_prompt_for_class={'Tasse': 'cup|mug', 'Flasche': 'bottle'}.get,
+            _funde_pub=SimpleNamespace(publish=lambda m: self.gesendet.append(json.loads(m.data))),
+            _bilder_abonnieren=lambda: self.abos.append(1) or n._bild_abos.append('bilder'),
+            destroy_subscription=lambda _: self.abos.pop(),
+            _pixel_to_3d=lambda u, v, rect: SimpleNamespace(header=knoten.PointStamped().header, point=SimpleNamespace(x=u / 100, y=v / 100, z=1.0)),
+            _to_global=lambda p: SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=p.point.x, y=p.point.y, z=0.8))))
+        for name in ('_on_standort', '_on_raeume', '_hindernis_jetzt', '_bewegung', '_fund_hindernis', '_ort_auf_karte',
+                     '_funde_eintragen', '_funde_melden', '_fund_als_pose', '_zuhoer_takt', '_canonical_class', '_recall',
+                     '_on_get_object_pose'):
+            setattr(n, name, types.MethodType(getattr(SemanticPerception, name), n))
+        n._detect = lambda query: self.fail('ungepruefter Treffer als Fund')
+
+    def standort(self, zeit, bereit=True, karte=KARTE):
+        self.n._on_standort(SimpleNamespace(data=json.dumps(
+            {'time': zeit, 'ready': bereit, 'map_fingerprint': karte, 'reasons': ['Stelle nicht eindeutig']})))
+
+    def raeume(self, karte=KARTE):
+        self.n._on_raeume(SimpleNamespace(data=json.dumps({'semantic_map': {
+            'map_ref': {'name': 'wohnung', 'fingerprint': karte}, 'rooms': [{'id': 'k', 'name': 'Kueche', 'polygon': [
+                {'x': 0, 'y': 0}, {'x': 9, 'y': 0}, {'x': 9, 'y': 9}, {'x': 0, 'y': 9}]}]}})))
+
+    def weiter(self):
+        """Eine Sekunde vergeht, die Fahrsoftware meldet ihren Standort, der Knoten tut seinen Takt."""
+        self.stempel.sec += 1
+        self.jetzt += 1.0
+        self.standort(float(self.stempel.sec))
+        self.n._zuhoer_takt()
+
+    def bild(self, *rahmen):
+        self.weiter()
+        self.n._funde_eintragen(list(rahmen))
+
+    def grund(self):
+        return self.gesendet[-1]['standort_grund']
+
+    def frage(self):
+        return self.n._on_get_object_pose(SimpleNamespace(class_name='Tasse'), SimpleNamespace())
+
+    def test_drei_bilder_ein_fund_mit_raum(self):
+        self.raeume()
+        for _ in range(3):
+            self.bild(self.TASSE, ('cup', 0.6, (201, 301, 239, 345)), ('mug', 0.5, (400, 300, 440, 340)),
+                      ('bottle', 0.9, (600, 300, 640, 340)))
+        self.assertEqual(sorted((f['gegenstand'], f['raum'], f['gesehen']) for f in self.gesendet[-1]['funde']),
+                         [('Flasche', 'Kueche', 3), ('Tasse', 'Kueche', 3), ('Tasse', 'Kueche', 3)])
+        antwort = self.frage()
+        self.assertTrue(antwort.found)
+        self.assertEqual((antwort.pose.header.frame_id, antwort.pose.header.stamp), ('map', 5003 * 10**9))
+        texte = ' '.join(t for _, t in self.n.logger.meldungen)
+        self.assertIn('Fund 1: ', texte)
+        self.assertNotRegex(texte, r'\(-?\d+\.\d+, ', 'keine Orte der Wohnung im Protokoll')
+        tasse = min(self.n._fundbuch.funde('Tasse'), key=lambda f: f['x'])
+        self.assertAlmostEqual(((tasse['x'] - 2.2) ** 2 + (tasse['y'] - 3.2) ** 2) ** 0.5, 0.04, places=3,
+                               msg='eine halbe Breite hinter der Vorderseite (40 Pixel, 1 m, f 500)')
+
+    def test_was_nicht_zaehlt(self):
+        self.bild(self.TASSE)
+        self.assertEqual(self.grund(), 'noch keine Karte mit Raeumen empfangen')
+        self.raeume('b' * 64)
+        self.bild(self.TASSE)
+        self.assertIn('nicht zur selben Karte', self.grund())
+        self.raeume()
+        for lage in (lambda t: (1.0 + 0.05 * t, 0.0), lambda t: (1.0, 0.05 * (t % 2))):
+            self.lage = lage
+            self.bild(self.TASSE)
+            self.assertEqual(self.grund(), 'Amadeus bewegt sich')
+
+        def keine(t):
+            raise RuntimeError('extrapolation')
+        self.lage = keine
+        self.bild(self.TASSE)
+        self.assertEqual(self.grund(), 'Lage des Roboters auf der Karte fehlt')
+        self.lage = lambda t: (1.0, 0.0)
+        self.weiter()
+        self.standort(self.stempel.sec + 0.2, bereit=False)
+        self.n._funde_eintragen([self.TASSE])
+        self.assertIn('Stelle nicht eindeutig', self.grund())
+        self.weiter()
+        self.stempel.sec -= 1
+        self.n._funde_eintragen([self.TASSE])
+        self.assertEqual(self.grund(), 'das Bild ist aelter als der sichere Standort')
+        self.stempel.sec += 1
+        self.assertEqual(self.n._fundbuch._funde, [], 'nichts davon ist eingetragen')
+        self.assertFalse(self.frage().found)
+        self.bild(self.TASSE)
+        self.assertEqual((self.grund(), self.n._fundbuch._funde[0]['gesehen']), ('', 1))
+
+    def test_kamera_nur_im_stand_und_bei_sicherem_standort(self):
+        self.raeume()
+        self.weiter()
+        self.assertEqual(self.abos, [], 'niemand sucht')
+        self.frage()
+        self.weiter()
+        self.assertEqual(self.abos, [1])
+        self.lage = lambda t: (1.0 + 0.05 * t, 0.0)
+        self.weiter()
+        self.assertEqual((self.abos, self.n._bild_abos), ([], []), 'in der Fahrt still')
+        self.lage = lambda t: (1.0, 0.0)
+        self.weiter()
+        self.assertEqual(self.abos, [1], 'nach dem Anhalten weiter')
+        self.jetzt += 4.0
+        self.n._zuhoer_takt()
+        self.assertEqual((self.abos, self.grund()), ([], 'keine frische Meldung zum Standort'))
+
+    def test_gleiches_nicht_zweimal_melden_und_selten_warnen(self):
+        self.raeume()
+        self.weiter()
+        vorher = len(self.gesendet)
+        for i in range(5):
+            self.raeume()
+            self.weiter()
+        self.assertEqual(len(self.gesendet), vorher)
+        for i in range(20):
+            self.jetzt += 0.2
+            self.n._on_standort(SimpleNamespace(data=json.dumps({'time': 1.0, 'ready': False, 'reasons': [f'Abstand 1,{i}']})))
+            self.n._zuhoer_takt()
+        self.assertEqual(self.gesendet[-1]['standort_grund'], 'Standort nicht sicher (Abstand 1,19)')
+        self.assertEqual(sum('kein Fund moeglich' in t for _, t in self.n.logger.meldungen), 1)
+
+    def test_parameterdatei_aendert_nur_die_karte(self):
+        daten = yaml.safe_load((PAKET / 'config' / 'semantic_perception_karte_params.yaml').read_text(encoding='utf-8'))
+        self.assertEqual(daten['/**']['ros__parameters'], {
+            'global_frame': 'map', 'find_log': True, 'find_log_directory': '~/.local/share/amadeus/funde',
+            'robot_frame_height_m': 0.09})
 
 
 class ParameterS2(unittest.TestCase):

@@ -39,6 +39,7 @@ class Zuhoeren:
         self._zuletzt = 0.0
         self.paare = self.pausen = 0
         self.luecke = 0.0
+        self.erstes: Optional[float] = None     # so lange dauerte es bis zum ersten Paar
 
     def anfrage(self, jetzt: float) -> None:
         """Jemand sucht. Ab jetzt noch ``halten_s`` lang zuhoeren."""
@@ -61,13 +62,21 @@ class Zuhoeren:
             return False
         self._letztes = aufnahme
         self.paare += 1
+        if self.erstes is None and self._seit is not None:
+            self.erstes = jetzt - self._seit
         self.luecke = max(self.luecke, jetzt - self._zuletzt)
         self._zuletzt = jetzt
         return True
 
-    def takt(self, jetzt: float) -> bool:
-        """Regelmaessig aufrufen: Soll der Sucher gerade zuhoeren?"""
-        if self.an:
+    def takt(self, jetzt: float, darf: bool = True) -> bool:
+        """Regelmaessig aufrufen: Soll der Sucher gerade zuhoeren?
+
+        ``darf`` falsch: Ein Bild waere jetzt nichts wert, etwa in der Fahrt.
+        """
+        if not darf:
+            self.an = False
+            self._zuletzt = jetzt
+        elif self.an:
             still = jetzt - max(self._zuletzt, self._an_seit) > self.stille_s
             if jetzt >= self._bis:
                 self.an = False
@@ -86,7 +95,8 @@ class Zuhoeren:
         """Nach dem Ende einer Suche einmal: eine Zeile fuer das Protokoll."""
         if self.an or self._seit is None or jetzt < self._bis:
             return None
-        text = (f'{self._bis - self._seit:.0f} s zugehoert, {self.paare} Bildpaare ausgewertet, '
+        erstes = 'keins' if self.erstes is None else f'nach {self.erstes:.1f} s'
+        text = (f'{self._bis - self._seit:.0f} s zugehoert, {self.paare} Bildpaare ausgewertet (erstes {erstes}), '
                 f'laengste Luecke {self.luecke:.1f} s, {self.pausen}-mal weggehoert')
         self._neue_suche()
         return text

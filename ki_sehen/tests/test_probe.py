@@ -1,6 +1,7 @@
 """Die nachgestellte Kamera: Aus ihrem Bild kommt der wahre Ort der Tasse zurück."""
 import math
 import unittest
+from pathlib import Path
 
 from hilfe import probe_kamera
 
@@ -34,6 +35,27 @@ class NachgestellteKamera(unittest.TestCase):
                 fx, fy = abstand * math.cos(r), abstand * math.sin(r) + marke * k.MARKEN
                 self.assertAlmostEqual(x, k.FRONT_X + fx * math.cos(d) + fy * math.sin(d), delta=0.02)
                 self.assertAlmostEqual(y, -fx * math.sin(d) + fy * math.cos(d), delta=0.02)
+
+    def test_von_ueberall_derselbe_ort_auf_der_karte(self):
+        """Die nachgestellte Fahrsoftware (welt.py) und die Kamera beschreiben dieselbe Welt."""
+        import importlib.util
+        lader = importlib.util.spec_from_file_location('welt', Path(self.k.__file__).with_name('welt.py'))
+        welt = importlib.util.module_from_spec(lader)
+        lader.loader.exec_module(welt)
+        k = self.k
+        wahr = welt.tasse_auf_karte(0, k.MARKEN, k.RADIUS)
+        for abstand, schraeg, richtung in ((1.8, 0, 0), (2.4, 30, 28), (2.0, -35, -40)):
+            with self.subTest(richtung=richtung):
+                s = {'szene': 'tisch', 'abstand': abstand, 'marke': 0, 'schraeg_grad': schraeg, 'richtung_grad': richtung,
+                     'neigung_grad': 19.0}
+                tiefe, farbe = k.szene(s)
+                vs, us = np.where((farbe[:, :, 2] > 170) & (farbe[:, :, 1] < 60))
+                u, v, z, t = (us.min() + us.max()) / 2, (vs.min() + vs.max()) / 2, np.percentile(tiefe[vs, us], 10), math.radians(19)
+                x = k.KAMERA_X + (z + k.RADIUS) * math.cos(t) - (v - k.CY) * z / k.FX * math.sin(t)
+                ort = welt.verketten(welt.verketten(welt.TISCH_AUF_KARTE, welt.roboter_am_tisch(s, k.FRONT_X)),
+                                     (x, -(u - k.CX) * z / k.FX, 0.0))
+                self.assertLess(math.dist(ort[:2], wahr), 0.03)
+        self.assertIn('"name": "Labor"', welt.raeume_status())
 
     def test_rechte_kamera_sieht_dieselbe_szene_von_nebenan(self):
         """Der Bildpunkt der Tasse ist dort ein anderer; an der alten Stelle liegt fremde Tiefe."""

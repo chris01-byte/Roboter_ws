@@ -57,6 +57,7 @@ jobs:
           python -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_erkennung.py -v
           python -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_knoten_s2.py -v
           python -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_zuhoeren.py -v
+          python -m unittest discover -s src/semantic_perception/test -t src/semantic_perception -p test_fundbuch.py -v
       - name: Beispiel mit der Attrappe (Auskunft, kein Kriterium)
         env:
           PYTHONDONTWRITEBYTECODE: "1"

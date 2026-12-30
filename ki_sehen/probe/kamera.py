@@ -111,7 +111,6 @@ def main():
     from rclpy.duration import Duration
     from rclpy.executors import ExternalShutdownException
     from rclpy.node import Node
-    from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 
     class Kamera(Node):
@@ -121,8 +120,8 @@ def main():
             self.bilder = {(linse, art): self.create_publisher(typ, f'/oak/{linse}/image_raw{ende}', 10)
                            for linse in ('rgb', 'stereo')
                            for art, typ, ende in (('roh', Image, ''), ('klein', CompressedImage, '/compressed'))}
-            self.angaben = self.create_publisher(CameraInfo, '/oak/rgb/camera_info', qos_profile_sensor_data)
-            self.angaben_tiefe = self.create_publisher(CameraInfo, '/oak/stereo/camera_info', qos_profile_sensor_data)
+            self.angaben = self.create_publisher(CameraInfo, '/oak/rgb/camera_info', 10)      # wie der Treiber
+            self.angaben_tiefe = self.create_publisher(CameraInfo, '/oak/stereo/camera_info', 10)
             self.create_timer(0.2, self.senden)
 
         def kopf(self, nachricht, stempel, linse='rgb'):
@@ -177,6 +176,9 @@ def main():
         rclpy.spin(knoten)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except Exception:
+        if rclpy.ok():                                      # sonst traf das Beenden mitten ins Senden
+            raise
 
 
 if __name__ == '__main__':
