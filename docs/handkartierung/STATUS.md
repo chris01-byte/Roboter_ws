@@ -11,13 +11,17 @@ drei angekommen, ohne Hilfe. Kein Auftrag, die Software bleibt eingefroren (KONZ
   bestanden.
 - **Grenze:** Zwei Durchfahrten durch die Küchentür belegen noch keine Zuverlässigkeit.
 - **Stand am Roboter ist jetzt K-7** (`k7.env`), der Weg zurück `k6x.env`.
-- **Die Fahrsoftware kommt damit auf `main`** (31.12.2026, Christopher: „ja auf main“; Pull Request
-  108, als Merge-Commit und mit grünen Prüfungen). Am Roboter ändert das nichts. Der Zweig
+- **Die Fahrsoftware ist auf `main`** (31.12.2026, Christopher: „ja auf main“; Pull Request 108 als
+  Merge-Commit `3f7b51e1`, vorher alle Prüfungen grün). Am Roboter ändert das nichts. Der Zweig
   `claude/blissful-pasteur-s1eivj` bleibt bestehen; der Jetson holt weiter von dort.
 - **Als Nächstes** (Plan vom 26.12.2026): `claude/ki-auftraege` und `claude/oak-gegenstaende` nach
   `main`, jeder erst nach eigenem Ja von Christopher.
 - **Offen, nur lesend am Jetson:** Messfehler des Lasers zählen (Bitte der HomeMY-Fahrsimulation,
-  unten) und zwei Stellen aus Fahrt 2 ansehen, an denen der Laser kurz etwas Fremdes sah.
+  unten) und zwei Stellen aus Fahrt 2 ansehen, an denen der Laser kurz etwas Fremdes sah. Das
+  Programm dafür liegt fertig im [Archiv](archiv/20261231-k7-kuechentuer-rampe/laser_nachlese.py);
+  es braucht nur die Aufzeichnung von K-7, keinen Start. **Für HomeMY wichtig:** Seine Zählregel
+  hält auch Türlaibungen und Stufen für Messfehler. Im erfundenen Raum ganz ohne Messfehler
+  zählte sie 5 %, in unserer Simulation 41 %; das Programm nennt darum beide Zahlen.
 
 **27.12.2026: Gemessen: Ohne Signal drehen die Motoren weiter. K-7 bleibt startbereit.**
 - Christopher hat für HomeMY einen Motor derselben Baureihe am Tisch gemessen (KONZEPT 10.50): Mit

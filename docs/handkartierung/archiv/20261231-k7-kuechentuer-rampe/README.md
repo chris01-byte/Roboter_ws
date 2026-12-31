@@ -46,3 +46,9 @@ Klemmen 0, „collision ahead“ 0, Freigabe des Standorts entzogen 0.
 - 14:13:30 „Nein, keine Hilfe“
 
 Ob die Rampe danach noch fest lag, ist nicht beantwortet.
+
+## Nachlese (nur lesend, noch nicht ausgeführt)
+
+`laser_nachlese.py` zählt aus der Aufzeichnung dieses Laufs die Messfehler des Lasers und zeigt,
+was in Fahrt 2 an der Wohnzimmertür und links neben Amadeus war (Mensch oder Messfehler). Es
+startet nichts und gibt nur Zahlen aus.
