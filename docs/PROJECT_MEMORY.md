@@ -3519,3 +3519,6 @@ Zwei Lehren: (1) **Ein Stück Gummi mit Rampe brachte an der Schwelle mehr als j
 seitlich 0,5 statt 2,2 cm, die Räder 5 statt 49 cm zu viel. Rutscht ein Rad, zuerst den Boden
 ansehen, dann den Code. (2) „Versatz“ in den Meldungen des Einparkens ist die Lage der gemessenen
 Türmitte gegen die Karte, nicht der Abstand von Amadeus zur Linie.
+Am selben Tag kommt die Fahrsoftware mit Pull Request 108 auf `main` (Christopher: „ja auf main“),
+als Merge-Commit; am Roboter ändert das nichts. **Diese Geschichte nie zusammenfassen oder
+umschreiben:** Tests und Unterlagen verweisen auf einzelne Commits.

@@ -11,8 +11,11 @@ drei angekommen, ohne Hilfe. Kein Auftrag, die Software bleibt eingefroren (KONZ
   bestanden.
 - **Grenze:** Zwei Durchfahrten durch die Küchentür belegen noch keine Zuverlässigkeit.
 - **Stand am Roboter ist jetzt K-7** (`k7.env`), der Weg zurück `k6x.env`.
-- **Als Nächstes, wenn Christopher es sagt:** Pull Request 108 nach `main` (Plan vom 26.12.2026),
-  als Merge-Commit und mit grünen Prüfungen; danach die beiden KI-Zweige.
+- **Die Fahrsoftware kommt damit auf `main`** (31.12.2026, Christopher: „ja auf main“; Pull Request
+  108, als Merge-Commit und mit grünen Prüfungen). Am Roboter ändert das nichts. Der Zweig
+  `claude/blissful-pasteur-s1eivj` bleibt bestehen; der Jetson holt weiter von dort.
+- **Als Nächstes** (Plan vom 26.12.2026): `claude/ki-auftraege` und `claude/oak-gegenstaende` nach
+  `main`, jeder erst nach eigenem Ja von Christopher.
 - **Offen, nur lesend am Jetson:** Messfehler des Lasers zählen (Bitte der HomeMY-Fahrsimulation,
   unten) und zwei Stellen aus Fahrt 2 ansehen, an denen der Laser kurz etwas Fremdes sah.
 

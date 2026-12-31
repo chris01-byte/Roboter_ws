@@ -4816,8 +4816,9 @@ nichts.
 - **Die Reihe ist beendet.** Christopher: „Wir können die Fahrt beenden ich bin voll und ganz
   zufrieden“. Die restlichen Durchfahrten bis dreißig fährt er nur mit einem neuen Auftrag.
 - **Das Einfrieren (10.47) gilt wieder,** ohne Auftrag und ohne Weiterentwicklung.
-- **Nächster Schritt nach dem Plan vom 26.12.2026:** Pull Request 108 kommt nach `main`, wenn
-  Christopher es sagt, als Merge-Commit und mit grünen Prüfungen; danach die beiden KI-Zweige.
+- **Auf `main`** (31.12.2026, Christopher: „ja auf main“): Pull Request 108 als Merge-Commit, nicht
+  als Squash. Sechs Tests der Startdateien und viele Verweise in den Unterlagen brauchen die
+  einzelnen Commits. Danach folgen die beiden KI-Zweige, jeder mit eigenem Ja.
 - **Vorgemerkt, nicht beauftragt:** am Jetson nur lesend die Messfehler des Lasers zählen und die
   zwei Stellen aus Fahrt 2 ansehen; Gummi mit Rampe auch an der Labortür; gerades Verschieben
   bemerken (10.50); ein Halt, der ohne Rechner wirkt (10.50).
