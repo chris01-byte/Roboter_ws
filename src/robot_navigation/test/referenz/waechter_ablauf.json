@@ -1,0 +1,2800 @@
+{
+ "schritte": [
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "start_ohne_eingaenge",
+   "status": {
+    "amcl_pose_age_seconds": null,
+    "amcl_pose_publishers": 0,
+    "covariance": null,
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "waiting",
+    "global_initialization_fingerprint": null,
+    "global_initialization_generation": 0,
+    "global_initialization_id": null,
+    "global_scan_match": {
+     "age_seconds": null,
+     "endpoint_within_0_15_m_ratio": null,
+     "error": "Vollscan-Status fehlt oder ist veraltet",
+     "required": true,
+     "score": null,
+     "score_ratio": null,
+     "verified": false
+    },
+    "map_fingerprint": null,
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Kartenmanager-Status fehlt oder ist veraltet",
+     "Semantik-Status fehlt oder ist veraltet",
+     "Metrische und semantische Karte stimmen nicht ueberein",
+     "Normalisierter LiDAR-Scan fehlt oder ist veraltet",
+     "AMCL braucht genau einen Pose-Publisher; gefunden: 0",
+     "Vollscan-Status fehlt oder ist veraltet",
+     "Globale AMCL-Initialisierung ist nicht abgeschlossen (waiting)",
+     "AMCL-Pose nach Vollscan-Initialisierung fehlt",
+     "Noch kein map->odom nach globaler Initialisierung"
+    ],
+    "scan_valid_rays": 0,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "eingaenge_ohne_amcl_sender",
+   "status": {
+    "amcl_pose_age_seconds": null,
+    "amcl_pose_publishers": 0,
+    "covariance": null,
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "waiting",
+    "global_initialization_fingerprint": null,
+    "global_initialization_generation": 0,
+    "global_initialization_id": null,
+    "global_scan_match": {
+     "age_seconds": null,
+     "endpoint_within_0_15_m_ratio": null,
+     "error": "Vollscan-Status fehlt oder ist veraltet",
+     "required": true,
+     "score": null,
+     "score_ratio": null,
+     "verified": false
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "AMCL braucht genau einen Pose-Publisher; gefunden: 0",
+     "Vollscan-Status fehlt oder ist veraltet",
+     "Globale AMCL-Initialisierung ist nicht abgeschlossen (waiting)",
+     "AMCL-Pose nach Vollscan-Initialisierung fehlt",
+     "Noch kein map->odom nach globaler Initialisierung"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [
+    [
+     "warn",
+     "Kartenfeste Vollscan-Initialisierung gestartet; AMCL erhaelt erst nach eindeutigem Treffer eine Startpose."
+    ]
+   ],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "vollscan_auftrag",
+   "status": {
+    "amcl_pose_age_seconds": null,
+    "amcl_pose_publishers": 1,
+    "covariance": null,
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "scan_matching",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": null,
+     "endpoint_within_0_15_m_ratio": null,
+     "error": "Vollscan-Status fehlt oder ist veraltet",
+     "required": true,
+     "score": null,
+     "score_ratio": null,
+     "verified": false
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Vollscan-Status fehlt oder ist veraltet",
+     "Globale AMCL-Initialisierung ist nicht abgeschlossen (scan_matching)",
+     "AMCL-Pose nach Vollscan-Initialisierung fehlt",
+     "Noch kein map->odom nach globaler Initialisierung"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "vollscan_sucht",
+   "status": {
+    "amcl_pose_age_seconds": null,
+    "amcl_pose_publishers": 1,
+    "covariance": null,
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "scan_matching",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": null,
+     "error": "Vollscan-Status bestaetigt den Zustand nicht mit ok=true",
+     "required": true,
+     "score": null,
+     "score_ratio": null,
+     "verified": false
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Vollscan-Status bestaetigt den Zustand nicht mit ok=true",
+     "Globale AMCL-Initialisierung ist nicht abgeschlossen (scan_matching)",
+     "AMCL-Pose nach Vollscan-Initialisierung fehlt",
+     "Noch kein map->odom nach globaler Initialisierung"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "treffer_ohne_amcl_pose",
+   "status": {
+    "amcl_pose_age_seconds": null,
+    "amcl_pose_publishers": 1,
+    "covariance": null,
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "scan_matching",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": "AMCL-Pose zur Bestaetigung des Vollscan-Treffers fehlt",
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": false
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "AMCL-Pose zur Bestaetigung des Vollscan-Treffers fehlt",
+     "Globale AMCL-Initialisierung ist nicht abgeschlossen (scan_matching)",
+     "AMCL-Pose nach Vollscan-Initialisierung fehlt",
+     "Noch kein map->odom nach globaler Initialisierung"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "amcl_zu_weit_vom_treffer",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "scan_matching",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": "AMCL ist 0.500 m vom Vollscan-Treffer entfernt",
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": false
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "AMCL ist 0.500 m vom Vollscan-Treffer entfernt",
+     "Globale AMCL-Initialisierung ist nicht abgeschlossen (scan_matching)",
+     "Noch kein map->odom nach globaler Initialisierung"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [
+    [
+     "warn",
+     "AMCL hat den eindeutigen globalen Vollscan-Treffer bestaetigt."
+    ]
+   ],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "amcl_bestaetigt_treffer",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch kein map->odom nach globaler Initialisierung"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_00",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 1,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch zu wenige map->odom-Messpunkte"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_01",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 2,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 0.2,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch zu wenige map->odom-Messpunkte"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_02",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 3,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 0.4,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch zu wenige map->odom-Messpunkte"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_03",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 4,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 0.6,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch zu wenige map->odom-Messpunkte"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_04",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 5,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 0.8,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch zu wenige map->odom-Messpunkte"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_05",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 6,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 1.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch zu wenige map->odom-Messpunkte"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_06",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 7,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 1.2,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch zu wenige map->odom-Messpunkte"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_07",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 8,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 1.4,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch zu wenige map->odom-Messpunkte"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_08",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 9,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 1.6,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Noch zu wenige map->odom-Messpunkte"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_09",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 10,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 1.8,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom ist noch nicht lange genug stabil"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_10",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 11,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 2.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom ist noch nicht lange genug stabil"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_11",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 12,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 2.2,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom ist noch nicht lange genug stabil"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_ruhig_12",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 13,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 2.4,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom ist noch nicht lange genug stabil"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [
+    [
+     "warn",
+     "Lokalisierung FREIGEGEBEN"
+    ]
+   ],
+   "ready_gesendet": [
+    true
+   ],
+   "schritt": "map_odom_ruhig_13",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 14,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 2.6,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": true,
+    "reasons": [],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "localized",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    true
+   ],
+   "schritt": "map_odom_ruhig_14",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "maintain",
+     "position_stddev_m": 0.3,
+     "yaw_stddev_deg": 15.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 15,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 2.8,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": true,
+    "reasons": [],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "localized",
+    "transform_stability_limits": {
+     "mode": "maintain",
+     "translation_m": 0.2,
+     "yaw_deg": 12.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    true
+   ],
+   "schritt": "map_odom_ruhig_15",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "maintain",
+     "position_stddev_m": 0.3,
+     "yaw_stddev_deg": 15.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": true,
+    "reasons": [],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "localized",
+    "transform_stability_limits": {
+     "mode": "maintain",
+     "translation_m": 0.2,
+     "yaw_deg": 12.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    true
+   ],
+   "schritt": "kovarianz_in_haltegrenze",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.25,
+     "y_stddev_m": 0.25,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "maintain",
+     "position_stddev_m": 0.3,
+     "yaw_stddev_deg": 15.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": true,
+    "reasons": [],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "localized",
+    "transform_stability_limits": {
+     "mode": "maintain",
+     "translation_m": 0.2,
+     "yaw_deg": 12.0
+    }
+   }
+  },
+  {
+   "log": [
+    [
+     "warn",
+     "Lokalisierung GESPERRT: AMCL-Positionsunsicherheit ist noch zu gross"
+    ]
+   ],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "kovarianz_zu_gross",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.35,
+     "y_stddev_m": 0.35,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "maintain",
+     "position_stddev_m": 0.3,
+     "yaw_stddev_deg": 15.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "AMCL-Positionsunsicherheit ist noch zu gross"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "maintain",
+     "translation_m": 0.2,
+     "yaw_deg": 12.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "kovarianz_ueber_erwerbsgrenze",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.25,
+     "y_stddev_m": 0.25,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "AMCL-Positionsunsicherheit ist noch zu gross"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [
+    [
+     "warn",
+     "Lokalisierung FREIGEGEBEN"
+    ]
+   ],
+   "ready_gesendet": [
+    true
+   ],
+   "schritt": "kovarianz_wieder_gut",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": true,
+    "reasons": [],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "localized",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [
+    [
+     "warn",
+     "Lokalisierung GESPERRT: map->odom korrigiert die Position noch zu stark"
+    ]
+   ],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_springt",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "maintain",
+     "position_stddev_m": 0.3,
+     "yaw_stddev_deg": 15.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "maintain",
+     "translation_m": 0.2,
+     "yaw_deg": 12.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_00",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_01",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_02",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_03",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_04",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_05",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_06",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_07",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_08",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_09",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_10",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_11",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_12",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "map_odom_wieder_ruhig_13",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.5,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "map->odom korrigiert die Position noch zu stark"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [
+    [
+     "warn",
+     "Lokalisierung FREIGEGEBEN"
+    ]
+   ],
+   "ready_gesendet": [
+    true
+   ],
+   "schritt": "map_odom_wieder_ruhig_14",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": true,
+    "reasons": [],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "localized",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    true
+   ],
+   "schritt": "map_odom_wieder_ruhig_15",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "maintain",
+     "position_stddev_m": 0.3,
+     "yaw_stddev_deg": 15.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": true,
+    "reasons": [],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "localized",
+    "transform_stability_limits": {
+     "mode": "maintain",
+     "translation_m": 0.2,
+     "yaw_deg": 12.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    true
+   ],
+   "schritt": "map_odom_ohne_neuen_stempel",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "maintain",
+     "position_stddev_m": 0.3,
+     "yaw_stddev_deg": 15.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 16,
+    "map_to_odom_stamp_age_seconds": -0.8,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": true,
+    "reasons": [],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "localized",
+    "transform_stability_limits": {
+     "mode": "maintain",
+     "translation_m": 0.2,
+     "yaw_deg": 12.0
+    }
+   }
+  },
+  {
+   "log": [
+    [
+     "warn",
+     "Lokalisierung GESPERRT: Normalisierter LiDAR-Scan fehlt oder ist veraltet"
+    ]
+   ],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "scan_veraltet",
+   "status": {
+    "amcl_pose_age_seconds": 1.0,
+    "amcl_pose_publishers": 1,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "maintain",
+     "position_stddev_m": 0.3,
+     "yaw_stddev_deg": 15.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 12,
+    "map_to_odom_stamp_age_seconds": 0.2,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Normalisierter LiDAR-Scan fehlt oder ist veraltet"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "maintain",
+     "translation_m": 0.2,
+     "yaw_deg": 12.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "zwei_amcl_sender",
+   "status": {
+    "amcl_pose_age_seconds": 0.0,
+    "amcl_pose_publishers": 2,
+    "covariance": {
+     "x_stddev_m": 0.05,
+     "y_stddev_m": 0.05,
+     "yaw_stddev_deg": 2.0
+    },
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "completed",
+    "global_initialization_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "global_initialization_generation": 1,
+    "global_initialization_id": "00000000000000000000000000000001",
+    "global_scan_match": {
+     "age_seconds": 0.0,
+     "endpoint_within_0_15_m_ratio": 0.97,
+     "error": null,
+     "required": true,
+     "score": 0.95,
+     "score_ratio": 1.3,
+     "verified": true
+    },
+    "map_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "map_to_odom_samples": 12,
+    "map_to_odom_stamp_age_seconds": -1.0,
+    "map_to_odom_window": {
+     "duration_seconds": 3.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "AMCL braucht genau einen Pose-Publisher; gefunden: 2"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "felder_nach_callback": {
+    "_global_fingerprint": null,
+    "_global_generation": 2,
+    "_global_initialization_id": null,
+    "_global_request_time": null,
+    "_global_scan_error": "Kartenwechsel verlangt neuen Vollscan-Abgleich",
+    "_global_scan_match": null,
+    "_global_scan_verified_id": null,
+    "_global_state": "waiting",
+    "_last_ready": false,
+    "_pose_error": "Kartenwechsel verlangt eine neue Vollscan-Startpose",
+    "_pose_quality": null,
+    "_pose_received": null,
+    "_pose_xy_yaw": null,
+    "_tf_error": "Kartenwechsel verlangt eine neue Vollscan-Startpose",
+    "_tf_samples": 0,
+    "_tf_stamp_age": null
+   },
+   "log": [
+    [
+     "warn",
+     "Kartenfeste Vollscan-Initialisierung gestartet; AMCL erhaelt erst nach eindeutigem Treffer eine Startpose."
+    ]
+   ],
+   "log_im_callback": [
+    [
+     "warn",
+     "Kartenfingerabdruck geaendert: globale AMCL-Initialisierung wird fail-closed wiederholt."
+    ]
+   ],
+   "ready_gesendet": [
+    false
+   ],
+   "ready_im_callback": [
+    false
+   ],
+   "schritt": "kartenwechsel",
+   "status": {
+    "amcl_pose_age_seconds": null,
+    "amcl_pose_publishers": 1,
+    "covariance": null,
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "scan_matching",
+    "global_initialization_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "global_initialization_generation": 3,
+    "global_initialization_id": "00000000000000000000000000000002",
+    "global_scan_match": {
+     "age_seconds": 0.2,
+     "endpoint_within_0_15_m_ratio": null,
+     "error": "Vollscan-Treffer gehoert nicht zur aktuellen Karte",
+     "required": true,
+     "score": null,
+     "score_ratio": null,
+     "verified": false
+    },
+    "map_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Vollscan-Treffer gehoert nicht zur aktuellen Karte",
+     "Globale AMCL-Initialisierung ist nicht abgeschlossen (scan_matching)",
+     "AMCL-Pose nach Vollscan-Initialisierung fehlt",
+     "Kartenwechsel verlangt eine neue Vollscan-Startpose"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "nach_kartenwechsel_neuer_auftrag",
+   "status": {
+    "amcl_pose_age_seconds": null,
+    "amcl_pose_publishers": 1,
+    "covariance": null,
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "scan_matching",
+    "global_initialization_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "global_initialization_generation": 3,
+    "global_initialization_id": "00000000000000000000000000000002",
+    "global_scan_match": {
+     "age_seconds": 0.4,
+     "endpoint_within_0_15_m_ratio": null,
+     "error": "Vollscan-Treffer gehoert nicht zur aktuellen Karte",
+     "required": true,
+     "score": null,
+     "score_ratio": null,
+     "verified": false
+    },
+    "map_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Vollscan-Treffer gehoert nicht zur aktuellen Karte",
+     "Globale AMCL-Initialisierung ist nicht abgeschlossen (scan_matching)",
+     "AMCL-Pose nach Vollscan-Initialisierung fehlt",
+     "Kartenwechsel verlangt eine neue Vollscan-Startpose"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  },
+  {
+   "log": [],
+   "ready_gesendet": [
+    false
+   ],
+   "schritt": "amcl_pose_falscher_frame",
+   "status": {
+    "amcl_pose_age_seconds": null,
+    "amcl_pose_publishers": 1,
+    "covariance": null,
+    "covariance_limits": {
+     "mode": "acquire",
+     "position_stddev_m": 0.2,
+     "yaw_stddev_deg": 10.0
+    },
+    "global_initialization": "scan_matching",
+    "global_initialization_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "global_initialization_generation": 3,
+    "global_initialization_id": "00000000000000000000000000000002",
+    "global_scan_match": {
+     "age_seconds": 0.6,
+     "endpoint_within_0_15_m_ratio": null,
+     "error": "Vollscan-Treffer gehoert nicht zur aktuellen Karte",
+     "required": true,
+     "score": null,
+     "score_ratio": null,
+     "verified": false
+    },
+    "map_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "map_to_odom_samples": 0,
+    "map_to_odom_stamp_age_seconds": null,
+    "map_to_odom_window": {
+     "duration_seconds": 0.0,
+     "translation_m": 0.0,
+     "yaw_deg": 0.0
+    },
+    "ready": false,
+    "reasons": [
+     "Vollscan-Treffer gehoert nicht zur aktuellen Karte",
+     "Globale AMCL-Initialisierung ist nicht abgeschlossen (scan_matching)",
+     "AMCL-Pose nach Vollscan-Initialisierung fehlt",
+     "Kartenwechsel verlangt eine neue Vollscan-Startpose"
+    ],
+    "scan_valid_rays": 1752,
+    "schema_version": 1,
+    "state": "converging",
+    "transform_stability_limits": {
+     "mode": "acquire",
+     "translation_m": 0.08,
+     "yaw_deg": 5.0
+    }
+   }
+  }
+ ],
+ "status_schluessel": [
+  "amcl_pose_age_seconds",
+  "amcl_pose_publishers",
+  "covariance",
+  "covariance.x_stddev_m",
+  "covariance.y_stddev_m",
+  "covariance.yaw_stddev_deg",
+  "covariance_limits",
+  "covariance_limits.mode",
+  "covariance_limits.position_stddev_m",
+  "covariance_limits.yaw_stddev_deg",
+  "global_initialization",
+  "global_initialization_fingerprint",
+  "global_initialization_generation",
+  "global_initialization_id",
+  "global_scan_match",
+  "global_scan_match.age_seconds",
+  "global_scan_match.endpoint_within_0_15_m_ratio",
+  "global_scan_match.error",
+  "global_scan_match.required",
+  "global_scan_match.score",
+  "global_scan_match.score_ratio",
+  "global_scan_match.verified",
+  "map_fingerprint",
+  "map_to_odom_samples",
+  "map_to_odom_stamp_age_seconds",
+  "map_to_odom_window",
+  "map_to_odom_window.duration_seconds",
+  "map_to_odom_window.translation_m",
+  "map_to_odom_window.yaw_deg",
+  "ready",
+  "reasons",
+  "scan_valid_rays",
+  "schema_version",
+  "state",
+  "transform_stability_limits",
+  "transform_stability_limits.mode",
+  "transform_stability_limits.translation_m",
+  "transform_stability_limits.yaw_deg"
+ ]
+}

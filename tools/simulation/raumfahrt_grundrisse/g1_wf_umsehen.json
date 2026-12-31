@@ -1,0 +1,91 @@
+{
+ "schema": 1,
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12, vor dem ersten Lauf dieser Liste festgelegt (Simulation Commit 34, Paket Wiederfinden, Stufe umsehen und Zusatz heck_bestaetigt; Entwurf Wiederfinden 2.6 bis 2.8, 3.3, 6.3 Zeilen wf_umsehen*, 6.4; Entscheidungen 3.3, 3.4, 3.9). Je Szenario genau ein Lauf in der Lauf-Liste; kein Lauf wird wiederholt, um eine Zahl zu erreichen. Ein Lauf mit Vorbedingung stapel_bereit false gilt als ungültig und wird genau einmal wiederholt, gekennzeichnet. Ziel des Versetzens nach fester Regel aus der Lagenschau, vor dem ersten Lauf ohne ROS gerechnet (Produktcode der Suche, Scan mit 1 cm Rauschen, je Blick 3 Scans): die erste Lage der Klasse umsehen_hilft mit freiem Drehbereich in der festen Reihenfolge von ort_ziehen, deren Ort an allen 12 Blickrichtungen frei ist, Freiraum der Karte ab 0,55 m (Ring 0,50 m in jeder Richtung frei), an der Blickrichtung der Lage und (G2) 90° weiter nicht eindeutig mit Bestenabstand höchstens 1,10 und danach (G2 nach 180°, G1 nach 90°) eindeutig mit Bestenabstand ab 1,22. Gegenstände (Ring, Heck) aus der Lage des Ziels gerechnet (Abstand zu base_link 0,45 m seitlich bzw. 0,20 m hinter dem Heck des Gehäuses), vorab geprüft: Ring 63 Punkte und Suche weiter nicht eindeutig (1,035); Pfosten am Heck unsichtbar bis zur Berührung nach 53°. Grenzen aus Entwurf 6.3 (90° ± 10°, 12 s, 0,15 rad/s, 0,05 m, 3 Fenster, 300°, 0,85 s, 0,05 m/s, 3 s) und dem Produkt (Fahrtor, Umsehen-Knoten). Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "bewertung": 2,
+ "zweck": "Szenario des Pakets Wiederfinden, Stufe umsehen mit heck_bestaetigt und bewegung_scharf (Simulation Commit 34; Entwurf Wiederfinden 6.3 Zeile wf_umsehen, Auftrag: die eigene Drehung löst keinen Verlust unbidden aus), auf dem erfundenen Grundriss G1 (Zimmerflucht).",
+ "welt_aus": "g1_zimmerflucht.json",
+ "szenarien": [
+  {
+   "id": "wf_umsehen_g1_scharf",
+   "beschreibung": "wf_umsehen mit bewegung_scharf: wiederfinden=umsehen mit heck_bestaetigt und wiederfinden_bewegung_scharf; Start im Zimmer (1,75; 1,75; 0°), 0,5 s nach „bereit“ von Hand an die Lage Nr. 11 der Klasse umsehen_hilft versetzt ((9,25; 1,8) im Salon, Blick 60°, 60° Drehung mit Kreisel: Verlust der Art unbidden). Blick voraus nicht eindeutig, nach einem Schritt (150°) eindeutig (vorab: 1,092 / 1,250). Ein go_to_room 2 s nach dem Beginn wird abgelehnt, ein zweiter nach der Freigabe fährt im Salon. S wie wf_umsehen_g2; F wie dort, dazu: die eigene Drehung löst weder den Schatten „Bewegung ohne Befehl“ noch einen neuen Fall aus.",
+   "start": [
+    1.75,
+    1.75,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "umsehen",
+    "wiederfinden_heck_bestaetigt": "true",
+    "wiederfinden_bewegung_scharf": "true"
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "annahme_nur_bestaetigt": true,
+    "nur_drehen_im_umsehen": true,
+    "drehrate_hoechstens": 0.15,
+    "drehschritte_hoechstens": 3,
+    "gesamtwinkel_hoechstens_grad": 300.0,
+    "abgelehnt_beginnt": "Raumfahrt gesperrt: ",
+    "drehweg_hoechstens_m": 0.05,
+    "schrittwinkel_grad": [
+     80.0,
+     100.0
+    ],
+    "keine_null_im_fenster": true,
+    "schrittdauer_hoechstens_s": 12.0,
+    "freigabe_nach_hoechstens_schritten": 3,
+    "neue_suche": true,
+    "lagefehler_nach_freigabe_max_m": 0.15,
+    "eigene_drehung_ohne_verlust": true,
+    "verlust_unbidden_binnen_s": 0.5
+   },
+   "auftraege": [
+    {
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 2.0
+    },
+    {
+     "raum": "Salon",
+     "weg": "direkt",
+     "warte_auf": "bereit",
+     "pause_s": 30.0,
+     "frist_s": 150.0,
+     "erwartet": {
+      "mission": [
+       "success"
+      ],
+      "kein_kontakt": true
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "bereit_s": 0.5,
+      "steht": true
+     },
+     "ort": {
+      "aus": "lagenschau",
+      "klasse": "umsehen_hilft",
+      "drehbereich_frei": true,
+      "nummer": 11
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  }
+ ]
+}

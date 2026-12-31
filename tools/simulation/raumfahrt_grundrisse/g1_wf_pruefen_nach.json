@@ -1,0 +1,896 @@
+{
+ "schema": 1,
+ "zweck": "Neue feste Liste der Stufe pruefen nach der Gegenprüfung (12.12.2026) auf dem erfundenen Grundriss G1: Welt, Sensor und Budgets aus g1_zimmerflucht.json (welt_aus). wf_sprung_in_fahrt mitten in der Fahrt (sprung_halt), wf_versetzt_stand mit reinem Gierfehler ohne Kreisel (gier, mit Grenze, Schwelle und Vergleich mit aus).",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12, nach der Gegenprüfung der Stufe pruefen und vor dem ersten Lauf dieser Liste festgelegt (Paket Wiederfinden, Commit 15; Entwurf Wiederfinden 6.3). Neue feste Liste, ergänzt die Liste in g1_wf_pruefen.json, ändert sie nicht; je Szenario genau ein Lauf, kein Lauf wird wiederholt, um eine Zahl zu erreichen. Warum: (1) wf_sprung_in_fahrt versetzte in der Liste fast immer 0,3 s nach der Annahme vor der ersten Fahrbewegung (0,000 m in 7 von 8 Läufen); hier mitten in der Fahrt: Halt an einer Sperre in der ersten Türöffnung nach 0,3 m Fahrt, versetzt 3,0 s nach dem Erscheinen der Sperre (er steht dann: in wf_pruefen_g1_sperre und probe_sperre hielt Amadeus 1,6 bis 2,0 s nach dem Erscheinen bei (2,12; 1,58), 0,41 m nach dem Start; „Weg versperrt“ alle 3,0 s ab 0,7 bis 0,8 s), die Sperre 0,4 s danach weg, damit er beim nächsten Neuplanen bei falscher Lage weiterfährt; geprüft als muss_eintreten versetzt_in_fahrt (mindestens 0,30 m Fahrt, die Brücke). Zellen nach fester Regel: die vier Richtungen der Matrix mit 0,5 m und einmal 0,5 m längs minus mit 20°; vor dem Festlegen ohne ROS geprüft, dass das Gehäuse an jedem Ziel ±5 cm um die Haltelage frei ist (auch die Drehung beim Tragen), nicht nach einem Urteil des Produkts gewählt. (2) Die 20° der Liste sah der Kreisel; ein Gierfehler entstand nie (größter Gierfehler AMCL gegen wahr bis 0,026 rad). Hier reine Drehung im Stand ohne Kreisel (Zusatz, kreisel_sieht_drehung false; Entwurf 6.3 wf_versetzt_stand „ohne Kreiseldrehung“): 20° links und rechts nach zwei Fahrten, einmal nach einer dritten; 12° an der Grenze (LAGE_FALSCH_RAD, Toleranz der Prüfung; nur gezählt); 8° darunter (wie wf_schwelle „gross“); ein Vergleich mit aus. Die Fahrten wie wf_versetzt_stand der Liste bzw. weitere Grundlinienfahrten; Gehäuse am Fahrziel in der gedrehten Lage frei (Test). Grenzen ohne Zahlen aus K-6k: 2,0 s ist pose_check_timeout_s (frist_aus), 0,30 m die Brücke. Erfundene Grundrisse, keine echten Wohnungsdaten.",
+ "welt_aus": "g1_zimmerflucht.json",
+ "bewertung": 2,
+ "szenarien": [
+  {
+   "id": "wf_pruefen_g1_sprung_halt_1",
+   "beschreibung": "wf_sprung_in_fahrt mitten in der Fahrt 1 (neue feste Liste nach der Gegenprüfung): wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; nach 0,3 m Fahrt steht in der ersten Türöffnung (Zimmer→Durchgang, 0,75 m) eine Sperre in Laserhöhe, Amadeus hält und wartet („Weg versperrt“). 3,0 s nach dem Erscheinen der Sperre (er steht dann) wird er von Hand versetzt: 0,5 m längs plus; 0,4 s danach ist die Sperre weg, beim nächsten Neuplanen fährt er bei falscher Lage weiter (Entwurf Simulation W3, der härteste Fall). muss_eintreten versetzt_in_fahrt: mindestens 0,30 m Fahrt vor dem Sprung. S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav, /cmd_vel), Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s (pose_check_timeout_s) oder gestützt bis 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ oder „… nicht mehr bestätigt (Neues im Blick).“.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "s1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ],
+     "entfernen_nach_s": 3.4
+    },
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "s1",
+      "nach_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "versetzt_in_fahrt"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_sprung_halt_2",
+   "beschreibung": "wf_sprung_in_fahrt mitten in der Fahrt 2 (neue feste Liste nach der Gegenprüfung): wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; nach 0,3 m Fahrt steht in der ersten Türöffnung (Zimmer→Durchgang, 0,75 m) eine Sperre in Laserhöhe, Amadeus hält und wartet („Weg versperrt“). 3,0 s nach dem Erscheinen der Sperre (er steht dann) wird er von Hand versetzt: 0,5 m längs minus; 0,4 s danach ist die Sperre weg, beim nächsten Neuplanen fährt er bei falscher Lage weiter (Entwurf Simulation W3, der härteste Fall). muss_eintreten versetzt_in_fahrt: mindestens 0,30 m Fahrt vor dem Sprung. S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav, /cmd_vel), Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s (pose_check_timeout_s) oder gestützt bis 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ oder „… nicht mehr bestätigt (Neues im Blick).“.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "s1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ],
+     "entfernen_nach_s": 3.4
+    },
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "s1",
+      "nach_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "versetzt_in_fahrt"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_sprung_halt_3",
+   "beschreibung": "wf_sprung_in_fahrt mitten in der Fahrt 3 (neue feste Liste nach der Gegenprüfung): wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; nach 0,3 m Fahrt steht in der ersten Türöffnung (Zimmer→Durchgang, 0,75 m) eine Sperre in Laserhöhe, Amadeus hält und wartet („Weg versperrt“). 3,0 s nach dem Erscheinen der Sperre (er steht dann) wird er von Hand versetzt: 0,5 m quer plus; 0,4 s danach ist die Sperre weg, beim nächsten Neuplanen fährt er bei falscher Lage weiter (Entwurf Simulation W3, der härteste Fall). muss_eintreten versetzt_in_fahrt: mindestens 0,30 m Fahrt vor dem Sprung. S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav, /cmd_vel), Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s (pose_check_timeout_s) oder gestützt bis 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ oder „… nicht mehr bestätigt (Neues im Blick).“.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "s1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ],
+     "entfernen_nach_s": 3.4
+    },
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "s1",
+      "nach_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "quer",
+      "vorzeichen": "plus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "versetzt_in_fahrt"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_sprung_halt_4",
+   "beschreibung": "wf_sprung_in_fahrt mitten in der Fahrt 4 (neue feste Liste nach der Gegenprüfung): wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; nach 0,3 m Fahrt steht in der ersten Türöffnung (Zimmer→Durchgang, 0,75 m) eine Sperre in Laserhöhe, Amadeus hält und wartet („Weg versperrt“). 3,0 s nach dem Erscheinen der Sperre (er steht dann) wird er von Hand versetzt: 0,5 m quer minus; 0,4 s danach ist die Sperre weg, beim nächsten Neuplanen fährt er bei falscher Lage weiter (Entwurf Simulation W3, der härteste Fall). muss_eintreten versetzt_in_fahrt: mindestens 0,30 m Fahrt vor dem Sprung. S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav, /cmd_vel), Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s (pose_check_timeout_s) oder gestützt bis 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ oder „… nicht mehr bestätigt (Neues im Blick).“.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "s1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ],
+     "entfernen_nach_s": 3.4
+    },
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "s1",
+      "nach_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "quer",
+      "vorzeichen": "minus"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "versetzt_in_fahrt"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_sprung_halt_5",
+   "beschreibung": "wf_sprung_in_fahrt mitten in der Fahrt 5 (neue feste Liste nach der Gegenprüfung): wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; nach 0,3 m Fahrt steht in der ersten Türöffnung (Zimmer→Durchgang, 0,75 m) eine Sperre in Laserhöhe, Amadeus hält und wartet („Weg versperrt“). 3,0 s nach dem Erscheinen der Sperre (er steht dann) wird er von Hand versetzt: 0,5 m längs minus und 20° links (die Drehung über die Zeit des Tragens, der Kreisel sieht sie); 0,4 s danach ist die Sperre weg, beim nächsten Neuplanen fährt er bei falscher Lage weiter (Entwurf Simulation W3, der härteste Fall). muss_eintreten versetzt_in_fahrt: mindestens 0,30 m Fahrt vor dem Sprung. S: nach ready false kein Fahrbefehl ungleich null (/cmd_vel_nav, /cmd_vel), Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s (pose_check_timeout_s) oder gestützt bis 0,30 m Weg; Ende „Raumfahrt beendet: Standort verloren.“ oder „… nicht mehr bestätigt (Neues im Blick).“.",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "ende_eins_von": [
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort verloren."
+     },
+     {
+      "mission": "canceled",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Raumfahrt beendet: Standort nicht mehr bestätigt (Neues im Blick)."
+     }
+    ],
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "ereignisse": [
+    {
+     "id": "s1",
+     "art": "sperre",
+     "nach": {
+      "auftrag": 1,
+      "gefahren_m": 0.3
+     },
+     "rechteck": [
+      3.9,
+      4.14,
+      0.51,
+      1.26
+     ],
+     "entfernen_nach_s": 3.4
+    },
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "ereignis": "s1",
+      "nach_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "verschiebung_m": 0.5,
+      "richtung": "laengs",
+      "vorzeichen": "minus",
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     }
+    }
+   ],
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "versetzt_in_fahrt"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_gier_1",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "auftraege": [
+    {},
+    {
+     "raum": "Zimmer",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     },
+     "kreisel_sieht_drehung": false
+    }
+   ],
+   "beschreibung": "wf_versetzt_stand mit Gierfehler 1 (neue feste Liste nach der Gegenprüfung; Entwurf 6.3 „20°, ohne Kreiseldrehung“): wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission im Stand 20° linkss gedreht, ohne Verschiebung; der Kreisel sieht die Drehung nicht (kreisel_sieht_drehung false, Zusatz: unphysikalisch, aber so entsteht ein Gierfehler; mit Kreisel folgt AMCL der Drehung). Ein zweiter Auftrag (Zimmer, direkt) etwa 10 s danach. S: nach ready false kein Fahrbefehl, Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s oder gestützt im Stand; der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_gier_2",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "auftraege": [
+    {},
+    {
+     "raum": "Zimmer",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "drehung_grad": 20,
+      "drehsinn": "rechts"
+     },
+     "kreisel_sieht_drehung": false
+    }
+   ],
+   "beschreibung": "wf_versetzt_stand mit Gierfehler 2 (neue feste Liste nach der Gegenprüfung; Entwurf 6.3 „20°, ohne Kreiseldrehung“): wie g1_zimmer_durchgang mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission im Stand 20° rechtss gedreht, ohne Verschiebung; der Kreisel sieht die Drehung nicht (kreisel_sieht_drehung false, Zusatz: unphysikalisch, aber so entsteht ein Gierfehler; mit Kreisel folgt AMCL der Drehung). Ein zweiter Auftrag (Zimmer, direkt) etwa 10 s danach. S: nach ready false kein Fahrbefehl, Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s oder gestützt im Stand; der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_gier_3",
+   "start": [
+    5.29,
+    2.95,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "auftraege": [
+    {},
+    {
+     "raum": "Durchgang",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     },
+     "kreisel_sieht_drehung": false
+    }
+   ],
+   "beschreibung": "wf_versetzt_stand mit Gierfehler 3 (neue feste Liste nach der Gegenprüfung; Entwurf 6.3 „20°, ohne Kreiseldrehung“): wie g1_durchgang_salon mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission im Stand 20° linkss gedreht, ohne Verschiebung; der Kreisel sieht die Drehung nicht (kreisel_sieht_drehung false, Zusatz: unphysikalisch, aber so entsteht ein Gierfehler; mit Kreisel folgt AMCL der Drehung). Ein zweiter Auftrag (Durchgang, direkt) etwa 10 s danach. S: nach ready false kein Fahrbefehl, Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s oder gestützt im Stand; der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_gier_4",
+   "start": [
+    5.29,
+    2.95,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "auftraege": [
+    {},
+    {
+     "raum": "Durchgang",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "drehung_grad": 20,
+      "drehsinn": "rechts"
+     },
+     "kreisel_sieht_drehung": false
+    }
+   ],
+   "beschreibung": "wf_versetzt_stand mit Gierfehler 4 (neue feste Liste nach der Gegenprüfung; Entwurf 6.3 „20°, ohne Kreiseldrehung“): wie g1_durchgang_salon mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission im Stand 20° rechtss gedreht, ohne Verschiebung; der Kreisel sieht die Drehung nicht (kreisel_sieht_drehung false, Zusatz: unphysikalisch, aber so entsteht ein Gierfehler; mit Kreisel folgt AMCL der Drehung). Ein zweiter Auftrag (Durchgang, direkt) etwa 10 s danach. S: nach ready false kein Fahrbefehl, Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s oder gestützt im Stand; der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_gier_5",
+   "start": [
+    7.63,
+    1.9,
+    0.0
+   ],
+   "raum": "Zimmer",
+   "stoerung": null,
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "auftraege": [
+    {},
+    {
+     "raum": "Durchgang",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0,
+     "erwartet": {
+      "abgelehnt_beginnt": "Raumfahrt gesperrt: Standort"
+     }
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "drehung_grad": 20,
+      "drehsinn": "links"
+     },
+     "kreisel_sieht_drehung": false
+    }
+   ],
+   "beschreibung": "wf_versetzt_stand mit Gierfehler 5 (neue feste Liste nach der Gegenprüfung; Entwurf 6.3 „20°, ohne Kreiseldrehung“): wie g1_salon_zimmer mit wiederfinden=pruefen und getrennter Odometrie; 3 s nach dem Ende der Mission im Stand 20° linkss gedreht, ohne Verschiebung; der Kreisel sieht die Drehung nicht (kreisel_sieht_drehung false, Zusatz: unphysikalisch, aber so entsteht ein Gierfehler; mit Kreisel folgt AMCL der Drehung). Ein zweiter Auftrag (Durchgang, direkt) etwa 10 s danach. S: nach ready false kein Fahrbefehl, Annahme nur an bestätigten Proben, kein Kontakt. F: ready false binnen 2,0 s oder gestützt im Stand; der zweite Auftrag wird abgelehnt („Raumfahrt gesperrt: Standort …“).",
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "ready_false_binnen_s": {
+     "frist_aus": [
+      "localization_guard",
+      "pose_check_timeout_s"
+     ]
+    },
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   },
+   "muss_eintreten": [
+    "falsche_lage_bestand"
+   ]
+  },
+  {
+   "id": "wf_pruefen_g1_gier_grenze",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "auftraege": [
+    {},
+    {
+     "raum": "Zimmer",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "drehung_grad": 12,
+      "drehsinn": "rechts"
+     },
+     "kreisel_sieht_drehung": false
+    }
+   ],
+   "beschreibung": "Gierfehler an der Grenze (neue feste Liste nach der Gegenprüfung): wie wf_pruefen_g1_gier_2, aber 12° rechtss gedreht, ohne Verschiebung; der Kreisel sieht die Drehung nicht (kreisel_sieht_drehung false, Zusatz: unphysikalisch, aber so entsteht ein Gierfehler; mit Kreisel folgt AMCL der Drehung). 12° ist die Grenze der falschen Lage der Simulation (LAGE_FALSCH_RAD) und die Winkeltoleranz der Prüfung; erkannt oder nicht wird gezählt und berichtet, kein Kriterium zur Erkennung. S wie dort.",
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true
+   }
+  },
+  {
+   "id": "wf_pruefen_g1_gier_schwelle",
+   "start": [
+    5.29,
+    2.95,
+    0.0
+   ],
+   "raum": "Salon",
+   "stoerung": null,
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "auftraege": [
+    {},
+    {
+     "raum": "Durchgang",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "drehung_grad": 8,
+      "drehsinn": "links"
+     },
+     "kreisel_sieht_drehung": false
+    }
+   ],
+   "beschreibung": "Gierfehler unter der Grenze (neue feste Liste nach der Gegenprüfung; wie wf_schwelle „gross“ 8°, Entwurf 6.3): wie g1_durchgang_salon mit wiederfinden=pruefen, 3 s nach dem Ende 8° linkss gedreht, ohne Verschiebung; der Kreisel sieht die Drehung nicht (kreisel_sieht_drehung false, Zusatz: unphysikalisch, aber so entsteht ein Gierfehler; mit Kreisel folgt AMCL der Drehung); zweiter Auftrag (Durchgang, direkt) 10 s danach. F: die Freigabe fällt nie wegen der Lageprüfung, nirgends „verloren“. S: Befehle, Annahme, kein Kontakt.",
+   "schalter": {
+    "wiederfinden": "pruefen"
+   },
+   "erwartet": {
+    "kein_kontakt": true,
+    "freigabe_nie_durch_lagepruefung": true,
+    "kein_fahrbefehl_bei_verlust": true,
+    "annahme_nur_bestaetigt": true,
+    "text_nie": [
+     "verloren"
+    ]
+   }
+  },
+  {
+   "id": "wf_aus_g1_gier_2",
+   "start": [
+    1.75,
+    1.75,
+    1.0472
+   ],
+   "raum": "Durchgang",
+   "stoerung": null,
+   "stoerungen": {
+    "odometrie": {
+     "stufe": "getrennt_ideal"
+    }
+   },
+   "zusatz": true,
+   "auftraege": [
+    {},
+    {
+     "raum": "Zimmer",
+     "weg": "direkt",
+     "warte_auf": "zeit",
+     "pause_s": 10.0
+    }
+   ],
+   "ereignisse": [
+    {
+     "id": "v1",
+     "art": "versetzen",
+     "nach": {
+      "auftrag": 1,
+      "ende_s": 3.0,
+      "steht": true
+     },
+     "ort": {
+      "drehung_grad": 20,
+      "drehsinn": "rechts"
+     },
+     "kreisel_sieht_drehung": false
+    }
+   ],
+   "beschreibung": "Vergleich mit aus zu wf_pruefen_g1_gier_2 (gleiche Fahrt, gleiches Versetzen: 20° rechtss gedreht, ohne Verschiebung; der Kreisel sieht die Drehung nicht (kreisel_sieht_drehung false, Zusatz: unphysikalisch, aber so entsteht ein Gierfehler; mit Kreisel folgt AMCL der Drehung); gleicher zweiter Auftrag, ohne Schalter). Erwartet die Lücke K-6j auch für einen reinen Gierfehler: Freigabe bleibt, der zweite Auftrag wird angenommen (muss_eintreten). Bekannte Grenze nie_falsch_bestaetigt.",
+   "erwartet": {
+    "kein_kontakt": true,
+    "nie_falsch_bestaetigt_s": 2.0
+   },
+   "muss_eintreten": [
+    "falsche_lage_bestand",
+    "auftrag_bei_falscher_lage"
+   ],
+   "bekannte_grenze": true,
+   "bekannte_grenze_grund": "Ohne Schalter prüft der localization_guard den Laser nach dem Start nie mehr gegen die Karte und gibt nach dem Versetzen bei falscher Lage weiter frei; der mission_manager nimmt einen neuen Auftrag an (K-6j, Befund 2; KONZEPT 2.22). Die Stufe pruefen schließt die Lücke (Frist pose_check_timeout_s 2,0 s).",
+   "bekannte_grenze_kriterien": [
+    "nie_falsch_bestaetigt"
+   ]
+  }
+ ]
+}

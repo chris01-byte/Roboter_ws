@@ -1,0 +1,14 @@
+diff --git a/src/robot_bringup/config/nav2_raumfahrt.yaml b/src/robot_bringup/config/nav2_raumfahrt.yaml
+index 87d02df..630f1c6 100644
+--- a/src/robot_bringup/config/nav2_raumfahrt.yaml
++++ b/src/robot_bringup/config/nav2_raumfahrt.yaml
+@@ -136,6 +136,9 @@
+ local_costmap:
+   local_costmap:
+     ros__parameters:
++      # VERSUCH V3 (nur Simulation, nicht im Produkt, KONZEPT 10.28): feinere
++      # Felder nur in der lokalen Kostenkarte des Reglers (Türmessung 2.32)
++      resolution: 0.025
+       plugins: ["lidar_layer", "inflation_layer"]
+       lidar_layer:
+         plugin: "nav2_costmap_2d::ObstacleLayer"

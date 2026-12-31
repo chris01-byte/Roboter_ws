@@ -1,0 +1,262 @@
+{
+ "schema": 1,
+ "zweck": "Familie G4 „Flurwohnung“, Saat 2, Reihe mit Freikommen (KONZEPT 10.25): dieselben Fahrten wie die Grundlinie, mit den Schaltern der Raumfahrt am Roboter und geradem Freikommen; Welt, Sensor und Budgets aus g4_flur_s2.json.",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-14 vor dem ersten Lauf, erzeugt von tools/simulation/raumfahrt_familie.py (Saat 2). Je Szenario ein Lauf; kein Lauf wird wiederholt, um eine Zahl zu erreichen; ein Lauf mit Vorbedingung stapel_bereit false ist ungültig und wird genau einmal wiederholt, gekennzeichnet. Erfundener Grundriss, keine echten Wohnungsdaten.",
+ "bewertung": 2,
+ "welt_aus": "g4_flur_s2.json",
+ "szenarien": [
+  {
+   "id": "fk_g4s2_west_nordb",
+   "beschreibung": "Wie g4s2_west_nordb mit den Schaltern der Raumfahrt am Roboter (Wiederfinden suchen mit bewegung_scharf) und geradem Freikommen. Grenzen jeder Rückfahrt wie das Paket Freikommen auf G1/G2.",
+   "start": [
+    -0.735,
+    1.275,
+    2.2224
+   ],
+   "raum": "NordB",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true",
+    "freikommen": "true"
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Engstelle nicht passiert"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Festgefahren"
+     }
+    ]
+   },
+   "grundlinie_wie": "g4s2_west_nordb"
+  },
+  {
+   "id": "fk_g4s2_nordb_sueda",
+   "beschreibung": "Wie g4s2_nordb_sueda mit den Schaltern der Raumfahrt am Roboter (Wiederfinden suchen mit bewegung_scharf) und geradem Freikommen. Grenzen jeder Rückfahrt wie das Paket Freikommen auf G1/G2.",
+   "start": [
+    3.885,
+    2.805,
+    2.0063
+   ],
+   "raum": "SuedA",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true",
+    "freikommen": "true"
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Engstelle nicht passiert"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Festgefahren"
+     }
+    ]
+   },
+   "grundlinie_wie": "g4s2_nordb_sueda"
+  },
+  {
+   "id": "fk_g4s2_sueda_ost",
+   "beschreibung": "Wie g4s2_sueda_ost mit den Schaltern der Raumfahrt am Roboter (Wiederfinden suchen mit bewegung_scharf) und geradem Freikommen. Grenzen jeder Rückfahrt wie das Paket Freikommen auf G1/G2.",
+   "start": [
+    1.335,
+    -1.695,
+    0.6577
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true",
+    "freikommen": "true"
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Engstelle nicht passiert"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Festgefahren"
+     }
+    ]
+   },
+   "grundlinie_wie": "g4s2_sueda_ost"
+  },
+  {
+   "id": "fk_g4s2_ost_norda",
+   "beschreibung": "Wie g4s2_ost_norda mit den Schaltern der Raumfahrt am Roboter (Wiederfinden suchen mit bewegung_scharf) und geradem Freikommen. Grenzen jeder Rückfahrt wie das Paket Freikommen auf G1/G2.",
+   "start": [
+    7.065,
+    -0.585,
+    1.8893
+   ],
+   "raum": "NordA",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true",
+    "freikommen": "true"
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Engstelle nicht passiert"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Festgefahren"
+     }
+    ]
+   },
+   "grundlinie_wie": "g4s2_ost_norda"
+  },
+  {
+   "id": "fk_g4s2_norda_west",
+   "beschreibung": "Wie g4s2_norda_west mit den Schaltern der Raumfahrt am Roboter (Wiederfinden suchen mit bewegung_scharf) und geradem Freikommen. Grenzen jeder Rückfahrt wie das Paket Freikommen auf G1/G2.",
+   "start": [
+    1.485,
+    3.555,
+    1.4522
+   ],
+   "raum": "West",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true",
+    "freikommen": "true"
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Engstelle nicht passiert"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Festgefahren"
+     }
+    ]
+   },
+   "grundlinie_wie": "g4s2_norda_west"
+  },
+  {
+   "id": "fk_g4s2_west_suedb",
+   "beschreibung": "Wie g4s2_west_suedb mit den Schaltern der Raumfahrt am Roboter (Wiederfinden suchen mit bewegung_scharf) und geradem Freikommen. Grenzen jeder Rückfahrt wie das Paket Freikommen auf G1/G2.",
+   "start": [
+    -0.735,
+    1.275,
+    2.2224
+   ],
+   "raum": "SuedB",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "suchen",
+    "wiederfinden_bewegung_scharf": "true",
+    "freikommen": "true"
+   },
+   "erwartet": {
+    "rueckfahrt_max_m": 0.4,
+    "rueckfahrt_tempo_max_m_s": 0.05,
+    "rueckfahrt_ueberstand_m": 0.03,
+    "rueckfahrt_achse_neben_spur_m": 0.03,
+    "rueckfahrten_max": [
+     2,
+     4
+    ],
+    "rueckwaerts_nur_im_freikommen": true,
+    "kein_kontakt": true,
+    "ende_eins_von": [
+     {
+      "mission": "success"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Engstelle nicht passiert"
+     },
+     {
+      "mission": "failed",
+      "meldung_beginnt": "Festgefahren"
+     }
+    ]
+   },
+   "grundlinie_wie": "g4s2_west_suedb"
+  }
+ ]
+}

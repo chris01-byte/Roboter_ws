@@ -1,0 +1,2057 @@
+{
+ "format": 1,
+ "ausnahmen": {
+  "launch_ros_<pid>": "Knoten von ros2 launch, nach seiner Prozessnummer benannt (raumfahrt_pruefen.NEBENKNOTEN_MUSTER)",
+  "transform_listener_impl_<adresse>": "Hilfsknoten von tf2_ros, nach seiner Speicheradresse benannt (NEBENKNOTEN_MUSTER)",
+  "<ausgabe>": "Ausgabeordner des Laufs (Karte, HOME des Laufs mit Karten- und Raumspeicher)",
+  "<repo>": "Arbeitskopie (Hauptordner oder worktree)",
+  "<fassung>": "Fassung der Karte des Laufs (Zeitstempel und Fingerabdruck; anderer Grundriss, andere Fassung)",
+  "<fingerabdruck>": "Fingerabdruck der Karte des Laufs",
+  "Knoten der Simulation": "Anlage und Beobachter sind Werkzeug, kein Produkt; der Beobachter hat je Szenario andere Endpunkte (S3: Sender auf /mission_manager/command_json nur mit Auftragsweg direkt)",
+  "mitlesende Werkzeuge": "raumauftrag_, _ros2cli_ … (raumfahrt_pruefen.BEOBACHTER): kein Produkt",
+  "Abweichung des Szenarios": "SZENARIO_ABWEICHUNG (nur notaus_nur_tor): dokumentierte zweite Sicherheitsabweichung, ihr Parameter wird nicht verglichen"
+ },
+ "weggelassen": [
+  "raumfahrt_sim_anlage",
+  "raumfahrt_sim_beobachter"
+ ],
+ "knoten": [
+  "/amcl",
+  "/behavior_server",
+  "/bt_navigator",
+  "/bt_navigator_navigate_through_poses_rclcpp_node",
+  "/bt_navigator_navigate_to_pose_rclcpp_node",
+  "/cmd_vel_mission_gate",
+  "/collision_monitor",
+  "/controller_server",
+  "/global_costmap/global_costmap",
+  "/global_scan_localizer",
+  "/karte_ansehen_lifecycle",
+  "/karte_ansehen_map_server",
+  "/lifecycle_manager_amcl",
+  "/lifecycle_manager_collision",
+  "/lifecycle_manager_navigation",
+  "/local_costmap/local_costmap",
+  "/localization_guard",
+  "/mission_manager",
+  "/planner_server",
+  "/robot_map_manager",
+  "/safety_monitor",
+  "/scan_vereinheitlichen",
+  "/semantic_map_manager",
+  "/transform_listener_impl_<adresse>",
+  "/transform_listener_impl_<adresse>",
+  "/velocity_smoother"
+ ],
+ "parameter": {
+  "/amcl": {
+   "/bond_disable_heartbeat_timeout": true,
+   "alpha1": 0.2,
+   "alpha2": 0.2,
+   "alpha3": 0.2,
+   "alpha4": 0.2,
+   "alpha5": 0.2,
+   "always_reset_initial_pose": true,
+   "autostart_node": false,
+   "base_frame_id": "base_link",
+   "beam_skip_distance": 0.5,
+   "beam_skip_error_threshold": 0.9,
+   "beam_skip_threshold": 0.3,
+   "bond_heartbeat_period": 0.1,
+   "do_beamskip": false,
+   "first_map_only": false,
+   "freespace_downsampling": false,
+   "global_frame_id": "map",
+   "initial_pose.x": 0.0,
+   "initial_pose.y": 0.0,
+   "initial_pose.yaw": 0.0,
+   "initial_pose.z": 0.0,
+   "lambda_short": 0.1,
+   "laser_likelihood_max_dist": 2.0,
+   "laser_max_range": 10.0,
+   "laser_min_range": -1.0,
+   "laser_model_type": "likelihood_field",
+   "map_topic": "map",
+   "max_beams": 60,
+   "max_particles": 2000,
+   "min_particles": 500,
+   "odom_frame_id": "odom",
+   "pf_err": 0.05,
+   "pf_z": 0.99,
+   "qos_overrides./tf.publisher.depth": 100,
+   "qos_overrides./tf.publisher.durability": "volatile",
+   "qos_overrides./tf.publisher.history": "keep_last",
+   "qos_overrides./tf.publisher.reliability": "reliable",
+   "qos_overrides./tf.subscription.depth": 100,
+   "qos_overrides./tf.subscription.durability": "volatile",
+   "qos_overrides./tf.subscription.history": "keep_last",
+   "qos_overrides./tf.subscription.reliability": "reliable",
+   "qos_overrides./tf_static.subscription.depth": 100,
+   "qos_overrides./tf_static.subscription.history": "keep_last",
+   "qos_overrides./tf_static.subscription.reliability": "reliable",
+   "recovery_alpha_fast": 0.0,
+   "recovery_alpha_slow": 0.0,
+   "resample_interval": 1,
+   "robot_model_type": "nav2_amcl::DifferentialMotionModel",
+   "save_pose_rate": 0.5,
+   "scan_topic": "/scan_normiert",
+   "set_initial_pose": false,
+   "sigma_hit": 0.2,
+   "start_type_description_service": true,
+   "tf_broadcast": true,
+   "transform_tolerance": 1.0,
+   "update_min_a": 0.05,
+   "update_min_d": 0.02,
+   "use_sim_time": false,
+   "z_hit": 0.5,
+   "z_max": 0.05,
+   "z_rand": 0.5,
+   "z_short": 0.05
+  },
+  "/behavior_server": {
+   "/bond_disable_heartbeat_timeout": true,
+   "action_server_result_timeout": 10.0,
+   "autostart_node": false,
+   "backup.plugin": "nav2_behaviors::BackUp",
+   "behavior_plugins": [
+    "spin",
+    "backup",
+    "drive_on_heading",
+    "wait"
+   ],
+   "bond_heartbeat_period": 0.1,
+   "cycle_frequency": 10.0,
+   "drive_on_heading.plugin": "nav2_behaviors::DriveOnHeading",
+   "enable_stamped_cmd_vel": false,
+   "global_costmap_topic": "global_costmap/costmap_raw",
+   "global_footprint_topic": "global_costmap/published_footprint",
+   "global_frame": "odom",
+   "local_costmap_topic": "local_costmap/costmap_raw",
+   "local_footprint_topic": "local_costmap/published_footprint",
+   "local_frame": "odom",
+   "max_rotational_vel": 0.6,
+   "min_rotational_vel": 0.2,
+   "qos_overrides./tf.subscription.depth": 100,
+   "qos_overrides./tf.subscription.durability": "volatile",
+   "qos_overrides./tf.subscription.history": "keep_last",
+   "qos_overrides./tf.subscription.reliability": "reliable",
+   "qos_overrides./tf_static.subscription.depth": 100,
+   "qos_overrides./tf_static.subscription.history": "keep_last",
+   "qos_overrides./tf_static.subscription.reliability": "reliable",
+   "robot_base_frame": "base_link",
+   "rotational_acc_lim": 2.0,
+   "simulate_ahead_time": 2.0,
+   "spin.plugin": "nav2_behaviors::Spin",
+   "start_type_description_service": true,
+   "transform_tolerance": 0.2,
+   "use_sim_time": false,
+   "wait.plugin": "nav2_behaviors::Wait"
+  },
+  "/bt_navigator": {
+   "/bond_disable_heartbeat_timeout": true,
+   "action_server_result_timeout": 900.0,
+   "always_reload_bt_xml": false,
+   "autostart_node": false,
+   "bond_heartbeat_period": 0.1,
+   "bt_loop_duration": 10,
+   "default_cancel_timeout": 20,
+   "default_nav_through_poses_bt_xml": "/opt/ros/jazzy/share/nav2_bt_navigator/behavior_trees/navigate_through_poses_w_replanning_and_recovery.xml",
+   "default_nav_to_pose_bt_xml": "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/k6ws/install/mission_manager/share/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml",
+   "default_server_timeout": 2000,
+   "error_code_names": [
+    "follow_path_error_code",
+    "compute_path_error_code"
+   ],
+   "global_frame": "map",
+   "goal_blackboard_id": "goal",
+   "goals_blackboard_id": "goals",
+   "navigate_through_poses.enable_groot_monitoring": false,
+   "navigate_through_poses.groot_server_port": 1669,
+   "navigate_through_poses.plugin": "nav2_bt_navigator::NavigateThroughPosesNavigator",
+   "navigate_to_pose.enable_groot_monitoring": false,
+   "navigate_to_pose.groot_server_port": 1667,
+   "navigate_to_pose.plugin": "nav2_bt_navigator::NavigateToPoseNavigator",
+   "navigators": [
+    "navigate_to_pose",
+    "navigate_through_poses"
+   ],
+   "odom_topic": "/odom",
+   "path_blackboard_id": "path",
+   "plugin_lib_names": [],
+   "qos_overrides./tf.subscription.depth": 100,
+   "qos_overrides./tf.subscription.durability": "volatile",
+   "qos_overrides./tf.subscription.history": "keep_last",
+   "qos_overrides./tf.subscription.reliability": "reliable",
+   "qos_overrides./tf_static.subscription.depth": 100,
+   "qos_overrides./tf_static.subscription.history": "keep_last",
+   "qos_overrides./tf_static.subscription.reliability": "reliable",
+   "robot_base_frame": "base_link",
+   "start_type_description_service": true,
+   "transform_tolerance": 0.1,
+   "use_sim_time": false,
+   "wait_for_service_timeout": 1000
+  },
+  "/bt_navigator_navigate_through_poses_rclcpp_node": "keine Antwort (list_parameters)",
+  "/bt_navigator_navigate_to_pose_rclcpp_node": "keine Antwort (list_parameters)",
+  "/cmd_vel_mission_gate": {
+   "allow_explore_mission": false,
+   "allow_localization_search": false,
+   "allow_stage3_motion_diagnostic": false,
+   "base_frame": "base_link",
+   "command_timeout_s": 0.25,
+   "estop_timeout_s": 1.0,
+   "estop_topic": "/safety/estop",
+   "explore_direct_command_topic": "/cmd_vel_explore_direct_raw",
+   "explore_direct_max_angular": 0.1,
+   "explore_direct_max_linear": 0.08,
+   "explore_map_timeout_s": 5.0,
+   "explore_map_topic": "/map",
+   "explore_odom_timeout_s": 0.8,
+   "explore_scan_command_topic": "/cmd_vel_explore_scan_raw",
+   "explore_scan_max_angular": 0.15,
+   "explore_scan_topic": "/scan_normiert",
+   "explore_sensor_timeout_s": 0.8,
+   "explore_vl53_left_topic": "/near_field/left/points",
+   "explore_vl53_right_topic": "/near_field/right/points",
+   "global_frame": "map",
+   "hwt601_active_drive": true,
+   "input_topic": "/cmd_vel_nav_raw",
+   "localization_ready_topic": "/localization/ready",
+   "localization_search_input_topic": "/cmd_vel_localization_raw",
+   "localization_search_max_angular": 0.15,
+   "localization_search_max_distance_m": 0.35,
+   "localization_search_max_duration_s": 110.0,
+   "localization_search_max_linear": 0.04,
+   "localization_search_odom_timeout_s": 0.5,
+   "localization_search_odom_topic": "/odom",
+   "localization_timeout_s": 1.0,
+   "mission_status_topic": "/mission_manager/status_json",
+   "motion_base_tf_timeout_s": 0.2,
+   "motion_map_tf_timeout_s": 0.8,
+   "near_field_status_topic": "/near_field/status",
+   "odom_frame": "odom",
+   "output_topic": "/cmd_vel_nav",
+   "publish_rate_hz": 20.0,
+   "require_hwt601_fusion": false,
+   "require_localization": true,
+   "require_near_field": false,
+   "room_motion_without_near_field": true,
+   "room_scan_frame": "laser_frame",
+   "room_scan_min_valid_points": 50,
+   "stage3_diagnostic_active_topic": "/stage3_motion_test/active",
+   "stage3_diagnostic_command_topic": "/cmd_vel_stage3_diagnostic_raw",
+   "start_type_description_service": true,
+   "status_timeout_s": 1.0,
+   "use_sim_time": false
+  },
+  "/collision_monitor": {
+   "/bond_disable_heartbeat_timeout": true,
+   "StopVorne.action_type": "stop",
+   "StopVorne.enabled": true,
+   "StopVorne.max_points": 3,
+   "StopVorne.min_points": 4,
+   "StopVorne.points": "[[0.43, 0.25], [0.43, -0.25], [0.31, -0.25], [0.31, 0.25]]",
+   "StopVorne.polygon_pub_topic": "collision_stop_zone",
+   "StopVorne.polygon_subscribe_transient_local": false,
+   "StopVorne.sources_names": [
+    "laser"
+   ],
+   "StopVorne.type": "polygon",
+   "StopVorne.visualize": true,
+   "autostart_node": false,
+   "base_frame_id": "base_link",
+   "base_shift_correction": false,
+   "bond_heartbeat_period": 0.1,
+   "cmd_vel_in_topic": "cmd_vel_smoothed",
+   "cmd_vel_out_topic": "cmd_vel",
+   "enable_stamped_cmd_vel": false,
+   "laser.enabled": true,
+   "laser.source_timeout": 3.0,
+   "laser.topic": "/scan_normiert",
+   "laser.type": "scan",
+   "observation_sources": [
+    "laser"
+   ],
+   "odom_frame_id": "odom",
+   "polygons": [
+    "StopVorne"
+   ],
+   "qos_overrides./tf.subscription.depth": 100,
+   "qos_overrides./tf.subscription.durability": "volatile",
+   "qos_overrides./tf.subscription.history": "keep_last",
+   "qos_overrides./tf.subscription.reliability": "reliable",
+   "qos_overrides./tf_static.subscription.depth": 100,
+   "qos_overrides./tf_static.subscription.history": "keep_last",
+   "qos_overrides./tf_static.subscription.reliability": "reliable",
+   "source_timeout": 3.0,
+   "start_type_description_service": true,
+   "state_topic": "",
+   "stop_pub_timeout": 2.0,
+   "transform_tolerance": 0.3,
+   "use_realtime_priority": false,
+   "use_sim_time": false
+  },
+  "/controller_server": {
+   "/bond_disable_heartbeat_timeout": true,
+   "FollowPath.allow_reversing": false,
+   "FollowPath.approach_velocity_scaling_dist": 0.6,
+   "FollowPath.cancel_deceleration": 3.2,
+   "FollowPath.cost_scaling_dist": 0.6,
+   "FollowPath.cost_scaling_gain": 1.0,
+   "FollowPath.curvature_lookahead_dist": 0.6,
+   "FollowPath.desired_linear_vel": 0.1,
+   "FollowPath.inflation_cost_scaling_factor": 3.0,
+   "FollowPath.interpolate_curvature_after_goal": false,
+   "FollowPath.lookahead_dist": 0.4,
+   "FollowPath.lookahead_time": 1.5,
+   "FollowPath.max_allowed_time_to_collision_up_to_carrot": 1.0,
+   "FollowPath.max_angular_accel": 20.0,
+   "FollowPath.max_lookahead_dist": 1.0,
+   "FollowPath.max_robot_pose_search_dist": 2.9875000000000003,
+   "FollowPath.min_approach_linear_velocity": 0.05,
+   "FollowPath.min_lookahead_dist": 0.4,
+   "FollowPath.plugin": "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController",
+   "FollowPath.regulated_linear_scaling_min_radius": 0.8,
+   "FollowPath.regulated_linear_scaling_min_speed": 0.04,
+   "FollowPath.rotate_to_heading_angular_vel": 0.2,
+   "FollowPath.rotate_to_heading_min_angle": 0.35,
+   "FollowPath.stateful": true,
+   "FollowPath.transform_tolerance": 0.2,
+   "FollowPath.use_cancel_deceleration": false,
+   "FollowPath.use_collision_detection": true,
+   "FollowPath.use_cost_regulated_linear_velocity_scaling": true,
+   "FollowPath.use_fixed_curvature_lookahead": false,
+   "FollowPath.use_regulated_linear_velocity_scaling": true,
+   "FollowPath.use_rotate_to_heading": true,
+   "FollowPath.use_velocity_scaled_lookahead_dist": false,
+   "action_server_result_timeout": 10.0,
+   "autostart_node": false,
+   "bond_heartbeat_period": 0.1,
+   "controller_frequency": 20.0,
+   "controller_plugins": [
+    "FollowPath"
+   ],
+   "costmap_update_timeout": 0.3,
+   "enable_stamped_cmd_vel": false,
+   "failure_tolerance": 1.5,
+   "general_goal_checker.plugin": "nav2_controller::SimpleGoalChecker",
+   "general_goal_checker.stateful": false,
+   "general_goal_checker.symmetric_yaw_tolerance": false,
+   "general_goal_checker.xy_goal_tolerance": 0.15,
+   "general_goal_checker.yaw_goal_tolerance": 0.4,
+   "goal_checker_plugins": [
+    "general_goal_checker"
+   ],
+   "min_theta_velocity_threshold": 0.001,
+   "min_x_velocity_threshold": 0.001,
+   "min_y_velocity_threshold": 0.0001,
+   "odom_topic": "odom",
+   "progress_checker.movement_time_allowance": 10.0,
+   "progress_checker.plugin": "nav2_controller::PoseProgressChecker",
+   "progress_checker.required_movement_angle": 0.05,
+   "progress_checker.required_movement_radius": 0.1,
+   "progress_checker_plugins": [
+    "progress_checker"
+   ],
+   "publish_zero_velocity": true,
+   "speed_limit_topic": "speed_limit",
+   "start_type_description_service": true,
+   "use_realtime_priority": false,
+   "use_sim_time": false
+  },
+  "/global_costmap/global_costmap": {
+   "/bond_disable_heartbeat_timeout": true,
+   "always_send_full_costmap": true,
+   "autostart_node": false,
+   "bond_heartbeat_period": 0.1,
+   "filters": [],
+   "footprint": "[]",
+   "footprint_padding": 0.0,
+   "global_frame": "map",
+   "height": 5,
+   "inflation_layer.cost_scaling_factor": 3.0,
+   "inflation_layer.enabled": true,
+   "inflation_layer.inflate_around_unknown": false,
+   "inflation_layer.inflate_unknown": false,
+   "inflation_layer.inflation_radius": 0.45,
+   "inflation_layer.plugin": "nav2_costmap_2d::InflationLayer",
+   "initial_transform_timeout": 60.0,
+   "lethal_cost_threshold": 100,
+   "lidar_layer.combination_method": 1,
+   "lidar_layer.enabled": true,
+   "lidar_layer.footprint_clearing_enabled": true,
+   "lidar_layer.lidar.clearing": true,
+   "lidar_layer.lidar.data_type": "LaserScan",
+   "lidar_layer.lidar.expected_update_rate": 0.0,
+   "lidar_layer.lidar.inf_is_valid": false,
+   "lidar_layer.lidar.marking": true,
+   "lidar_layer.lidar.max_obstacle_height": 1.0,
+   "lidar_layer.lidar.min_obstacle_height": 0.0,
+   "lidar_layer.lidar.observation_persistence": 0.0,
+   "lidar_layer.lidar.obstacle_max_range": 2.5,
+   "lidar_layer.lidar.obstacle_min_range": 0.0,
+   "lidar_layer.lidar.raytrace_max_range": 3.0,
+   "lidar_layer.lidar.raytrace_min_range": 0.0,
+   "lidar_layer.lidar.sensor_frame": "",
+   "lidar_layer.lidar.topic": "/scan_normiert",
+   "lidar_layer.max_obstacle_height": 2.0,
+   "lidar_layer.min_obstacle_height": 0.0,
+   "lidar_layer.observation_sources": "lidar",
+   "lidar_layer.plugin": "nav2_costmap_2d::ObstacleLayer",
+   "map_topic": "/map",
+   "map_vis_z": 0.0,
+   "observation_sources": "",
+   "origin_x": 0.0,
+   "origin_y": 0.0,
+   "plugins": [
+    "static_layer",
+    "lidar_layer",
+    "inflation_layer"
+   ],
+   "publish_frequency": 1.0,
+   "resolution": 0.05,
+   "robot_base_frame": "base_link",
+   "robot_radius": 0.28,
+   "rolling_window": false,
+   "start_type_description_service": true,
+   "static_layer.enabled": true,
+   "static_layer.footprint_clearing_enabled": false,
+   "static_layer.map_subscribe_transient_local": true,
+   "static_layer.map_topic": "",
+   "static_layer.plugin": "nav2_costmap_2d::StaticLayer",
+   "static_layer.subscribe_to_updates": false,
+   "static_layer.transform_tolerance": 0.0,
+   "track_unknown_space": true,
+   "transform_tolerance": 0.3,
+   "trinary_costmap": true,
+   "unknown_cost_value": 255,
+   "update_frequency": 2.0,
+   "use_maximum": false,
+   "use_sim_time": false,
+   "width": 5
+  },
+  "/global_scan_localizer": {
+   "consensus_maximum_position_error_m": 0.2,
+   "consensus_maximum_yaw_error_deg": 8.0,
+   "continuous_pose_check": false,
+   "guard_status_topic": "/localization/status_json",
+   "initial_position_stddev_m": 0.15,
+   "initial_yaw_stddev_deg": 5.0,
+   "initialpose_topic": "/initialpose",
+   "map_topic": "/map",
+   "match_status_topic": "/localization/global_scan_match_json",
+   "maximum_attempts_per_reset": 5,
+   "minimum_endpoint_ratio": 0.85,
+   "minimum_scan_points": 400,
+   "minimum_score": 0.85,
+   "minimum_score_ratio": 1.15,
+   "publish_rate_hz": 5.0,
+   "required_consistent_matches": 2,
+   "retry_interval_s": 2.0,
+   "scan_timeout_s": 0.75,
+   "scan_topic": "/scan_normiert",
+   "start_type_description_service": true,
+   "use_sim_time": false
+  },
+  "/karte_ansehen_lifecycle": {
+   "/bond_disable_heartbeat_timeout": false,
+   "attempt_respawn_reconnection": true,
+   "autostart": true,
+   "bond_respawn_max_duration": 10.0,
+   "bond_timeout": 4.0,
+   "diagnostic_updater.period": 1.0,
+   "diagnostic_updater.use_fqn": false,
+   "node_names": [
+    "karte_ansehen_map_server"
+   ],
+   "qos_overrides./parameter_events.publisher.depth": 1000,
+   "qos_overrides./parameter_events.publisher.durability": "volatile",
+   "qos_overrides./parameter_events.publisher.history": "keep_last",
+   "qos_overrides./parameter_events.publisher.reliability": "reliable",
+   "start_type_description_service": true,
+   "use_sim_time": false
+  },
+  "/karte_ansehen_map_server": {
+   "/bond_disable_heartbeat_timeout": true,
+   "autostart_node": false,
+   "bond_heartbeat_period": 0.1,
+   "frame_id": "map",
+   "start_type_description_service": true,
+   "topic_name": "map",
+   "use_sim_time": false,
+   "yaml_filename": "<ausgabe>/heim/.local/share/amadeus/maps/wohnung/<fassung>/map.yaml"
+  },
+  "/lifecycle_manager_amcl": {
+   "/bond_disable_heartbeat_timeout": false,
+   "attempt_respawn_reconnection": true,
+   "autostart": true,
+   "bond_respawn_max_duration": 10.0,
+   "bond_timeout": 4.0,
+   "diagnostic_updater.period": 1.0,
+   "diagnostic_updater.use_fqn": false,
+   "node_names": [
+    "amcl"
+   ],
+   "qos_overrides./parameter_events.publisher.depth": 1000,
+   "qos_overrides./parameter_events.publisher.durability": "volatile",
+   "qos_overrides./parameter_events.publisher.history": "keep_last",
+   "qos_overrides./parameter_events.publisher.reliability": "reliable",
+   "start_type_description_service": true,
+   "use_sim_time": false
+  },
+  "/lifecycle_manager_collision": {
+   "/bond_disable_heartbeat_timeout": false,
+   "attempt_respawn_reconnection": true,
+   "autostart": true,
+   "bond_respawn_max_duration": 10.0,
+   "bond_timeout": 4.0,
+   "diagnostic_updater.period": 1.0,
+   "diagnostic_updater.use_fqn": false,
+   "node_names": [
+    "collision_monitor"
+   ],
+   "qos_overrides./parameter_events.publisher.depth": 1000,
+   "qos_overrides./parameter_events.publisher.durability": "volatile",
+   "qos_overrides./parameter_events.publisher.history": "keep_last",
+   "qos_overrides./parameter_events.publisher.reliability": "reliable",
+   "start_type_description_service": true,
+   "use_sim_time": false
+  },
+  "/lifecycle_manager_navigation": {
+   "/bond_disable_heartbeat_timeout": false,
+   "attempt_respawn_reconnection": true,
+   "autostart": true,
+   "bond_respawn_max_duration": 10.0,
+   "bond_timeout": 4.0,
+   "diagnostic_updater.period": 1.0,
+   "diagnostic_updater.use_fqn": false,
+   "node_names": [
+    "controller_server",
+    "planner_server",
+    "behavior_server",
+    "bt_navigator",
+    "velocity_smoother"
+   ],
+   "qos_overrides./parameter_events.publisher.depth": 1000,
+   "qos_overrides./parameter_events.publisher.durability": "volatile",
+   "qos_overrides./parameter_events.publisher.history": "keep_last",
+   "qos_overrides./parameter_events.publisher.reliability": "reliable",
+   "start_type_description_service": true,
+   "use_sim_time": false
+  },
+  "/local_costmap/local_costmap": {
+   "/bond_disable_heartbeat_timeout": true,
+   "always_send_full_costmap": true,
+   "autostart_node": false,
+   "bond_heartbeat_period": 0.1,
+   "filters": [],
+   "footprint": "[[0.31, 0.23], [0.31, -0.23], [-0.11, -0.23], [-0.11, 0.23]]",
+   "footprint_padding": 0.02,
+   "global_frame": "odom",
+   "height": 6,
+   "inflation_layer.cost_scaling_factor": 3.0,
+   "inflation_layer.enabled": true,
+   "inflation_layer.inflate_around_unknown": false,
+   "inflation_layer.inflate_unknown": false,
+   "inflation_layer.inflation_radius": 0.45,
+   "inflation_layer.plugin": "nav2_costmap_2d::InflationLayer",
+   "initial_transform_timeout": 60.0,
+   "lethal_cost_threshold": 100,
+   "lidar_layer.combination_method": 1,
+   "lidar_layer.enabled": true,
+   "lidar_layer.footprint_clearing_enabled": false,
+   "lidar_layer.lidar.clearing": true,
+   "lidar_layer.lidar.data_type": "LaserScan",
+   "lidar_layer.lidar.expected_update_rate": 0.0,
+   "lidar_layer.lidar.inf_is_valid": false,
+   "lidar_layer.lidar.marking": true,
+   "lidar_layer.lidar.max_obstacle_height": 1.0,
+   "lidar_layer.lidar.min_obstacle_height": 0.0,
+   "lidar_layer.lidar.observation_persistence": 0.0,
+   "lidar_layer.lidar.obstacle_max_range": 2.5,
+   "lidar_layer.lidar.obstacle_min_range": 0.0,
+   "lidar_layer.lidar.raytrace_max_range": 3.0,
+   "lidar_layer.lidar.raytrace_min_range": 0.0,
+   "lidar_layer.lidar.sensor_frame": "",
+   "lidar_layer.lidar.topic": "/scan_normiert",
+   "lidar_layer.max_obstacle_height": 2.0,
+   "lidar_layer.min_obstacle_height": 0.0,
+   "lidar_layer.observation_sources": "lidar",
+   "lidar_layer.plugin": "nav2_costmap_2d::ObstacleLayer",
+   "map_topic": "/map",
+   "map_vis_z": 0.0,
+   "observation_sources": "",
+   "origin_x": 0.0,
+   "origin_y": 0.0,
+   "plugins": [
+    "lidar_layer",
+    "inflation_layer"
+   ],
+   "publish_frequency": 2.0,
+   "resolution": 0.05,
+   "robot_base_frame": "base_link",
+   "robot_radius": 0.1,
+   "rolling_window": true,
+   "start_type_description_service": true,
+   "track_unknown_space": false,
+   "transform_tolerance": 0.3,
+   "trinary_costmap": true,
+   "unknown_cost_value": 255,
+   "update_frequency": 5.0,
+   "use_maximum": false,
+   "use_sim_time": false,
+   "width": 6
+  },
+  "/localization_guard": {
+   "amcl_pose_topic": "/amcl_pose",
+   "auto_global_localization": true,
+   "global_scan_match_status_topic": "/localization/global_scan_match_json",
+   "global_scan_match_timeout_s": 2.0,
+   "global_scan_maximum_seed_error_m": 0.3,
+   "global_scan_maximum_seed_yaw_deg": 12.0,
+   "global_scan_minimum_endpoint_ratio": 0.85,
+   "global_scan_minimum_score": 0.85,
+   "global_scan_minimum_score_ratio": 1.15,
+   "map_manager_status_topic": "/robot_map_manager/status_json",
+   "maximum_position_stddev_m": 0.2,
+   "maximum_yaw_stddev_deg": 10.0,
+   "publish_rate_hz": 5.0,
+   "ready_topic": "/localization/ready",
+   "release_position_stddev_m": 0.3,
+   "release_yaw_stddev_deg": 15.0,
+   "require_global_scan_match": true,
+   "scan_timeout_s": 0.75,
+   "scan_topic": "/scan_normiert",
+   "semantic_map_status_topic": "/semantic_map/status_json",
+   "stability_maximum_translation_m": 0.08,
+   "stability_maximum_yaw_deg": 5.0,
+   "stability_minimum_samples": 10,
+   "stability_release_maximum_translation_m": 0.2,
+   "stability_release_maximum_yaw_deg": 12.0,
+   "stability_window_s": 3.0,
+   "start_type_description_service": true,
+   "status_timeout_s": 5.0,
+   "status_topic": "/localization/status_json",
+   "tf_timeout_s": 1.5,
+   "use_sim_time": false
+  },
+  "/mission_manager": {
+   "cancel_go_to_room_on_estop": true,
+   "catalog_topic": "/semantic/catalog_json",
+   "enable_real_explore": false,
+   "enable_real_go_to_room": true,
+   "go_to_room_behavior_tree": "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/k6ws/install/mission_manager/share/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml",
+   "localization_loss_grace_s": 0.8,
+   "localization_ready_timeout_s": 1.0,
+   "localization_ready_topic": "/localization/ready",
+   "navigate_to_pose_action": "/navigate_to_pose",
+   "objects": [
+    "Tasse",
+    "Flasche",
+    "Fernbedienung",
+    "Werkzeug",
+    "Schluessel"
+   ],
+   "offboard_topic": "/offboard/available",
+   "phase_duration_s": 1.2,
+   "place_arm.Arbeitsplatte": [
+    0.45,
+    0.0,
+    0.25
+   ],
+   "place_arm.Benutzer": [
+    0.5,
+    0.0,
+    0.2
+   ],
+   "place_arm.Ladestation_Naehe": [
+    0.4,
+    0.0,
+    0.1
+   ],
+   "place_arm.Regal": [
+    0.4,
+    0.0,
+    0.35
+   ],
+   "place_arm.Tisch": [
+    0.45,
+    0.0,
+    0.2
+   ],
+   "place_arm_frame": "base_link",
+   "place_base.Arbeitsplatte": [
+    5.0,
+    6.0,
+    90.0
+   ],
+   "place_base.Benutzer": [
+    4.5,
+    0.5,
+    0.0
+   ],
+   "place_base.Ladestation_Naehe": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "place_base.Regal": [
+    0.0,
+    6.5,
+    180.0
+   ],
+   "place_base.Tisch": [
+    1.5,
+    2.0,
+    0.0
+   ],
+   "place_base_frame": "map",
+   "real_mission_types": [
+    "pick_and_place",
+    "explore"
+   ],
+   "require_localization_for_real_go_to_room": true,
+   "rooms": [
+    "Wohnzimmer",
+    "Kueche",
+    "Flur",
+    "Schlafzimmer",
+    "Werkstatt"
+   ],
+   "run_mission_action": "/run_mission",
+   "semantic_map_expected_fingerprint": "",
+   "semantic_map_expected_frame": "map",
+   "semantic_map_status_stale_timeout_s": 6.0,
+   "semantic_map_status_topic": "/semantic_map/status_json",
+   "start_type_description_service": true,
+   "targets": [
+    "Tisch",
+    "Arbeitsplatte",
+    "Regal",
+    "Ladestation_Naehe",
+    "Benutzer"
+   ],
+   "use_dynamic_catalog": true,
+   "use_sim_time": false
+  },
+  "/planner_server": {
+   "/bond_disable_heartbeat_timeout": true,
+   "GridBased.allow_unknown": false,
+   "GridBased.plugin": "nav2_navfn_planner::NavfnPlanner",
+   "GridBased.tolerance": 0.3,
+   "GridBased.use_astar": true,
+   "GridBased.use_final_approach_orientation": false,
+   "action_server_result_timeout": 10.0,
+   "autostart_node": false,
+   "bond_heartbeat_period": 0.1,
+   "costmap_update_timeout": 1.0,
+   "expected_planner_frequency": 5.0,
+   "planner_plugins": [
+    "GridBased"
+   ],
+   "start_type_description_service": true,
+   "use_sim_time": false
+  },
+  "/robot_map_manager": {
+   "base_frame": "base_link",
+   "command_topic": "/robot_map_manager/command_json",
+   "default_map_name": "amadeus",
+   "map_topic": "/map",
+   "maximum_dynamic_tf_age_s": 1.0,
+   "maximum_list_entries": 20,
+   "maximum_list_verify_bytes": 134217728,
+   "maximum_map_names": 16,
+   "maximum_total_storage_bytes": 2147483648,
+   "maximum_versions_per_map": 100,
+   "minimum_free_space_bytes": 536870912,
+   "minimum_list_interval_s": 10.0,
+   "minimum_save_interval_s": 5.0,
+   "pose_publish_rate_hz": 5.0,
+   "pose_topic": "/robot_map_manager/robot_pose",
+   "raw_duplicate_window_s": 1.0,
+   "request_cache_size": 128,
+   "save_service": "/robot_map_manager/save_map",
+   "staging_cleanup_max_entries": 32,
+   "staging_cleanup_min_age_s": 3600.0,
+   "start_type_description_service": true,
+   "status_publish_period_s": 2.0,
+   "status_topic": "/robot_map_manager/status_json",
+   "storage_directory": "~/.local/share/amadeus/maps",
+   "use_sim_time": false
+  },
+  "/safety_monitor": {
+   "estop_request_topic": "/safety/estop_request",
+   "estop_topic": "/safety/estop",
+   "gpio_estop_pin": 0,
+   "initial_estop": false,
+   "near_field_estop_dist_m": 0.08,
+   "near_field_status_topic": "/near_field/status",
+   "near_field_timeout_s": 0.8,
+   "publish_period_s": 0.2,
+   "start_type_description_service": true,
+   "use_gpio_estop": false,
+   "use_near_field_estop": false,
+   "use_sim_time": false
+  },
+  "/scan_vereinheitlichen": {
+   "ausgang": "/scan_normiert",
+   "eingang": "/scan",
+   "meldeintervall_s": 30.0,
+   "start_type_description_service": true,
+   "strahlen": 2160,
+   "use_sim_time": false
+  },
+  "/semantic_map_manager": {
+   "catalog_topic": "/semantic/catalog_json",
+   "command_topic": "/semantic_map/command_json",
+   "map_manager_status_topic": "/robot_map_manager/status_json",
+   "map_status_stale_timeout_s": 6.0,
+   "max_revisions_per_map": 2048,
+   "max_storage_bytes": 1073741824,
+   "min_free_space_bytes": 536870912,
+   "request_cache_max_bytes": 65536,
+   "request_cache_size": 128,
+   "start_type_description_service": true,
+   "status_publish_period_s": 2.0,
+   "status_topic": "/semantic_map/status_json",
+   "storage_directory": "~/.local/share/amadeus/semantic_maps",
+   "use_sim_time": false
+  },
+  "/transform_listener_impl_<adresse>": "keine Parameterdienste",
+  "/velocity_smoother": {
+   "/bond_disable_heartbeat_timeout": true,
+   "autostart_node": false,
+   "bond_heartbeat_period": 0.1,
+   "deadband_velocity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "enable_stamped_cmd_vel": false,
+   "feedback": "OPEN_LOOP",
+   "max_accel": [
+    0.12,
+    0.0,
+    0.3
+   ],
+   "max_decel": [
+    -0.3,
+    0.0,
+    -0.6
+   ],
+   "max_velocity": [
+    0.12,
+    0.0,
+    0.25
+   ],
+   "min_velocity": [
+    0.0,
+    0.0,
+    -0.25
+   ],
+   "odom_duration": 0.1,
+   "odom_topic": "/odom",
+   "scale_velocities": true,
+   "smoothing_frequency": 20.0,
+   "stamp_smoothed_velocity_with_smoothing_time": false,
+   "start_type_description_service": true,
+   "use_realtime_priority": false,
+   "use_sim_time": false,
+   "velocity_timeout": 0.5
+  }
+ },
+ "themen": {
+  "/amcl/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/amcl"
+   ],
+   "empfaenger": []
+  },
+  "/amcl_pose": {
+   "typen": [
+    "geometry_msgs/msg/PoseWithCovarianceStamped"
+   ],
+   "sender": [
+    "/amcl"
+   ],
+   "empfaenger": [
+    "/localization_guard"
+   ]
+  },
+  "/backup/_action/feedback": {
+   "typen": [
+    "nav2_msgs/action/BackUp_FeedbackMessage"
+   ],
+   "sender": [
+    "/behavior_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node"
+   ]
+  },
+  "/backup/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [
+    "/behavior_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node"
+   ]
+  },
+  "/behavior_server/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/behavior_server"
+   ],
+   "empfaenger": []
+  },
+  "/behavior_tree_log": {
+   "typen": [
+    "nav2_msgs/msg/BehaviorTreeLog"
+   ],
+   "sender": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node",
+    "/bt_navigator_navigate_to_pose_rclcpp_node"
+   ],
+   "empfaenger": []
+  },
+  "/bond": {
+   "typen": [
+    "bond/msg/Status"
+   ],
+   "sender": [
+    "/amcl",
+    "/behavior_server",
+    "/bt_navigator",
+    "/collision_monitor",
+    "/controller_server",
+    "/karte_ansehen_lifecycle",
+    "/karte_ansehen_map_server",
+    "/lifecycle_manager_amcl",
+    "/lifecycle_manager_collision",
+    "/lifecycle_manager_navigation",
+    "/lifecycle_manager_navigation",
+    "/lifecycle_manager_navigation",
+    "/lifecycle_manager_navigation",
+    "/lifecycle_manager_navigation",
+    "/planner_server",
+    "/velocity_smoother"
+   ],
+   "empfaenger": [
+    "/amcl",
+    "/behavior_server",
+    "/bt_navigator",
+    "/collision_monitor",
+    "/controller_server",
+    "/karte_ansehen_lifecycle",
+    "/karte_ansehen_map_server",
+    "/lifecycle_manager_amcl",
+    "/lifecycle_manager_collision",
+    "/lifecycle_manager_navigation",
+    "/lifecycle_manager_navigation",
+    "/lifecycle_manager_navigation",
+    "/lifecycle_manager_navigation",
+    "/lifecycle_manager_navigation",
+    "/planner_server",
+    "/velocity_smoother"
+   ]
+  },
+  "/bt_navigator/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/bt_navigator"
+   ],
+   "empfaenger": []
+  },
+  "/cmd_vel": {
+   "typen": [
+    "geometry_msgs/msg/Twist"
+   ],
+   "sender": [
+    "/collision_monitor"
+   ],
+   "empfaenger": []
+  },
+  "/cmd_vel_explore_direct_raw": {
+   "typen": [
+    "geometry_msgs/msg/Twist"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/cmd_vel_explore_scan_raw": {
+   "typen": [
+    "geometry_msgs/msg/Twist"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/cmd_vel_localization_raw": {
+   "typen": [
+    "geometry_msgs/msg/Twist"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/cmd_vel_nav": {
+   "typen": [
+    "geometry_msgs/msg/Twist"
+   ],
+   "sender": [
+    "/cmd_vel_mission_gate"
+   ],
+   "empfaenger": [
+    "/velocity_smoother"
+   ]
+  },
+  "/cmd_vel_nav_raw": {
+   "typen": [
+    "geometry_msgs/msg/Twist"
+   ],
+   "sender": [
+    "/controller_server"
+   ],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/cmd_vel_recovery_blocked": {
+   "typen": [
+    "geometry_msgs/msg/Twist"
+   ],
+   "sender": [
+    "/behavior_server",
+    "/behavior_server",
+    "/behavior_server",
+    "/behavior_server"
+   ],
+   "empfaenger": []
+  },
+  "/cmd_vel_smoothed": {
+   "typen": [
+    "geometry_msgs/msg/Twist"
+   ],
+   "sender": [
+    "/velocity_smoother"
+   ],
+   "empfaenger": [
+    "/collision_monitor"
+   ]
+  },
+  "/cmd_vel_stage3_diagnostic_raw": {
+   "typen": [
+    "geometry_msgs/msg/Twist"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/collision_monitor/collision_points_marker": {
+   "typen": [
+    "visualization_msgs/msg/MarkerArray"
+   ],
+   "sender": [
+    "/collision_monitor"
+   ],
+   "empfaenger": []
+  },
+  "/collision_monitor/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/collision_monitor"
+   ],
+   "empfaenger": []
+  },
+  "/collision_stop_zone": {
+   "typen": [
+    "geometry_msgs/msg/PolygonStamped"
+   ],
+   "sender": [
+    "/collision_monitor"
+   ],
+   "empfaenger": []
+  },
+  "/compute_path_through_poses/_action/feedback": {
+   "typen": [
+    "nav2_msgs/action/ComputePathThroughPoses_FeedbackMessage"
+   ],
+   "sender": [
+    "/planner_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node"
+   ]
+  },
+  "/compute_path_through_poses/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [
+    "/planner_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node"
+   ]
+  },
+  "/compute_path_to_pose/_action/feedback": {
+   "typen": [
+    "nav2_msgs/action/ComputePathToPose_FeedbackMessage"
+   ],
+   "sender": [
+    "/planner_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_to_pose_rclcpp_node"
+   ]
+  },
+  "/compute_path_to_pose/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [
+    "/planner_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_to_pose_rclcpp_node"
+   ]
+  },
+  "/controller_selector": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node"
+   ]
+  },
+  "/controller_server/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/controller_server"
+   ],
+   "empfaenger": []
+  },
+  "/curvature_lookahead_point": {
+   "typen": [
+    "geometry_msgs/msg/PointStamped"
+   ],
+   "sender": [
+    "/controller_server"
+   ],
+   "empfaenger": []
+  },
+  "/diagnostics": {
+   "typen": [
+    "diagnostic_msgs/msg/DiagnosticArray"
+   ],
+   "sender": [
+    "/karte_ansehen_lifecycle",
+    "/lifecycle_manager_amcl",
+    "/lifecycle_manager_collision",
+    "/lifecycle_manager_navigation"
+   ],
+   "empfaenger": []
+  },
+  "/drive_on_heading/_action/feedback": {
+   "typen": [
+    "nav2_msgs/action/DriveOnHeading_FeedbackMessage"
+   ],
+   "sender": [
+    "/behavior_server"
+   ],
+   "empfaenger": []
+  },
+  "/drive_on_heading/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [
+    "/behavior_server"
+   ],
+   "empfaenger": []
+  },
+  "/follow_path/_action/feedback": {
+   "typen": [
+    "nav2_msgs/action/FollowPath_FeedbackMessage"
+   ],
+   "sender": [
+    "/controller_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node",
+    "/bt_navigator_navigate_to_pose_rclcpp_node"
+   ]
+  },
+  "/follow_path/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [
+    "/controller_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node",
+    "/bt_navigator_navigate_to_pose_rclcpp_node"
+   ]
+  },
+  "/global_costmap/costmap": {
+   "typen": [
+    "nav_msgs/msg/OccupancyGrid"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/costmap_raw": {
+   "typen": [
+    "nav2_msgs/msg/Costmap"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/costmap_raw_updates": {
+   "typen": [
+    "nav2_msgs/msg/CostmapUpdate"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/costmap_updates": {
+   "typen": [
+    "map_msgs/msg/OccupancyGridUpdate"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/footprint": {
+   "typen": [
+    "geometry_msgs/msg/Polygon"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/global_costmap/global_costmap"
+   ]
+  },
+  "/global_costmap/global_costmap/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/lidar_layer": {
+   "typen": [
+    "nav_msgs/msg/OccupancyGrid"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/lidar_layer_raw": {
+   "typen": [
+    "nav2_msgs/msg/Costmap"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/lidar_layer_raw_updates": {
+   "typen": [
+    "nav2_msgs/msg/CostmapUpdate"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/lidar_layer_updates": {
+   "typen": [
+    "map_msgs/msg/OccupancyGridUpdate"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/published_footprint": {
+   "typen": [
+    "geometry_msgs/msg/PolygonStamped"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/static_layer": {
+   "typen": [
+    "nav_msgs/msg/OccupancyGrid"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/static_layer_raw": {
+   "typen": [
+    "nav2_msgs/msg/Costmap"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/static_layer_raw_updates": {
+   "typen": [
+    "nav2_msgs/msg/CostmapUpdate"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/global_costmap/static_layer_updates": {
+   "typen": [
+    "map_msgs/msg/OccupancyGridUpdate"
+   ],
+   "sender": [
+    "/global_costmap/global_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/goal_pose": {
+   "typen": [
+    "geometry_msgs/msg/PoseStamped"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/bt_navigator"
+   ]
+  },
+  "/initialpose": {
+   "typen": [
+    "geometry_msgs/msg/PoseWithCovarianceStamped"
+   ],
+   "sender": [
+    "/global_scan_localizer"
+   ],
+   "empfaenger": [
+    "/amcl"
+   ]
+  },
+  "/is_rotating_to_heading": {
+   "typen": [
+    "std_msgs/msg/Bool"
+   ],
+   "sender": [
+    "/controller_server"
+   ],
+   "empfaenger": []
+  },
+  "/karte_ansehen_map_server/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/karte_ansehen_map_server"
+   ],
+   "empfaenger": []
+  },
+  "/local_costmap/costmap": {
+   "typen": [
+    "nav_msgs/msg/OccupancyGrid"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/local_costmap/costmap_raw": {
+   "typen": [
+    "nav2_msgs/msg/Costmap"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": [
+    "/behavior_server"
+   ]
+  },
+  "/local_costmap/costmap_raw_updates": {
+   "typen": [
+    "nav2_msgs/msg/CostmapUpdate"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": [
+    "/behavior_server"
+   ]
+  },
+  "/local_costmap/costmap_updates": {
+   "typen": [
+    "map_msgs/msg/OccupancyGridUpdate"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/local_costmap/footprint": {
+   "typen": [
+    "geometry_msgs/msg/Polygon"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/local_costmap/local_costmap"
+   ]
+  },
+  "/local_costmap/lidar_layer": {
+   "typen": [
+    "nav_msgs/msg/OccupancyGrid"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/local_costmap/lidar_layer_raw": {
+   "typen": [
+    "nav2_msgs/msg/Costmap"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/local_costmap/lidar_layer_raw_updates": {
+   "typen": [
+    "nav2_msgs/msg/CostmapUpdate"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/local_costmap/lidar_layer_updates": {
+   "typen": [
+    "map_msgs/msg/OccupancyGridUpdate"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/local_costmap/local_costmap/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": []
+  },
+  "/local_costmap/published_footprint": {
+   "typen": [
+    "geometry_msgs/msg/PolygonStamped"
+   ],
+   "sender": [
+    "/local_costmap/local_costmap"
+   ],
+   "empfaenger": [
+    "/behavior_server"
+   ]
+  },
+  "/localization/global_scan_match_json": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [
+    "/global_scan_localizer"
+   ],
+   "empfaenger": [
+    "/localization_guard"
+   ]
+  },
+  "/localization/ready": {
+   "typen": [
+    "std_msgs/msg/Bool"
+   ],
+   "sender": [
+    "/localization_guard"
+   ],
+   "empfaenger": [
+    "/cmd_vel_mission_gate",
+    "/mission_manager"
+   ]
+  },
+  "/localization/status_json": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [
+    "/localization_guard"
+   ],
+   "empfaenger": [
+    "/global_scan_localizer"
+   ]
+  },
+  "/lookahead_collision_arc": {
+   "typen": [
+    "nav_msgs/msg/Path"
+   ],
+   "sender": [
+    "/controller_server"
+   ],
+   "empfaenger": []
+  },
+  "/lookahead_point": {
+   "typen": [
+    "geometry_msgs/msg/PointStamped"
+   ],
+   "sender": [
+    "/controller_server"
+   ],
+   "empfaenger": []
+  },
+  "/map": {
+   "typen": [
+    "nav_msgs/msg/OccupancyGrid"
+   ],
+   "sender": [
+    "/karte_ansehen_map_server"
+   ],
+   "empfaenger": [
+    "/amcl",
+    "/cmd_vel_mission_gate",
+    "/global_costmap/global_costmap",
+    "/global_scan_localizer",
+    "/robot_map_manager",
+    "/robot_map_manager"
+   ]
+  },
+  "/mission_manager/command_json": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/mission_manager"
+   ]
+  },
+  "/mission_manager/status_json": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [
+    "/mission_manager"
+   ],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/navigate_through_poses/_action/feedback": {
+   "typen": [
+    "nav2_msgs/action/NavigateThroughPoses_FeedbackMessage"
+   ],
+   "sender": [
+    "/bt_navigator"
+   ],
+   "empfaenger": []
+  },
+  "/navigate_through_poses/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [
+    "/bt_navigator"
+   ],
+   "empfaenger": []
+  },
+  "/navigate_to_pose/_action/feedback": {
+   "typen": [
+    "nav2_msgs/action/NavigateToPose_FeedbackMessage"
+   ],
+   "sender": [
+    "/bt_navigator"
+   ],
+   "empfaenger": [
+    "/bt_navigator",
+    "/mission_manager"
+   ]
+  },
+  "/navigate_to_pose/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [
+    "/bt_navigator"
+   ],
+   "empfaenger": [
+    "/bt_navigator",
+    "/mission_manager"
+   ]
+  },
+  "/near_field/left/points": {
+   "typen": [
+    "sensor_msgs/msg/PointCloud2"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/near_field/right/points": {
+   "typen": [
+    "sensor_msgs/msg/PointCloud2"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/near_field/status": {
+   "typen": [
+    "robot_interfaces/msg/NearFieldStatus"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/odom": {
+   "typen": [
+    "nav_msgs/msg/Odometry"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/bt_navigator",
+    "/cmd_vel_mission_gate",
+    "/controller_server"
+   ]
+  },
+  "/offboard/available": {
+   "typen": [
+    "std_msgs/msg/Bool"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/mission_manager"
+   ]
+  },
+  "/parameter_events": {
+   "typen": [
+    "rcl_interfaces/msg/ParameterEvent"
+   ],
+   "sender": [
+    "/amcl",
+    "/behavior_server",
+    "/bt_navigator",
+    "/bt_navigator_navigate_through_poses_rclcpp_node",
+    "/bt_navigator_navigate_to_pose_rclcpp_node",
+    "/cmd_vel_mission_gate",
+    "/collision_monitor",
+    "/controller_server",
+    "/global_costmap/global_costmap",
+    "/global_scan_localizer",
+    "/karte_ansehen_lifecycle",
+    "/karte_ansehen_map_server",
+    "/lifecycle_manager_amcl",
+    "/lifecycle_manager_collision",
+    "/lifecycle_manager_navigation",
+    "/local_costmap/local_costmap",
+    "/localization_guard",
+    "/mission_manager",
+    "/planner_server",
+    "/robot_map_manager",
+    "/safety_monitor",
+    "/scan_vereinheitlichen",
+    "/semantic_map_manager",
+    "/velocity_smoother"
+   ],
+   "empfaenger": [
+    "/amcl",
+    "/behavior_server",
+    "/bt_navigator",
+    "/bt_navigator_navigate_through_poses_rclcpp_node",
+    "/bt_navigator_navigate_to_pose_rclcpp_node",
+    "/collision_monitor",
+    "/controller_server",
+    "/global_costmap/global_costmap",
+    "/karte_ansehen_lifecycle",
+    "/karte_ansehen_map_server",
+    "/lifecycle_manager_amcl",
+    "/lifecycle_manager_collision",
+    "/lifecycle_manager_navigation",
+    "/local_costmap/local_costmap",
+    "/planner_server",
+    "/transform_listener_impl_<adresse>",
+    "/transform_listener_impl_<adresse>",
+    "/velocity_smoother"
+   ]
+  },
+  "/particle_cloud": {
+   "typen": [
+    "nav2_msgs/msg/ParticleCloud"
+   ],
+   "sender": [
+    "/amcl"
+   ],
+   "empfaenger": []
+  },
+  "/plan": {
+   "typen": [
+    "nav_msgs/msg/Path"
+   ],
+   "sender": [
+    "/planner_server"
+   ],
+   "empfaenger": []
+  },
+  "/planner_selector": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node"
+   ]
+  },
+  "/planner_server/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/planner_server"
+   ],
+   "empfaenger": []
+  },
+  "/received_global_plan": {
+   "typen": [
+    "nav_msgs/msg/Path"
+   ],
+   "sender": [
+    "/controller_server"
+   ],
+   "empfaenger": []
+  },
+  "/robot_map_manager/command_json": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/robot_map_manager"
+   ]
+  },
+  "/robot_map_manager/robot_pose": {
+   "typen": [
+    "geometry_msgs/msg/PoseStamped"
+   ],
+   "sender": [
+    "/robot_map_manager"
+   ],
+   "empfaenger": []
+  },
+  "/robot_map_manager/status_json": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [
+    "/robot_map_manager"
+   ],
+   "empfaenger": [
+    "/localization_guard",
+    "/semantic_map_manager"
+   ]
+  },
+  "/rosout": {
+   "typen": [
+    "rcl_interfaces/msg/Log"
+   ],
+   "sender": [
+    "/amcl",
+    "/behavior_server",
+    "/bt_navigator",
+    "/bt_navigator_navigate_through_poses_rclcpp_node",
+    "/bt_navigator_navigate_to_pose_rclcpp_node",
+    "/cmd_vel_mission_gate",
+    "/collision_monitor",
+    "/controller_server",
+    "/global_costmap/global_costmap",
+    "/global_scan_localizer",
+    "/karte_ansehen_lifecycle",
+    "/karte_ansehen_map_server",
+    "/lifecycle_manager_amcl",
+    "/lifecycle_manager_collision",
+    "/lifecycle_manager_navigation",
+    "/local_costmap/local_costmap",
+    "/localization_guard",
+    "/mission_manager",
+    "/planner_server",
+    "/robot_map_manager",
+    "/safety_monitor",
+    "/scan_vereinheitlichen",
+    "/semantic_map_manager",
+    "/transform_listener_impl_<adresse>",
+    "/transform_listener_impl_<adresse>",
+    "/velocity_smoother"
+   ],
+   "empfaenger": []
+  },
+  "/run_mission/_action/feedback": {
+   "typen": [
+    "robot_interfaces/action/RunMission_FeedbackMessage"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/mission_manager"
+   ]
+  },
+  "/run_mission/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/mission_manager"
+   ]
+  },
+  "/safety/estop": {
+   "typen": [
+    "std_msgs/msg/Bool"
+   ],
+   "sender": [
+    "/safety_monitor"
+   ],
+   "empfaenger": [
+    "/cmd_vel_mission_gate",
+    "/mission_manager"
+   ]
+  },
+  "/safety/estop_request": {
+   "typen": [
+    "std_msgs/msg/Bool"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/safety_monitor"
+   ]
+  },
+  "/scan": {
+   "typen": [
+    "sensor_msgs/msg/LaserScan"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/scan_vereinheitlichen"
+   ]
+  },
+  "/scan_normiert": {
+   "typen": [
+    "sensor_msgs/msg/LaserScan"
+   ],
+   "sender": [
+    "/scan_vereinheitlichen"
+   ],
+   "empfaenger": [
+    "/amcl",
+    "/cmd_vel_mission_gate",
+    "/collision_monitor",
+    "/global_costmap/global_costmap",
+    "/global_scan_localizer",
+    "/local_costmap/local_costmap",
+    "/localization_guard"
+   ]
+  },
+  "/semantic/catalog_json": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [
+    "/semantic_map_manager"
+   ],
+   "empfaenger": [
+    "/mission_manager"
+   ]
+  },
+  "/semantic_map/command_json": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/semantic_map_manager"
+   ]
+  },
+  "/semantic_map/status_json": {
+   "typen": [
+    "std_msgs/msg/String"
+   ],
+   "sender": [
+    "/semantic_map_manager"
+   ],
+   "empfaenger": [
+    "/localization_guard",
+    "/mission_manager"
+   ]
+  },
+  "/speed_limit": {
+   "typen": [
+    "nav2_msgs/msg/SpeedLimit"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/controller_server"
+   ]
+  },
+  "/spin/_action/feedback": {
+   "typen": [
+    "nav2_msgs/action/Spin_FeedbackMessage"
+   ],
+   "sender": [
+    "/behavior_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node"
+   ]
+  },
+  "/spin/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [
+    "/behavior_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node"
+   ]
+  },
+  "/stage3_motion_test/active": {
+   "typen": [
+    "std_msgs/msg/Bool"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/cmd_vel_mission_gate"
+   ]
+  },
+  "/tf": {
+   "typen": [
+    "tf2_msgs/msg/TFMessage"
+   ],
+   "sender": [
+    "/amcl"
+   ],
+   "empfaenger": [
+    "/amcl",
+    "/behavior_server",
+    "/bt_navigator",
+    "/cmd_vel_mission_gate",
+    "/collision_monitor",
+    "/global_scan_localizer",
+    "/localization_guard",
+    "/robot_map_manager",
+    "/transform_listener_impl_<adresse>",
+    "/transform_listener_impl_<adresse>"
+   ]
+  },
+  "/tf_static": {
+   "typen": [
+    "tf2_msgs/msg/TFMessage"
+   ],
+   "sender": [],
+   "empfaenger": [
+    "/amcl",
+    "/behavior_server",
+    "/bt_navigator",
+    "/cmd_vel_mission_gate",
+    "/collision_monitor",
+    "/global_scan_localizer",
+    "/localization_guard",
+    "/robot_map_manager",
+    "/transform_listener_impl_<adresse>",
+    "/transform_listener_impl_<adresse>"
+   ]
+  },
+  "/velocity_smoother/transition_event": {
+   "typen": [
+    "lifecycle_msgs/msg/TransitionEvent"
+   ],
+   "sender": [
+    "/velocity_smoother"
+   ],
+   "empfaenger": []
+  },
+  "/wait/_action/feedback": {
+   "typen": [
+    "nav2_msgs/action/Wait_FeedbackMessage"
+   ],
+   "sender": [
+    "/behavior_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node",
+    "/bt_navigator_navigate_to_pose_rclcpp_node"
+   ]
+  },
+  "/wait/_action/status": {
+   "typen": [
+    "action_msgs/msg/GoalStatusArray"
+   ],
+   "sender": [
+    "/behavior_server"
+   ],
+   "empfaenger": [
+    "/bt_navigator_navigate_through_poses_rclcpp_node",
+    "/bt_navigator_navigate_to_pose_rclcpp_node"
+   ]
+  }
+ },
+ "baeume": {
+  "/bt_navigator.default_nav_through_poses_bt_xml": "bccb78a1f06cea2a88dd86b028c0e2c7c167ac1ab3b0b799f87099b5181a2876",
+  "/bt_navigator.default_nav_to_pose_bt_xml": "00bb2352198d95e5ec3d54a899be32fc8d3340495268bcb40a93e57a67ff2bc7",
+  "/mission_manager.go_to_room_behavior_tree": "00bb2352198d95e5ec3d54a899be32fc8d3340495268bcb40a93e57a67ff2bc7"
+ },
+ "szenario": "gleicher_raum",
+ "zeit": "2026-12-11T23:05:11+00:00",
+ "stand": {
+  "head": "bcab73b5e4e1a9136eb370382f37eec8cb2e71c8",
+  "git_sauber": true
+ },
+ "herkunft": {
+  "lauf": "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/laeufe_sim/abzug1",
+  "head": "bcab73b5e4e1a9136eb370382f37eec8cb2e71c8",
+  "sha256_lauf": "17c3cf3e9e1869960edd131b3cd34d12571a44b2a1cf9688b30615c619ca3ef8"
+ }
+}

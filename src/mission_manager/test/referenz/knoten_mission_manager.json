@@ -1,0 +1,540 @@
+{
+ "raumfahrt": {
+  "aktionen": [
+   {
+    "aktion": "/navigate_to_pose",
+    "typ": "nav2_msgs/NavigateToPose"
+   },
+   {
+    "aktion": "/run_mission",
+    "typ": "robot_interfaces/RunMission"
+   }
+  ],
+  "dienste": [],
+  "empfaenger": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/semantic_map/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/safety/estop",
+    "typ": "std_msgs/Bool"
+   },
+   {
+    "qos": {
+     "depth": 10
+    },
+    "thema": "/localization/ready",
+    "typ": "std_msgs/Bool"
+   },
+   {
+    "qos": {
+     "depth": 10
+    },
+    "thema": "/mission_manager/command_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10
+    },
+    "thema": "/offboard/available",
+    "typ": "std_msgs/Bool"
+   }
+  ],
+  "erster_status": {
+   "active_command": {},
+   "cancel_pending": false,
+   "explore_execution": "simulation_only_no_navigation",
+   "go_to_room_execution": "nav2_explicit_opt_in",
+   "last_rejection": "",
+   "localization": {
+    "last_signal": false,
+    "loss_age_seconds": null,
+    "mission_cancel_grace_seconds": 0.8,
+    "ready": false,
+    "required_for_real_go_to_room": true,
+    "stale_timeout_seconds": 1.0,
+    "status_age_seconds": null
+   },
+   "message": "Bereit",
+   "metric_exploration_result": null,
+   "objects": [
+    "Tasse",
+    "Flasche"
+   ],
+   "offboard_available": null,
+   "phase": "bereit",
+   "pick_and_place_rooms": [
+    "Wohnzimmer",
+    "Kueche",
+    "Flur"
+   ],
+   "progress": 0.0,
+   "resolved_room_goal": null,
+   "rooms": [
+    "Wohnzimmer",
+    "Kueche",
+    "Flur"
+   ],
+   "semantic_map": {
+    "available": false,
+    "error": "Noch kein gueltiger Semantik-Status empfangen",
+    "stale_timeout_seconds": 6.0,
+    "status_age_seconds": null
+   },
+   "state": "idle",
+   "targets": [
+    "Tisch",
+    "Regal"
+   ]
+  },
+  "kunden": [],
+  "parameter": {
+   "cancel_go_to_room_on_estop": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": false
+   },
+   "catalog_topic": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/semantic/catalog_json"
+   },
+   "enable_real_explore": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": false
+   },
+   "enable_real_go_to_room": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": false
+   },
+   "go_to_room_behavior_tree": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": ""
+   },
+   "localization_loss_grace_s": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": 0.8
+   },
+   "localization_ready_timeout_s": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": 1.0
+   },
+   "localization_ready_topic": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/localization/ready"
+   },
+   "navigate_to_pose_action": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/navigate_to_pose"
+   },
+   "objects": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": [
+     "Tasse",
+     "Flasche"
+    ]
+   },
+   "offboard_topic": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/offboard/available"
+   },
+   "phase_duration_s": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": 1.2
+   },
+   "place_arm.Regal": {
+    "dynamic_typing": true,
+    "read_only": false,
+    "wert": null
+   },
+   "place_arm.Tisch": {
+    "dynamic_typing": true,
+    "read_only": false,
+    "wert": null
+   },
+   "place_arm_frame": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "base_link"
+   },
+   "place_base.Regal": {
+    "dynamic_typing": true,
+    "read_only": false,
+    "wert": null
+   },
+   "place_base.Tisch": {
+    "dynamic_typing": true,
+    "read_only": false,
+    "wert": null
+   },
+   "place_base_frame": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "map"
+   },
+   "real_mission_types": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": [
+     "pick_and_place",
+     "explore"
+    ]
+   },
+   "require_localization_for_real_go_to_room": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": true
+   },
+   "rooms": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": [
+     "Wohnzimmer",
+     "Kueche",
+     "Flur"
+    ]
+   },
+   "run_mission_action": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/run_mission"
+   },
+   "semantic_map_expected_fingerprint": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": ""
+   },
+   "semantic_map_expected_frame": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "map"
+   },
+   "semantic_map_status_stale_timeout_s": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": 6.0
+   },
+   "semantic_map_status_topic": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/semantic_map/status_json"
+   },
+   "targets": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": [
+     "Tisch",
+     "Regal"
+    ]
+   },
+   "use_dynamic_catalog": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": false
+   }
+  },
+  "sender": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/mission_manager/status_json",
+    "typ": "std_msgs/String"
+   }
+  ],
+  "timer_s": [
+   0.2
+  ]
+ },
+ "vorgabe": {
+  "aktionen": [
+   {
+    "aktion": "/navigate_to_pose",
+    "typ": "nav2_msgs/NavigateToPose"
+   },
+   {
+    "aktion": "/run_mission",
+    "typ": "robot_interfaces/RunMission"
+   }
+  ],
+  "dienste": [],
+  "empfaenger": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/semantic_map/status_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10
+    },
+    "thema": "/localization/ready",
+    "typ": "std_msgs/Bool"
+   },
+   {
+    "qos": {
+     "depth": 10
+    },
+    "thema": "/mission_manager/command_json",
+    "typ": "std_msgs/String"
+   },
+   {
+    "qos": {
+     "depth": 10
+    },
+    "thema": "/offboard/available",
+    "typ": "std_msgs/Bool"
+   }
+  ],
+  "erster_status": {
+   "active_command": {},
+   "cancel_pending": false,
+   "explore_execution": "simulation_only_no_navigation",
+   "go_to_room_execution": "simulation_only_no_navigation",
+   "last_rejection": "",
+   "localization": {
+    "last_signal": false,
+    "loss_age_seconds": null,
+    "mission_cancel_grace_seconds": 0.8,
+    "ready": false,
+    "required_for_real_go_to_room": true,
+    "stale_timeout_seconds": 1.0,
+    "status_age_seconds": null
+   },
+   "message": "Bereit",
+   "metric_exploration_result": null,
+   "objects": [
+    "Tasse",
+    "Flasche"
+   ],
+   "offboard_available": null,
+   "phase": "bereit",
+   "pick_and_place_rooms": [
+    "Wohnzimmer",
+    "Kueche",
+    "Flur"
+   ],
+   "progress": 0.0,
+   "resolved_room_goal": null,
+   "rooms": [
+    "Wohnzimmer",
+    "Kueche",
+    "Flur"
+   ],
+   "semantic_map": {
+    "available": false,
+    "error": "Noch kein gueltiger Semantik-Status empfangen",
+    "stale_timeout_seconds": 6.0,
+    "status_age_seconds": null
+   },
+   "state": "idle",
+   "targets": [
+    "Tisch",
+    "Regal"
+   ]
+  },
+  "kunden": [],
+  "parameter": {
+   "cancel_go_to_room_on_estop": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": false
+   },
+   "catalog_topic": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/semantic/catalog_json"
+   },
+   "enable_real_explore": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": false
+   },
+   "enable_real_go_to_room": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": false
+   },
+   "go_to_room_behavior_tree": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": ""
+   },
+   "localization_loss_grace_s": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": 0.8
+   },
+   "localization_ready_timeout_s": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": 1.0
+   },
+   "localization_ready_topic": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/localization/ready"
+   },
+   "navigate_to_pose_action": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/navigate_to_pose"
+   },
+   "objects": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": [
+     "Tasse",
+     "Flasche"
+    ]
+   },
+   "offboard_topic": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/offboard/available"
+   },
+   "phase_duration_s": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": 1.2
+   },
+   "place_arm.Regal": {
+    "dynamic_typing": true,
+    "read_only": false,
+    "wert": null
+   },
+   "place_arm.Tisch": {
+    "dynamic_typing": true,
+    "read_only": false,
+    "wert": null
+   },
+   "place_arm_frame": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "base_link"
+   },
+   "place_base.Regal": {
+    "dynamic_typing": true,
+    "read_only": false,
+    "wert": null
+   },
+   "place_base.Tisch": {
+    "dynamic_typing": true,
+    "read_only": false,
+    "wert": null
+   },
+   "place_base_frame": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "map"
+   },
+   "real_mission_types": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": [
+     "pick_and_place",
+     "explore"
+    ]
+   },
+   "require_localization_for_real_go_to_room": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": true
+   },
+   "rooms": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": [
+     "Wohnzimmer",
+     "Kueche",
+     "Flur"
+    ]
+   },
+   "run_mission_action": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/run_mission"
+   },
+   "semantic_map_expected_fingerprint": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": ""
+   },
+   "semantic_map_expected_frame": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "map"
+   },
+   "semantic_map_status_stale_timeout_s": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": 6.0
+   },
+   "semantic_map_status_topic": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": "/semantic_map/status_json"
+   },
+   "targets": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": [
+     "Tisch",
+     "Regal"
+    ]
+   },
+   "use_dynamic_catalog": {
+    "dynamic_typing": false,
+    "read_only": false,
+    "wert": false
+   }
+  },
+  "sender": [
+   {
+    "qos": {
+     "depth": 1,
+     "durability": "TRANSIENT_LOCAL",
+     "history": "KEEP_LAST",
+     "reliability": "RELIABLE"
+    },
+    "thema": "/mission_manager/status_json",
+    "typ": "std_msgs/String"
+   }
+  ],
+  "timer_s": [
+   0.2
+  ]
+ }
+}

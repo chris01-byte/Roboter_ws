@@ -1,0 +1,529 @@
+diff --git a/src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml b/src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml
+index 1ed9bb3..ab2096d 100644
+--- a/src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml
++++ b/src/mission_manager/behavior_trees/navigate_to_pose_raumfahrt.xml
+@@ -46,8 +46,10 @@
+                 </Inverter>
+                 <IsPathValid path="{path}"/>
+               </ReactiveSequence>
++              <!-- VERSUCH Türanflug (nur Simulation): Zwischenknoten vor dem Planer -->
+               <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"
+-                                 server_timeout="2000"/>
++                                 server_name="tueranflug/compute_path_to_pose"
++                                 server_timeout="4000"/>
+             </Fallback>
+           </RateController>
+           <FollowPath path="{path}" controller_id="FollowPath"
+diff --git a/src/robot_bringup/config/nav2_raumfahrt.yaml b/src/robot_bringup/config/nav2_raumfahrt.yaml
+index 87d02df..08df9d1 100644
+--- a/src/robot_bringup/config/nav2_raumfahrt.yaml
++++ b/src/robot_bringup/config/nav2_raumfahrt.yaml
+@@ -136,6 +136,8 @@
+ local_costmap:
+   local_costmap:
+     ros__parameters:
++      # VERSUCH V11 (FGP; nur Simulation, nicht im Produkt)
++      resolution: 0.025
+       plugins: ["lidar_layer", "inflation_layer"]
+       lidar_layer:
+         plugin: "nav2_costmap_2d::ObstacleLayer"
+@@ -156,6 +158,9 @@ global_costmap:
+   global_costmap:
+     ros__parameters:
+       update_frequency: 2.0
++      # VERSUCH V11 (FGP; nur Simulation, nicht im Produkt): Planer rechnet mit halber Breite 0,23 m
++      # plus 0,02 m Rand (wie footprint_padding des Reglers) statt 0,28 m
++      robot_radius: 0.25
+       plugins: ["static_layer", "lidar_layer", "inflation_layer"]
+       lidar_layer:
+         plugin: "nav2_costmap_2d::ObstacleLayer"
+diff --git a/src/robot_bringup/launch/raumfahrt_kern.launch.py b/src/robot_bringup/launch/raumfahrt_kern.launch.py
+index 2be846c..fb74ae8 100644
+--- a/src/robot_bringup/launch/raumfahrt_kern.launch.py
++++ b/src/robot_bringup/launch/raumfahrt_kern.launch.py
+@@ -864,6 +864,9 @@ def _knoten(context):
+         TimerAction(period=NAV2_S, actions=[
+             Node(package='nav2_planner', executable='planner_server',
+                  name='planner_server', output='screen', parameters=parameter(*nav2)),
++            # VERSUCH Türanflug (nur Simulation)
++            Node(package='robot_navigation', executable='tueranflug_planer',
++                 name='tueranflug_planer', output='screen'),
+             # Die lokale Kostenkarte laeuft in diesem Prozess (lidar_layer).
+             Node(package='nav2_controller', executable='controller_server',
+                  name='controller_server', output='screen', parameters=parameter(*nav2),
+diff --git a/src/robot_navigation/robot_navigation/tueranflug_planer.py b/src/robot_navigation/robot_navigation/tueranflug_planer.py
+new file mode 100644
+index 0000000..1f0a166
+--- /dev/null
++++ b/src/robot_navigation/robot_navigation/tueranflug_planer.py
+@@ -0,0 +1,369 @@
++"""VERSUCH Türanflug (nur Simulation, nicht im Produkt; KONZEPT 10.29).
++
++Zwischenknoten vor dem Planer: bietet ``tueranflug/compute_path_to_pose``
++(nav2_msgs/action/ComputePathToPose) an, fragt den echten Planer
++(``compute_path_to_pose``) und sucht auf dessen Weg Engstellen (lichte Breite
++unter ENG_M in der globalen Kostenkarte). Je Engstelle: Mitte und Achse des
++engsten Querschnitts; der Weg wird ersetzt durch Planer bis zum Punkt VOR der
++Engstelle auf der Achse, gerade Strecke durch die Mitte bis zum Punkt DAHINTER,
++dann wieder Planer. So kommt Amadeus mittig und gerade an (der Regler dreht
++vor dem geraden Stück auf der Stelle, wenn er mehr als 20 Grad abweicht).
++
++Allgemein: keine Werte einer Wohnung. ENG_M aus üblichen Türbreiten und
++Amadeus' Breite, Vorlauf aus Länge und Vorausschau des Reglers. Geht etwas
++schief (Planer scheitert, kein freier Vorlaufpunkt), bleibt der Weg des Planers.
++"""
++import math
++from typing import List, Optional, Sequence, Tuple
++
++import numpy as np
++
++# Lichte Breite, unter der eine Stelle als Engstelle gilt: Türen bis 0,90 m
++# (Amadeus 0,46 m breit, darüber bleibt genug Rand für den Regler)
++ENG_M = 0.90
++# Höchstens so weit wird quer zum Weg nach Hindernissen gesucht
++QUER_MAX_M = 0.60
++# Vorlauf vor und hinter der Engstelle: bevorzugt (über der Vorausschau des
++# Reglers von 0,4 m), kleinster
++VORLAUF_M = 0.50
++VORLAUF_MIN_M = 0.25
++# Der Vorlaufpunkt muss so frei sein (OccupancyGrid-Kosten 0..100; 99 = innerhalb
++# der Kontur, 100 = Hindernis)
++VORLAUF_KOSTEN_MAX = 60
++# Wegpunkte im Abstand
++SCHRITT_M = 0.05
++# Engstellen, deren Mitte näher am Ziel oder an Amadeus liegt, bleiben wie geplant
++ABSTAND_MIN_M = 0.60
++# Längere Engstellen: Gerade durch die Mitten der engsten Querschnitte; weicht
++# eine Mitte mehr als so viel ab (krumme Stelle) oder ist die Engstelle länger
++# (Flur), bleibt der Weg des Planers
++GERADE_ABWEICHUNG_M = 0.04
++ENGSTELLE_LAENGE_MAX_M = 1.2
++# Winkelsuche für den engsten Querschnitt um die Quernormale des Wegs (der Weg
++# quert eine Tür im Bogen schräg; senkrecht zum Weg verfehlt ein Strahl in einer
++# dünnen Wand die Pfosten)
++SUCHE_GRAD = 50
++SUCHE_SCHRITT_GRAD = 5
++
++
++class Gitter:
++    """OccupancyGrid als Feld (Zeile = y)."""
++
++    def __init__(self, daten, breite, hoehe, aufloesung, ox, oy):
++        self.d = np.asarray(daten, dtype=np.int16).reshape(int(hoehe), int(breite))
++        self.aufl = float(aufloesung)
++        self.ox, self.oy = float(ox), float(oy)
++
++    def wert(self, x, y) -> int:
++        i = int(math.floor((x - self.ox) / self.aufl))
++        j = int(math.floor((y - self.oy) / self.aufl))
++        if not (0 <= i < self.d.shape[1] and 0 <= j < self.d.shape[0]):
++            return -1
++        return int(self.d[j, i])
++
++    def hindernis(self, x, y) -> bool:
++        w = self.wert(x, y)
++        return w >= 100 or w < 0
++
++    def strahl(self, x, y, ux, uy, weit=QUER_MAX_M) -> float:
++        """Abstand bis zum ersten Hindernis in Richtung (ux, uy), höchstens weit."""
++        s = 0.0
++        schritt = self.aufl / 2
++        while s < weit:
++            s += schritt
++            if self.hindernis(x + ux * s, y + uy * s):
++                return s
++        return weit
++
++
++def neu_abtasten(punkte: Sequence[Tuple[float, float]], schritt=SCHRITT_M):
++    """Punkte entlang des Wegs im festen Abstand."""
++    aus = [tuple(punkte[0])]
++    rest = 0.0
++    for a, b in zip(punkte, punkte[1:]):
++        ax, ay = a
++        bx, by = b
++        laenge = math.hypot(bx - ax, by - ay)
++        s = schritt - rest
++        while s <= laenge:
++            aus.append((ax + (bx - ax) * s / laenge, ay + (by - ay) * s / laenge))
++            s += schritt
++        rest = laenge - (s - schritt)
++    if math.hypot(aus[-1][0] - punkte[-1][0], aus[-1][1] - punkte[-1][1]) > 1e-6:
++        aus.append(tuple(punkte[-1]))
++    return aus
++
++
++def querschnitt(gitter: Gitter, x, y, nx, ny):
++    """(Breite, Mitte x, Mitte y) des Querschnitts durch (x, y) in Richtung (nx, ny)."""
++    links = gitter.strahl(x, y, nx, ny)
++    rechts = gitter.strahl(x, y, -nx, -ny)
++    m = (links - rechts) / 2
++    if links >= QUER_MAX_M or rechts >= QUER_MAX_M:
++        # eine Seite trifft nichts: kein Querschnitt zwischen zwei Hindernissen
++        return math.inf, x + nx * m, y + ny * m
++    return links + rechts, x + nx * m, y + ny * m
++
++
++def engster_querschnitt(gitter: Gitter, x, y, tx, ty):
++    """(Breite, Mitte x, Mitte y, Richtung) des engsten Querschnitts durch (x, y),
++    Richtungen um die Quernormale zur Fahrrichtung (tx, ty). Sind mehrere
++    Richtungen fast gleich schmal (Raster), gilt ihre mittlere Richtung."""
++    basis = math.atan2(tx, -ty)
++    kand = []
++    for grad in range(-SUCHE_GRAD, SUCHE_GRAD + 1):
++        w = basis + math.radians(grad)
++        br, mx, my = querschnitt(gitter, x, y, math.cos(w), math.sin(w))
++        kand.append((br, w))
++    breit_min = min(b for b, _w in kand)
++    if not math.isfinite(breit_min):
++        return math.inf, x, y, basis
++    nah = [w for b, w in kand if b <= breit_min + 0.011]
++    w = math.atan2(sum(math.sin(v) for v in nah), sum(math.cos(v) for v in nah))
++    br, mx, my = querschnitt(gitter, x, y, math.cos(w), math.sin(w))
++    return min(br, breit_min), mx, my, w
++
++
++def engstellen(gitter: Gitter, weg: Sequence[Tuple[float, float]]):
++    """Engstellen entlang des Wegs: je Stelle (Mitte, Achse (in Fahrrichtung),
++    Breite, Ausdehnung längs der Achse vor und hinter der Mitte)."""
++    p = neu_abtasten(weg)
++    if len(p) < 3:
++        return []
++    breiten = []
++    for i in range(len(p)):
++        a, b = p[max(i - 1, 0)], p[min(i + 1, len(p) - 1)]
++        dx, dy = b[0] - a[0], b[1] - a[1]
++        n = math.hypot(dx, dy) or 1.0
++        breiten.append(engster_querschnitt(gitter, p[i][0], p[i][1], dx / n, dy / n)[0])
++    eng = [b < ENG_M for b in breiten]
++    stellen, i = [], 0
++    while i < len(p):
++        if not eng[i]:
++            i += 1
++            continue
++        j = i
++        while j + 1 < len(p) and (eng[j + 1] or (j + 2 < len(p) and eng[j + 2])):
++            j += 1
++        stellen.append((i, j))
++        i = j + 1
++    aus = []
++    for i, j in stellen:
++        tx, ty = _richtung(p, i, j)
++        quer = [engster_querschnitt(gitter, p[q][0], p[q][1], *_richtung(p, q, q))
++                for q in range(i, j + 1)]
++        mitten = np.asarray([(c[1], c[2]) for c in quer])
++        k = int(np.argmin([c[0] for c in quer]))
++        if len(mitten) >= 4 and np.ptp(mitten @ np.array([tx, ty])) > 0.25:
++            # längere Engstelle: Achse durch die Mitten (Hauptrichtung)
++            schwer = mitten.mean(axis=0)
++            _u, _s, vt = np.linalg.svd(mitten - schwer)
++            ax, ay = vt[0]
++            rest = np.abs((mitten - schwer) @ np.array([-ay, ax]))
++            if rest.max() > GERADE_ABWEICHUNG_M:
++                continue
++            mx, my = schwer
++        else:
++            br, mx, my, w = quer[k]
++            ax, ay = math.sin(w), -math.cos(w)
++        if ax * tx + ay * ty < 0:
++            ax, ay = -ax, -ay
++        laengs = (mitten - np.array([mx, my])) @ np.array([ax, ay])
++        if laengs.max() - laengs.min() > ENGSTELLE_LAENGE_MAX_M:
++            continue
++        aus.append({'mitte': (float(mx), float(my)), 'achse': (float(ax), float(ay)),
++                    'breite': float(quer[k][0]),
++                    'vor': max(0.0, float(-laengs.min())), 'hinter': max(0.0, float(laengs.max()))})
++    return aus
++
++
++def _richtung(p, i, j):
++    a, b = p[max(i - 1, 0)], p[min(j + 1, len(p) - 1)]
++    dx, dy = b[0] - a[0], b[1] - a[1]
++    n = math.hypot(dx, dy) or 1.0
++    return dx / n, dy / n
++
++
++def vorlaufpunkt(gitter: Gitter, mitte, achse, richtung: float, ausdehnung: float):
++    """Freier Punkt auf der Achse vor (richtung -1) oder hinter (+1) der Mitte."""
++    # Vorlauf gezählt ab Anfang (Ende) der Engstelle: bevorzugt VORLAUF_M,
++    # höchstens bis VORLAUF_MIN_M kürzer, wenn dort etwas im Weg ist
++    a = ausdehnung + VORLAUF_M
++    while a >= ausdehnung + VORLAUF_MIN_M - 1e-9:
++        x = mitte[0] + richtung * a * achse[0]
++        y = mitte[1] + richtung * a * achse[1]
++        if 0 <= gitter.wert(x, y) <= VORLAUF_KOSTEN_MAX:
++            return x, y
++        a -= 0.05
++    return None
++
++
++def gerade(a, b, schritt=SCHRITT_M) -> List[Tuple[float, float]]:
++    laenge = math.hypot(b[0] - a[0], b[1] - a[1])
++    n = max(1, int(math.ceil(laenge / schritt)))
++    return [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n + 1)]
++
++
++PROTOKOLL: List[str] = []
++
++
++def anflug_plan(gitter: Gitter, weg, start, ziel):
++    """Liste der Teilstücke: ('planer', von, nach) oder ('gerade', von, nach).
++
++    von = None heißt: jetzige Lage. Ohne verwertbare Engstelle: None."""
++    stellen = []
++    for st in engstellen(gitter, weg):
++        m = st['mitte']
++        if (math.hypot(m[0] - start[0], m[1] - start[1]) < ABSTAND_MIN_M
++                or math.hypot(m[0] - ziel[0], m[1] - ziel[1]) < ABSTAND_MIN_M):
++            continue
++        vor = vorlaufpunkt(gitter, m, st['achse'], -1.0, st['vor'])
++        hinter = vorlaufpunkt(gitter, m, st['achse'], 1.0, st['hinter'])
++        if vor is None or hinter is None:
++            continue
++        stellen.append((vor, hinter))
++        PROTOKOLL.append(
++            f"Engstelle {st['breite']:.2f} m, Mitte ({m[0]:.2f}, {m[1]:.2f}), Achse "
++            f"({st['achse'][0]:.2f}, {st['achse'][1]:.2f}), vor ({vor[0]:.2f}, {vor[1]:.2f}), "
++            f"hinter ({hinter[0]:.2f}, {hinter[1]:.2f})")
++    if not stellen:
++        return None
++    teile, von = [], None
++    for vor, hinter in stellen:
++        teile.append(('planer', von, vor))
++        teile.append(('gerade', vor, hinter))
++        von = hinter
++    teile.append(('planer', von, None))
++    return teile
++
++
++# ---------------------------------------------------------------------------
++#  ROS-Knoten
++# ---------------------------------------------------------------------------
++def main(argv=None):
++    import rclpy
++    from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
++    from rclpy.callback_groups import ReentrantCallbackGroup
++    from rclpy.executors import MultiThreadedExecutor
++    from rclpy.node import Node
++    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
++    from geometry_msgs.msg import PoseStamped
++    from nav2_msgs.action import ComputePathToPose
++    from nav_msgs.msg import OccupancyGrid, Path
++
++    class TueranflugPlaner(Node):
++        def __init__(self):
++            super().__init__('tueranflug_planer')
++            gruppe = ReentrantCallbackGroup()
++            self.gitter: Optional[Gitter] = None
++            self.create_subscription(
++                OccupancyGrid, '/global_costmap/costmap', self._karte,
++                QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
++                           durability=DurabilityPolicy.TRANSIENT_LOCAL),
++                callback_group=gruppe)
++            self.planer = ActionClient(self, ComputePathToPose, 'compute_path_to_pose',
++                                       callback_group=gruppe)
++            self.server = ActionServer(
++                self, ComputePathToPose, 'tueranflug/compute_path_to_pose',
++                execute_callback=self._ausfuehren, callback_group=gruppe,
++                goal_callback=lambda _g: GoalResponse.ACCEPT,
++                cancel_callback=lambda _g: CancelResponse.ACCEPT)
++            self.get_logger().warn('VERSUCH Türanflug aktiv (nur Simulation).')
++
++        def _karte(self, m):
++            i = m.info
++            self.gitter = Gitter(m.data, i.width, i.height, i.resolution,
++                                 i.origin.position.x, i.origin.position.y)
++
++        async def _planen(self, ziel: PoseStamped, start: Optional[PoseStamped], kennung):
++            g = ComputePathToPose.Goal()
++            g.goal, g.planner_id = ziel, kennung
++            if start is not None:
++                g.start, g.use_start = start, True
++            if not self.planer.wait_for_server(timeout_sec=2.0):
++                return None
++            h = await self.planer.send_goal_async(g)
++            if not h.accepted:
++                return None
++            r = await h.get_result_async()
++            return r.result
++
++        def _lage(self, xy, rahmen, stempel) -> PoseStamped:
++            p = PoseStamped()
++            p.header.frame_id, p.header.stamp = rahmen, stempel
++            p.pose.position.x, p.pose.position.y = float(xy[0]), float(xy[1])
++            p.pose.orientation.w = 1.0
++            return p
++
++        async def _ausfuehren(self, goal_handle):
++            ziel = goal_handle.request.goal
++            kennung = goal_handle.request.planner_id
++            start_vorgabe = goal_handle.request.start if goal_handle.request.use_start else None
++            erst = await self._planen(ziel, start_vorgabe, kennung)
++            ergebnis = ComputePathToPose.Result()
++            if erst is None:
++                goal_handle.abort()
++                ergebnis.error_code = ComputePathToPose.Result.UNKNOWN
++                return ergebnis
++            if erst.error_code != 0 or not erst.path.poses:
++                goal_handle.abort()
++                return erst
++            weg = [(q.pose.position.x, q.pose.position.y) for q in erst.path.poses]
++            teile = None
++            if self.gitter is not None:
++                try:
++                    teile = anflug_plan(self.gitter, weg, weg[0],
++                                        (ziel.pose.position.x, ziel.pose.position.y))
++                except Exception as fehler:  # noqa: BLE001 - Versuch: Weg des Planers
++                    self.get_logger().error(f'Türanflug: {fehler}')
++            if teile is None:
++                goal_handle.succeed()
++                return erst
++            rahmen, stempel = erst.path.header.frame_id, erst.path.header.stamp
++            punkte: List[Tuple[float, float]] = []
++            for art, von, nach in teile:
++                if art == 'gerade':
++                    punkte += gerade(von, nach)[1:]
++                    continue
++                z = ziel if nach is None else self._lage(nach, rahmen, stempel)
++                s = start_vorgabe if von is None else self._lage(von, rahmen, stempel)
++                r = await self._planen(z, s, kennung)
++                if r is None or r.error_code != 0 or not r.path.poses:
++                    self.get_logger().warn('Türanflug: Teilplan gescheitert, Weg des Planers.')
++                    goal_handle.succeed()
++                    return erst
++                punkte += [(q.pose.position.x, q.pose.position.y) for q in r.path.poses]
++            pfad = Path()
++            pfad.header = erst.path.header
++            for k, (x, y) in enumerate(punkte):
++                nx, ny = punkte[min(k + 1, len(punkte) - 1)]
++                px, py = punkte[max(k - 1, 0)]
++                gier = math.atan2(ny - py, nx - px)
++                q = self._lage((x, y), rahmen, stempel)
++                q.pose.orientation.z, q.pose.orientation.w = math.sin(gier / 2), math.cos(gier / 2)
++                pfad.poses.append(q)
++            pfad.poses[-1].pose.orientation = ziel.pose.orientation
++            self.get_logger().info(
++                f'Türanflug: {sum(1 for t in teile if t[0] == "gerade")} Engstelle(n), '
++                f'{len(punkte)} Wegpunkte: ' + ' | '.join(PROTOKOLL[-4:]))
++            ergebnis.path = pfad
++            ergebnis.planning_time = erst.planning_time
++            goal_handle.succeed()
++            return ergebnis
++
++    from rclpy.executors import ExternalShutdownException
++    rclpy.init(args=argv)
++    knoten = TueranflugPlaner()
++    ausf = MultiThreadedExecutor(num_threads=4)
++    ausf.add_node(knoten)
++    try:
++        ausf.spin()
++    except (KeyboardInterrupt, ExternalShutdownException):
++        pass
++    finally:
++        knoten.destroy_node()
++        rclpy.try_shutdown()
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/src/robot_navigation/setup.py b/src/robot_navigation/setup.py
+index a03765d..e268ba9 100644
+--- a/src/robot_navigation/setup.py
++++ b/src/robot_navigation/setup.py
+@@ -40,6 +40,9 @@ setup(
+             'robot_navigation.localization_look_around:main',
+             'freikommen = '
+             'robot_navigation.freikommen:main',
++            # VERSUCH Türanflug (nur Simulation)
++            'tueranflug_planer = '
++            'robot_navigation.tueranflug_planer:main',
+         ],
+     },
+ )
+diff --git a/src/robot_navigation/test/test_tueranflug_planer.py b/src/robot_navigation/test/test_tueranflug_planer.py
+new file mode 100644
+index 0000000..6988026
+--- /dev/null
++++ b/src/robot_navigation/test/test_tueranflug_planer.py
+@@ -0,0 +1,81 @@
++"""VERSUCH Türanflug (nur Simulation): Geometrie ohne ROS."""
++import math
++import sys
++from pathlib import Path
++
++import numpy as np
++import pytest
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++from robot_navigation import tueranflug_planer as ta  # noqa: E402
++
++
++def wand_mit_tuer(tuer_von=1.0, tuer_bis=1.7, wand_y=(2.0, 2.2), aufl=0.05):
++    """4 x 4 m, Wand quer bei y 2,0..2,2 mit Öffnung x tuer_von..tuer_bis."""
++    n = int(round(4.0 / aufl))
++    d = np.zeros((n, n), dtype=np.int16)
++    for j in range(n):
++        for i in range(n):
++            x, y = (i + 0.5) * aufl, (j + 0.5) * aufl
++            if wand_y[0] <= y <= wand_y[1] and not (tuer_von <= x <= tuer_bis):
++                d[j, i] = 100
++    return ta.Gitter(d.ravel(), n, n, aufl, 0.0, 0.0)
++
++
++def test_engstelle_mitte_achse_breite_bei_schraeger_durchfahrt():
++    g = wand_mit_tuer()
++    # schräg durch die Tür: von (0.9, 1.0) nach (1.8, 3.2)
++    weg = ta.gerade((0.9, 1.0), (1.8, 3.2))
++    st = ta.engstellen(g, weg)
++    assert len(st) == 1
++    s = st[0]
++    assert s['breite'] == pytest.approx(0.70, abs=0.06)
++    assert s['mitte'][0] == pytest.approx(1.35, abs=0.04)
++    assert s['achse'][1] > 0.98                  # senkrecht zur Wand, in Fahrrichtung
++
++
++def test_anflug_plan_vor_und_hinter_der_tuer_auf_der_achse():
++    g = wand_mit_tuer()
++    weg = ta.gerade((0.6, 0.6), (2.2, 3.5))
++    teile = ta.anflug_plan(g, weg, weg[0], weg[-1])
++    assert [t[0] for t in teile] == ['planer', 'gerade', 'planer']
++    _a, vor, hinter = teile[1]
++    assert vor[0] == pytest.approx(1.35, abs=0.05) and hinter[0] == pytest.approx(1.35, abs=0.05)
++    assert vor[1] < 2.0 - 0.3 and hinter[1] > 2.2 + 0.3
++    assert teile[0][1] is None and teile[0][2] == vor and teile[2][1] == hinter
++
++
++def test_breiter_durchgang_und_freier_raum_bleiben_wie_geplant():
++    g = wand_mit_tuer(tuer_von=0.8, tuer_bis=1.9)       # 1,10 m: keine Engstelle
++    weg = ta.gerade((0.9, 0.8), (1.8, 3.2))
++    assert ta.engstellen(g, weg) == []
++    assert ta.anflug_plan(g, weg, weg[0], weg[-1]) is None
++
++
++def test_ziel_oder_start_nah_an_der_tuer_bleibt_wie_geplant():
++    g = wand_mit_tuer()
++    weg = ta.gerade((1.3, 1.6), (1.4, 3.5))             # Start 0,5 m vor der Mitte
++    assert ta.anflug_plan(g, weg, weg[0], weg[-1]) is None
++
++
++def test_neu_abtasten_gleichmaessig():
++    p = ta.neu_abtasten([(0.0, 0.0), (0.12, 0.0), (0.12, 0.13)])
++    d = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(p, p[1:])]
++    assert all(x <= ta.SCHRITT_M + 1e-9 for x in d)
++    assert p[-1] == (0.12, 0.13)
++
++
++def test_langer_enger_flur_bleibt_wie_geplant():
++    """Ein 0,80 m breiter Gang über 2 m ist keine Tür: kein gerades Ersatzstück."""
++    aufl = 0.05
++    n = int(round(4.0 / aufl))
++    d = np.zeros((n, n), dtype=np.int16)
++    for j in range(n):
++        for i in range(n):
++            x, y = (i + 0.5) * aufl, (j + 0.5) * aufl
++            if 1.0 <= y <= 3.0 and not (1.6 <= x <= 2.4):
++                d[j, i] = 100
++    g = ta.Gitter(d.ravel(), n, n, aufl, 0.0, 0.0)
++    weg = ta.gerade((2.0, 0.3), (2.0, 3.7))
++    assert ta.engstellen(g, weg) == []
++    assert ta.anflug_plan(g, weg, weg[0], weg[-1]) is None

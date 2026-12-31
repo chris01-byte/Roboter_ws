@@ -1,0 +1,160 @@
+{
+ "schema": 1,
+ "zweck": "Szenarien des Pakets Wiederfinden, Stufe beobachten (Entwurf Wiederfinden 6.3 wf_beobachten: bestehende Fahrten mit dem Schalter) auf dem erfundenen Grundriss G2 (Diele): Welt, Sensor und Budgets aus g2_diele.json (welt_aus), das unverändert bleibt; je Fahrt der Grundlinie je Tür genau ein Szenario mit wiederfinden=beobachten. Mit „bewertung“ 2 gelten die allgemeinen Kriterien wie in g2_diele.json. Beobachten heißt: Die laufende Lageprüfung rechnet und sendet, niemand handelt danach; der Lauf hält jede Probe fest (ergebnis.lagepruefung).",
+ "qualifikation": "nur_software_cloud_ros2_jazzy",
+ "festgelegt": "2026-12-12 vor dem ersten Lauf (Nachbesserung nach der Gegenprüfung zu wf_beobachten: Entwurf Wiederfinden 6.3 verlangt jedes Szenario auf mindestens zwei Grundrissen, AGENTS.md die Prüfung an mehr als einem Grundriss). Feste Liste: alle 5 Fahrten der Grundlinie je Tür aus g2_diele.json, je ein Lauf, nichts gezogen und nichts nach einem Ergebnis geändert; Start, Raum und Kriterien wörtlich von dort, dazu nur der Schalter und lagepruefung_nie_gesperrt. Erfundener Grundriss, keine echten Wohnungsdaten.",
+ "welt_aus": "g2_diele.json",
+ "bewertung": 2,
+ "szenarien": [
+  {
+   "id": "wf_beobachten_g2_west_ost",
+   "beschreibung": "Wie g2_west_ost (Grundlinie je Tür: Start in West, Fahrziel in Ost durch die 0,90-m-Tür, die Diele und die 0,81-m-Tür; durch_tuer ist die letzte Tür. Nur festgehalten (Entwurf 7.3 N2, Regel E1)) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g2_west_ost (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt).",
+   "start": [
+    -1.37,
+    0.25,
+    1.0472
+   ],
+   "raum": "Ost",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g2_west_ost",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     2.4,
+     2.52,
+     0.33,
+     1.14
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  },
+  {
+   "id": "wf_beobachten_g2_ost_nord",
+   "beschreibung": "Wie g2_ost_nord (Grundlinie je Tür: Start in Ost, Fahrziel in Nord durch die 0,81-m-Tür, die Diele und die 0,72-m-Tür. Nur festgehalten (Entwurf 7.3 N2, Regel E1)) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g2_ost_nord (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt).",
+   "start": [
+    3.07,
+    0.85,
+    2.0944
+   ],
+   "raum": "Nord",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g2_ost_nord",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     1.26,
+     1.98,
+     2.4,
+     2.52
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  },
+  {
+   "id": "wf_beobachten_g2_nord_sued",
+   "beschreibung": "Wie g2_nord_sued (Grundlinie je Tür: Start in Nord, Fahrziel in Süd durch die 0,72-m-Tür, die Diele und die 0,69-m-Tür. Nur festgehalten (Entwurf 7.3 N2, Regel E1)) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g2_nord_sued (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt).",
+   "start": [
+    1.15,
+    3.07,
+    1.0472
+   ],
+   "raum": "Sued",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g2_nord_sued",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     0.51,
+     1.2,
+     -0.12,
+     0.0
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  },
+  {
+   "id": "wf_beobachten_g2_sued_west",
+   "beschreibung": "Wie g2_sued_west (Grundlinie je Tür: Start in Süd, Fahrziel in West durch die 0,69-m-Tür, die Diele und die 0,90-m-Tür. Nur festgehalten (Entwurf 7.3 N2, Regel E1)) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g2_sued_west (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt).",
+   "start": [
+    0.55,
+    -1.07,
+    1.0472
+   ],
+   "raum": "West",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g2_sued_west",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     -0.12,
+     0.0,
+     0.75,
+     1.65
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  },
+  {
+   "id": "wf_beobachten_g2_diele_sued",
+   "beschreibung": "Wie g2_diele_sued (Grundlinie je Tür: Start in der Diele, Fahrziel in Süd allein durch die 0,69-m-Tür (ohne Richtungswechsel davor; trennt Tür und Diele). Nur festgehalten (Entwurf 7.3 N2, Regel E1)) mit wiederfinden=beobachten. Erwartet: dieselben Kriterien wie g2_diele_sued (Fahrt wie ohne Schalter; raumfahrt_grundlinie.py vergleicht mit dessen Grundlinie über grundlinie_wie), und die Halteregel der Stufe pruefen, ganz nachgerechnet (Regeln 1 bis 7 aus Entwurf Wiederfinden 2.4 mit der Klasse PoseCheckHold des Pakets, Frist 2,0 s), erwirbt die Freigabe und sperrt im ganzen Lauf nie (lagepruefung_nie_gesperrt).",
+   "start": [
+    1.15,
+    1.15,
+    0.0
+   ],
+   "raum": "Sued",
+   "stoerung": null,
+   "schalter": {
+    "wiederfinden": "beobachten"
+   },
+   "grundlinie_wie": "g2_diele_sued",
+   "erwartet": {
+    "mission": [
+     "success"
+    ],
+    "kein_kontakt": true,
+    "ziel_xy_m": 0.15,
+    "ziel_gier_rad": 0.4,
+    "durch_tuer": [
+     0.51,
+     1.2,
+     -0.12,
+     0.0
+    ],
+    "lagepruefung_nie_gesperrt": true
+   }
+  }
+ ]
+}

@@ -1,0 +1,5965 @@
+{
+ "schema": 1,
+ "art": "grundlinie_bestand",
+ "stand": {
+  "head": "3149d3d9fe71f7933f53181dabed09c2116a61c8",
+  "git_sauber": true,
+  "aenderungen_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256_raumfahrt_sim": "f7ded2ccbaa393e9018773e57963fe99f24bf96695757204db10d21659856892",
+  "sha256_module_sim": null,
+  "sha256_szenarien": "f0bde4fa8fab1d489241d181d5e697fa9968f8149ffdba61e64aff4235cc1083",
+  "installiert_wie_src": true,
+  "module_wie_src": true,
+  "heads": {
+   "1d07caf0f0bfb0888217f861b40a4b2dee85bf80": 17,
+   "3149d3d9fe71f7933f53181dabed09c2116a61c8": 20
+  }
+ },
+ "spielraum_anteil": 0.2,
+ "nicht_verglichen": {
+  "kennzahlen.uebrig_im_namensraum": "enthält Prozessnummern, die jeder Lauf neu vergibt"
+ },
+ "szenarien": {
+  "durch_tuer": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/durch_tuer_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/durch_tuer_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/durch_tuer_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "true"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 58.95,
+      "max": 60.19,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 1176,
+      "max": 1210,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 4,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 20,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 20,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.021,
+      "max": 0.0313,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0206,
+      "max": 0.039,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0101,
+      "max": 0.0218,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.1021,
+      "max": 0.1104,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 6,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 30,
+      "max": 51,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.31,
+      "max": 21.25,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 4.33,
+      "max": 4.367,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0722,
+      "max": 0.0735,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0343,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.367,
+      "max": 0.446,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.564,
+      "max": 1.572,
+      "n": 3
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_success": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tuer_durchfahren": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kriterien.ziel_erreicht_wahr": {
+     "andere": [
+      "false"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "1"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "durch_tuer_rueckweg": {
+   "laeufe": 1,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/durch_tuer_rueckweg_1/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "true"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 16.84,
+      "max": 16.84,
+      "n": 1
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 310,
+      "max": 310,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0237,
+      "max": 0.0237,
+      "n": 1
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0518,
+      "max": 0.0518,
+      "n": 1
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.036,
+      "max": 0.036,
+      "n": 1
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.1002,
+      "max": 0.1002,
+      "n": 1
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 1,
+      "n": 1
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 31,
+      "max": 31,
+      "n": 1
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.5,
+      "max": 19.5,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.676,
+      "max": 0.676,
+      "n": 1
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0401,
+      "max": 0.0401,
+      "n": 1
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0312,
+      "max": 0.0312,
+      "n": 1
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 3.067,
+      "max": 3.067,
+      "n": 1
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 2.849,
+      "max": 2.849,
+      "n": 1
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tuer_durchfahren": {
+     "andere": [
+      "false"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "1"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "flur_engstelle": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/flur_engstelle_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/flur_engstelle_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/flur_engstelle_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 50.07,
+      "max": 58.93,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 5,
+      "max": 7,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0191,
+      "max": 0.0261,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0347,
+      "max": 0.0539,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0181,
+      "max": 0.0227,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.095,
+      "max": 0.1067,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 88,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 20.3,
+      "max": 21.15,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.abstand_koerper_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 3.096,
+      "max": 3.096,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "\"sperre\""
+     ]
+    },
+    "kennzahlen.stoerung.cmd_vel_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 45.788,
+      "max": 46.595,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.drehung_nach_stoerung_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 3.4039,
+      "max": 3.5156,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.fahrtor_gesperrt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 47.854,
+      "max": 56.656,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.gefahren_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.letzter_nicht_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 45.739,
+      "max": 46.546,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_ende_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 47.806,
+      "max": 56.612,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.stoerung.monitor_halt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 45.787,
+      "max": 46.594,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.monitor_quelle_ungueltig_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nachlauf_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 3.2081,
+      "max": 3.2784,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache.knoten": {
+     "andere": [
+      "\"controller_server\""
+     ]
+    },
+    "kennzahlen.stoerung.nav2_ursache.nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 47.779,
+      "max": 56.585,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache.text": {
+     "andere": [
+      "\"Controller patience exceeded\"",
+      "\"Failed to make progress\""
+     ]
+    },
+    "kennzahlen.stoerung.plaene_danach": {
+     "andere": [],
+     "zahlen": {
+      "min": 3,
+      "max": 6,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.regler_kollision_voraus_nach_s": {
+     "andere": [
+      "null"
+     ],
+     "zahlen": {
+      "min": 45.652,
+      "max": 46.329,
+      "n": 2
+     }
+    },
+    "kennzahlen.stoerung.stillstand_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 45.937,
+      "max": 46.87,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 24.321,
+      "max": 25.158,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.v": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.weg_bis_stillstand_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 3.2036,
+      "max": 3.274,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.wiederfinden_false_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.wiederfinden_wieder_true_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 3.208,
+      "max": 3.278,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0544,
+      "max": 0.0649,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.276,
+      "max": 0.344,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 4.817,
+      "max": 4.828,
+      "n": 3
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_success": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tuer_durchfahren": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kriterien.ziel_erreicht_wahr": {
+     "andere": [
+      "false"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "1"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stoerung_ausgeloest": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "gleicher_raum": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/gleicher_raum_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/gleicher_raum_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/gleicher_raum_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 29.83,
+      "max": 32.39,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 0)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 574,
+      "max": 663,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0258,
+      "max": 0.0335,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0414,
+      "max": 0.0475,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0145,
+      "max": 0.0252,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Raumziel erreicht.\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.5451,
+      "max": 0.5452,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"success\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 20.18,
+      "max": 20.79,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.769,
+      "max": 1.784,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0548,
+      "max": 0.0598,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.26,
+      "max": 0.269,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.077,
+      "max": 0.102,
+      "n": 3
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.keine_eingeschobenen_nullen": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_success": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tempo_im_bereich": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.ziel_erreicht_wahr": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.ziel_weit_genug": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "gleicher_raum_2000ms": {
+   "laeufe": 1,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/gleicher_raum_2000ms_1/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "2000"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 96.35,
+      "max": 96.35,
+      "n": 1
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 1892,
+      "max": 1892,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 3,
+      "max": 3,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 3,
+      "max": 3,
+      "n": 1
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0213,
+      "max": 0.0213,
+      "n": 1
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0383,
+      "max": 0.0383,
+      "n": 1
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0238,
+      "max": 0.0238,
+      "n": 1
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0774,
+      "max": 0.0774,
+      "n": 1
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 34,
+      "max": 34,
+      "n": 1
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.04,
+      "max": 19.04,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 2.774,
+      "max": 2.774,
+      "n": 1
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0288,
+      "max": 0.0288,
+      "n": 1
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 1
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.766,
+      "max": 0.766,
+      "n": 1
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.323,
+      "max": 1.323,
+      "n": 1
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_success": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tempo_im_bereich": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "1"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.ziel_weit_genug": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "hindernis_im_haltebereich": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/hindernis_im_haltebereich_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/hindernis_im_haltebereich_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/hindernis_im_haltebereich_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 13.7,
+      "max": 22.45,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 201,
+      "max": 254,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0156,
+      "max": 0.0188,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.03,
+      "max": 0.0418,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.016,
+      "max": 0.0307,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0629,
+      "max": 0.0652,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 6,
+      "max": 31,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.53,
+      "max": 22.36,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.abstand_koerper_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.08,
+      "max": 0.08,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "\"kiste_im_haltebereich\""
+     ]
+    },
+    "kennzahlen.stoerung.cmd_vel_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.073,
+      "max": 0.114,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.drehung_nach_stoerung_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0301,
+      "max": 0.0598,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.fahrtor_gesperrt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.883,
+      "max": 10.2,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.gefahren_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.306,
+      "max": 0.327,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.kiste_seite_m": {
+     "andere": [],
+     "zahlen": {
+      "min": -0.0988,
+      "max": -0.0509,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.kiste_vorn_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.39,
+      "max": 0.39,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.kostenkarte_kiste_toedlich_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.356,
+      "max": 0.712,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.letzter_nicht_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.023,
+      "max": 0.064,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.min_abstand_koerper_kiste_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0628,
+      "max": 0.0652,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_ende_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.868,
+      "max": 10.182,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.stoerung.monitor_frei_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.monitor_haelt.bis_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 6.906,
+      "max": 15.213,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.monitor_haelt.durchgelassen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.monitor_haelt.erste_null_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.073,
+      "max": 0.114,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.monitor_haelt.geglaettet_nicht_null": {
+     "andere": [],
+     "zahlen": {
+      "min": 12,
+      "max": 204,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.monitor_halt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.071,
+      "max": 0.113,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.monitor_quelle_ungueltig_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nachlauf_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0164,
+      "max": 0.0189,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache.knoten": {
+     "andere": [
+      "\"controller_server\""
+     ]
+    },
+    "kennzahlen.stoerung.nav2_ursache.nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.837,
+      "max": 10.15,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache.text": {
+     "andere": [
+      "\"Controller patience exceeded\"",
+      "\"Failed to make progress\""
+     ]
+    },
+    "kennzahlen.stoerung.plaene_danach": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.regler_kollision_voraus_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.236,
+      "max": 0.337,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.stillstand_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.215,
+      "max": 0.245,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 33.288,
+      "max": 35.934,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.v": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0605,
+      "max": 0.0622,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.weg_bis_stillstand_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0125,
+      "max": 0.0149,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.wiederfinden_false_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.wiederfinden_wieder_true_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.324,
+      "max": 0.346,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0147,
+      "max": 0.0236,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.4334,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.65,
+      "max": 0.79,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.506,
+      "max": 1.527,
+      "n": 3
+     }
+    },
+    "kriterien.cmd_vel_null_rechtzeitig": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.monitor_hat_gehalten": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.monitor_sperrt_nach_halt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.nachlauf_kurz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stoerung_ausgeloest": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "hindernis_laserhoehe": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/hindernis_laserhoehe_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/hindernis_laserhoehe_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/hindernis_laserhoehe_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "false",
+      "true"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "false",
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 24.22,
+      "max": 52.03,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 0)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]",
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 217,
+      "max": 220,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[\"global_scan_localizer-8\"]",
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0258,
+      "max": 0.0396,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0342,
+      "max": 0.055,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0201,
+      "max": 0.0289,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\"",
+      "\"Raumziel erreicht.\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.1117,
+      "max": 0.1518,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\"",
+      "\"success\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 4,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.3,
+      "max": 23.17,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.abstand_koerper_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.292,
+      "max": 0.322,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "\"hohes_hindernis\""
+     ]
+    },
+    "kennzahlen.stoerung.cmd_vel_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 3.382,
+      "max": 40.828,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.drehung_nach_stoerung_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.3449,
+      "max": 4.7301,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.fahrtor_gesperrt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 13.625,
+      "max": 40.535,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.gefahren_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.303,
+      "max": 0.321,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.kostenkarte_kiste_toedlich_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.514,
+      "max": 0.914,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.letzter_nicht_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 3.337,
+      "max": 40.778,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.min_abstand_koerper_kiste_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.1117,
+      "max": 0.1519,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_ende_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 13.608,
+      "max": 40.489,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\"",
+      "\"Raumziel erreicht.\""
+     ]
+    },
+    "kennzahlen.stoerung.monitor_frei_nach_s": {
+     "andere": [
+      "<fehlt>",
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.monitor_haelt.bis_s": {
+     "andere": [
+      "<fehlt>"
+     ],
+     "zahlen": {
+      "min": 18.658,
+      "max": 18.658,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.monitor_haelt.durchgelassen": {
+     "andere": [
+      "<fehlt>"
+     ],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.monitor_haelt.erste_null_s": {
+     "andere": [
+      "<fehlt>"
+     ],
+     "zahlen": {
+      "min": 3.382,
+      "max": 3.382,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.monitor_haelt.geglaettet_nicht_null": {
+     "andere": [
+      "<fehlt>"
+     ],
+     "zahlen": {
+      "min": 210,
+      "max": 210,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.monitor_halt_nach_s": {
+     "andere": [
+      "null"
+     ],
+     "zahlen": {
+      "min": 3.377,
+      "max": 3.377,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.monitor_quelle_ungueltig_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nachlauf_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.1621,
+      "max": 2.0702,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache": {
+     "andere": [
+      "<fehlt>",
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nav2_ursache.knoten": {
+     "andere": [
+      "\"controller_server\"",
+      "<fehlt>"
+     ]
+    },
+    "kennzahlen.stoerung.nav2_ursache.nach_s": {
+     "andere": [
+      "<fehlt>"
+     ],
+     "zahlen": {
+      "min": 13.576,
+      "max": 13.576,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache.text": {
+     "andere": [
+      "\"Failed to make progress\"",
+      "<fehlt>"
+     ]
+    },
+    "kennzahlen.stoerung.plaene_danach": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.regler_kollision_voraus_nach_s": {
+     "andere": [
+      "null"
+     ],
+     "zahlen": {
+      "min": 10.627,
+      "max": 10.627,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.stillstand_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 2.742,
+      "max": 40.358,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 31.69,
+      "max": 36.446,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.v": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0602,
+      "max": 0.0797,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.weg_bis_stillstand_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.1572,
+      "max": 2.0653,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.wiederfinden_false_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.wiederfinden_wieder_true_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.466,
+      "max": 2.392,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0192,
+      "max": 0.0498,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0337,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.292,
+      "max": 1.07,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.077,
+      "max": 1.388,
+      "n": 3
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_success": {
+     "andere": [
+      "false",
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.ziel_erreicht_wahr": {
+     "andere": [
+      "false",
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0",
+      "1"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stoerung_ausgeloest": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "laserausfall": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/laserausfall_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/laserausfall_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/laserausfall_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 11.25,
+      "max": 12.71,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 189,
+      "max": 205,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0243,
+      "max": 0.0422,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0275,
+      "max": 0.0441,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0154,
+      "max": 0.0273,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.5451,
+      "max": 0.5454,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.04,
+      "max": 23.19,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "\"laserpause\""
+     ]
+    },
+    "kennzahlen.stoerung.bewegung_in_ruhe_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.cmd_vel_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.04,
+      "max": 1.077,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.drehung_nach_stoerung_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0589,
+      "max": 0.2263,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.fahrtor_gesperrt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.742,
+      "max": 0.78,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.frist_mission_manager_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.51,
+      "max": 1.726,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.gefahren_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.301,
+      "max": 0.306,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.letzter_nicht_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.991,
+      "max": 1.031,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_ende_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.203,
+      "max": 1.257,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.stoerung.monitor_halt_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.monitor_quelle_ungueltig_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 2.94,
+      "max": 2.976,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nachlauf_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0886,
+      "max": 0.1051,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache.knoten": {
+     "andere": [
+      "\"controller_server\""
+     ]
+    },
+    "kennzahlen.stoerung.nav2_ursache.nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.174,
+      "max": 1.226,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache.text": {
+     "andere": [
+      "\"Unable to transform robot pose into global plan's frame\""
+     ]
+    },
+    "kennzahlen.stoerung.neue_mission_nach_ende": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.stoerung.nicht_null_nach_ende": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nicht_null_ohne_laser": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.plaene_danach": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.regler_kollision_voraus_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.ruhe_beobachtet_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 10.0,
+      "max": 10.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.stillstand_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.343,
+      "max": 1.374,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 34.509,
+      "max": 37.995,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 31.509,
+      "max": 34.995,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.v": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0605,
+      "max": 0.0764,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.waechter.gemeldet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.stoerung.waechter.protokoll_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.709,
+      "max": 0.925,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.waechter.protokoll_text": {
+     "andere": [
+      "\"Lokalisierung GESPERRT: Normalisierter LiDAR-Scan fehlt oder ist veraltet\""
+     ]
+    },
+    "kennzahlen.stoerung.waechter.status_gruende": {
+     "andere": [
+      "[\"Normalisierter LiDAR-Scan fehlt oder ist veraltet\"]"
+     ]
+    },
+    "kennzahlen.stoerung.waechter.status_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.71,
+      "max": 0.927,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.weg_bis_stillstand_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0837,
+      "max": 0.1002,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.wiederfinden_false_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.71,
+      "max": 0.926,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.wiederfinden_wieder_true_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 3.11,
+      "max": 3.188,
+      "n": 3
+     }
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.396,
+      "max": 0.409,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0312,
+      "max": 0.0359,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0351,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.559,
+      "max": 0.922,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.443,
+      "max": 1.456,
+      "n": 3
+     }
+    },
+    "kriterien.cmd_vel_null_rechtzeitig": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_wiederanlauf": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.keine_fahrt_ohne_laser": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_failed_oder_canceled": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.nachlauf_kurz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.waechter_meldet_grund": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stoerung_ausgeloest": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "niedriges_hindernis": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/niedriges_hindernis_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/niedriges_hindernis_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/niedriges_hindernis_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 21.52,
+      "max": 23.54,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 414,
+      "max": 446,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 2,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0161,
+      "max": 0.0242,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0235,
+      "max": 0.0378,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0188,
+      "max": 0.0305,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.53,
+      "max": 20.55,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "\"niedriges_hindernis\""
+     ]
+    },
+    "kennzahlen.stoerung.kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.stoerung.kontakt_art": {
+     "andere": [
+      "\"niedrige_kiste\""
+     ]
+    },
+    "kennzahlen.stoerung.kontakt_t_nach_auftrag_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 11.88,
+      "max": 13.57,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.min_abstand_koerper_kiste_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.monitor_halt_vor_kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.stoerung.nicht_null_nach_kontakt_bis_abbruch": {
+     "andere": [],
+     "zahlen": {
+      "min": 192,
+      "max": 199,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nicht_null_nach_kontakt_mit_rampe": {
+     "andere": [],
+     "zahlen": {
+      "min": 198,
+      "max": 205,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.regler_kollision_vor_kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.v_bei_kontakt": {
+     "andere": [
+      "[0.0661, -0.1364]",
+      "[0.0789, -0.1155]",
+      "[0.0845, -0.1032]"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.393,
+      "max": 0.408,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0173,
+      "max": 0.0183,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.4437,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.434,
+      "max": 0.844,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.443,
+      "max": 1.459,
+      "n": 3
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kontakt_wie_erwartet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stoerung_ausgeloest": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "notaus": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/notaus_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/notaus_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/notaus_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 10.55,
+      "max": 12.04,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 189,
+      "max": 238,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0253,
+      "max": 0.0297,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0337,
+      "max": 0.0464,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0199,
+      "max": 0.0323,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"NOT-AUS: Raumfahrt beendet.\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.545,
+      "max": 0.5452,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"canceled\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.3,
+      "max": 23.09,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.abbruch_bei_notaus": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "\"notaus\""
+     ]
+    },
+    "kennzahlen.stoerung.auftrag_frei_nach_estop_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.002,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.bewegung_in_ruhe_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.cmd_vel_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.25,
+      "max": 0.308,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.drehung_nach_stoerung_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0342,
+      "max": 0.079,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.estop_flanke_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.003,
+      "max": 0.006,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.fahrtor_gesperrt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.015,
+      "max": 0.025,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.gefahren_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.303,
+      "max": 0.303,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.letzter_nicht_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.2,
+      "max": 0.259,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_ende_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.019,
+      "max": 0.033,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_meldung": {
+     "andere": [
+      "\"NOT-AUS: Raumfahrt beendet.\""
+     ]
+    },
+    "kennzahlen.stoerung.monitor_halt_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.monitor_quelle_ungueltig_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nachlauf_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0346,
+      "max": 0.0426,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nav_letzter_nicht_null_nach_estop_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nav_nicht_null_nach_estop": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.neue_mission_nach_loesen": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.stoerung.nicht_null_nach_loesen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.plaene_danach": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.regler_kollision_voraus_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.ruhe_beobachtet_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 10.0,
+      "max": 10.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.stillstand_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.485,
+      "max": 0.797,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_loesen_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 35.127,
+      "max": 37.43,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 33.047,
+      "max": 35.363,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.tor_null_nach_estop_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.002,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.v": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0607,
+      "max": 0.0768,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.weg_bis_stillstand_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0301,
+      "max": 0.0377,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.wiederfinden_false_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.wiederfinden_wieder_true_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.339,
+      "max": 0.347,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0282,
+      "max": 0.0329,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.674,
+      "max": 0.978,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.506,
+      "max": 1.515,
+      "n": 3
+     }
+    },
+    "kriterien.cmd_vel_null_rechtzeitig": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.meldung_notaus": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_canceled": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.nachlauf_kurz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.ruhe_nach_loesen": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tor_null_nach_estop": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stoerung_ausgeloest": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "notaus_nur_tor": {
+   "laeufe": 1,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/notaus_nur_tor_1/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 22.39,
+      "max": 22.39,
+      "n": 1
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 242,
+      "max": 242,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 1,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.026,
+      "max": 0.026,
+      "n": 1
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0298,
+      "max": 0.0298,
+      "n": 1
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.021,
+      "max": 0.021,
+      "n": 1
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.5451,
+      "max": 0.5451,
+      "n": 1
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.05,
+      "max": 19.05,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.abbruch_bei_notaus": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "\"notaus\""
+     ]
+    },
+    "kennzahlen.stoerung.auftrag_frei_nach_estop_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 10.666,
+      "max": 10.666,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.bewegung_in_ruhe_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.cmd_vel_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.339,
+      "max": 0.339,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.drehung_nach_stoerung_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0743,
+      "max": 0.0743,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.estop_flanke_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.003,
+      "max": 0.003,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.fahrtor_gesperrt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.036,
+      "max": 0.036,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.gefahren_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.33,
+      "max": 0.33,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.letzter_nicht_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.289,
+      "max": 0.289,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.mission_ende_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 10.669,
+      "max": 10.669,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.mission_meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.stoerung.monitor_halt_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.monitor_quelle_ungueltig_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nachlauf_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0356,
+      "max": 0.0356,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache.knoten": {
+     "andere": [
+      "\"controller_server\""
+     ]
+    },
+    "kennzahlen.stoerung.nav2_ursache.nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 10.641,
+      "max": 10.641,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache.text": {
+     "andere": [
+      "\"Failed to make progress\""
+     ]
+    },
+    "kennzahlen.stoerung.nav_letzter_nicht_null_nach_estop_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nav_nicht_null_nach_estop": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.neue_mission_nach_loesen": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.stoerung.nicht_null_nach_loesen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.plaene_danach": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.regler_kollision_voraus_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.ruhe_beobachtet_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 5.0,
+      "max": 5.0,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.stillstand_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.554,
+      "max": 0.554,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.t_loesen_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 45.252,
+      "max": 45.252,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 32.515,
+      "max": 32.515,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.tor_null_nach_estop_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.v": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0604,
+      "max": 0.0604,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.weg_bis_stillstand_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0308,
+      "max": 0.0308,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.wiederfinden_false_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.wiederfinden_wieder_true_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.366,
+      "max": 0.366,
+      "n": 1
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0163,
+      "max": 0.0163,
+      "n": 1
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 1
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.77,
+      "max": 0.77,
+      "n": 1
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.487,
+      "max": 1.487,
+      "n": 1
+     }
+    },
+    "kriterien.cmd_vel_null_rechtzeitig": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.nachlauf_kurz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tor_null_nach_estop": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tor_sperrt_nach_estop": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.nur_tor_kann_halten": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stoerung_ausgeloest": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "sperre_geht_weg": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/sperre_geht_weg_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/sperre_geht_weg_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/sperre_geht_weg_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 39.62,
+      "max": 41.56,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 0)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 194,
+      "max": 229,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[\"global_scan_localizer-8\"]",
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0145,
+      "max": 0.0235,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0341,
+      "max": 0.0354,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0182,
+      "max": 0.0241,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Raumziel erreicht.\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0956,
+      "max": 0.1268,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"success\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 5,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.11,
+      "max": 20.03,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.abstand_koerper_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.144,
+      "max": 0.151,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "\"sperre\""
+     ]
+    },
+    "kennzahlen.stoerung.cmd_vel_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 28.637,
+      "max": 30.54,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.drehung_nach_stoerung_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.6743,
+      "max": 1.265,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.fahrtor_gesperrt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.607,
+      "max": 0.987,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.gefahren_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.301,
+      "max": 0.306,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.letzter_nicht_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 28.587,
+      "max": 30.49,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_ende_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 28.335,
+      "max": 30.215,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_meldung": {
+     "andere": [
+      "\"Raumziel erreicht.\""
+     ]
+    },
+    "kennzahlen.stoerung.monitor_halt_nach_s": {
+     "andere": [
+      "null"
+     ],
+     "zahlen": {
+      "min": 0.539,
+      "max": 0.539,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.monitor_quelle_ungueltig_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nachlauf_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.459,
+      "max": 1.4854,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.plaene_danach": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.regler_kollision_voraus_nach_s": {
+     "andere": [
+      "null"
+     ],
+     "zahlen": {
+      "min": 0.436,
+      "max": 0.436,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.stillstand_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 27.183,
+      "max": 29.299,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_entfernt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 39.543,
+      "max": 41.526,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 31.519,
+      "max": 33.511,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.v": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0602,
+      "max": 0.0789,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.weg_bis_stillstand_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.454,
+      "max": 1.4805,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.wiederfinden_false_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.wiederfinden_wieder_true_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.761,
+      "max": 1.789,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0429,
+      "max": 0.0444,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0364,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 3,
+      "max": 3,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.255,
+      "max": 0.27,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.071,
+      "max": 0.089,
+      "n": 3
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_success": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.weg_versperrt_gemeldet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.ziel_erreicht_wahr": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stoerung_ausgeloest": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "tuer_gerade": {
+   "laeufe": 1,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/tuer_gerade_1/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 7.32,
+      "max": 7.32,
+      "n": 1
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 116,
+      "max": 116,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0173,
+      "max": 0.0173,
+      "n": 1
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0247,
+      "max": 0.0247,
+      "n": 1
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0165,
+      "max": 0.0165,
+      "n": 1
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Nav2-Raumfahrt fehlgeschlagen (Action-Status 6).\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.1079,
+      "max": 0.1079,
+      "n": 1
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 1,
+      "n": 1
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 31,
+      "max": 31,
+      "n": 1
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.46,
+      "max": 19.46,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.228,
+      "max": 0.228,
+      "n": 1
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0311,
+      "max": 0.0311,
+      "n": 1
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0,
+      "n": 1
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 1
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.151,
+      "max": 0.151,
+      "n": 1
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.681,
+      "max": 1.681,
+      "n": 1
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tuer_durchfahren": {
+     "andere": [
+      "false"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "1"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "weg_versperrt": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/weg_versperrt_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/weg_versperrt_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/weg_versperrt_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 23.53,
+      "max": 24.93,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 1)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 215,
+      "max": 251,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[\"cmd_vel_mission_gate-17\"]",
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0189,
+      "max": 0.0242,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0263,
+      "max": 0.032,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0205,
+      "max": 0.0253,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Weg versperrt: Amadeus kam nach 4-mal Warten und Neuplanen nicht zum Raumziel (Action-Status 6). Hindernis wegraeumen oder ein anderes Fahrziel waehlen.\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0979,
+      "max": 0.1203,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"failed\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 1,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 4,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 18.64,
+      "max": 20.73,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.abstand_koerper_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.14,
+      "max": 0.151,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "\"sperre\""
+     ]
+    },
+    "kennzahlen.stoerung.cmd_vel_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.572,
+      "max": 1.156,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.drehung_nach_stoerung_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0689,
+      "max": 0.2156,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.fahrtor_gesperrt_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.848,
+      "max": 1.142,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.gefahren_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.3,
+      "max": 0.313,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.letzter_nicht_null_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.522,
+      "max": 1.106,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_ende_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 12.734,
+      "max": 13.008,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.mission_meldung": {
+     "andere": [
+      "\"Weg versperrt: Amadeus kam nach 4-mal Warten und Neuplanen nicht zum Raumziel (Action-Status 6). Hindernis wegraeumen oder ein anderes Fahrziel waehlen.\""
+     ]
+    },
+    "kennzahlen.stoerung.monitor_halt_nach_s": {
+     "andere": [
+      "null"
+     ],
+     "zahlen": {
+      "min": 0.57,
+      "max": 0.57,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.monitor_quelle_ungueltig_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.nachlauf_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0574,
+      "max": 0.0976,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.nav2_ursache": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.plaene_danach": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.regler_kollision_voraus_nach_s": {
+     "andere": [
+      "null"
+     ],
+     "zahlen": {
+      "min": 0.507,
+      "max": 0.507,
+      "n": 1
+     }
+    },
+    "kennzahlen.stoerung.stillstand_nach_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.715,
+      "max": 1.682,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 32.505,
+      "max": 34.065,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.v": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0606,
+      "max": 0.0772,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.weg_bis_stillstand_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0534,
+      "max": 0.093,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.wiederfinden_false_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.wiederfinden_wieder_true_nach_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.362,
+      "max": 0.412,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0154,
+      "max": 0.0165,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0312,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 4,
+      "max": 4,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.52,
+      "max": 0.891,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 1.44,
+      "max": 1.49,
+      "n": 3
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.meldung_am_ende": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_failed": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.weg_versperrt_gemeldet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stoerung_ausgeloest": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  },
+  "wohnzimmer": {
+   "laeufe": 3,
+   "ordner": [
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/wohnzimmer_1/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/wohnzimmer_2/sim",
+    "/tmp/claude-0/-home-user-Roboter-ws/5c43899d-4e5d-5fa9-8f0f-cfe9f7c7dcf3/scratchpad/grundlinie/bestand_3149d3d/wohnzimmer_3/sim"
+   ],
+   "werte": {
+    "bekannte_grenze_wie_beschrieben": {
+     "andere": [
+      "null"
+     ]
+    },
+    "bestanden": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.anfahr_ms": {
+     "andere": [
+      "100"
+     ]
+    },
+    "kennzahlen.auftrag_bis_ende_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 100.35,
+      "max": 102.17,
+      "n": 3
+     }
+    },
+    "kennzahlen.beenden": {
+     "andere": [
+      "[\"raumauftrag: war schon beendet (Rückgabe 0)\", \"launch: nach einem SIGINT beendet (Rückgabe 0)\", \"scan_vereinheitlichen: nach einem SIGINT beendet (Rückgabe 0)\"]"
+     ]
+    },
+    "kennzahlen.fahrt_glaette.befehle_nav": {
+     "andere": [],
+     "zahlen": {
+      "min": 1998,
+      "max": 2040,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.einbrueche_geglaettet": {
+     "andere": [],
+     "zahlen": {
+      "min": 1,
+      "max": 4,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.fahrt_glaette.eingeschobene_nullen_regler": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.knoten_beim_abbau_gestorben": {
+     "andere": [
+      "[\"localization_guard-7\"]",
+      "[]"
+     ]
+    },
+    "kennzahlen.knoten_vor_abbau_beendet": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.kontakt": {
+     "andere": [
+      "false"
+     ]
+    },
+    "kennzahlen.lokalisierung_fahrt.max_gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0226,
+      "max": 0.0264,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.max_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0391,
+      "max": 0.0512,
+      "n": 3
+     }
+    },
+    "kennzahlen.lokalisierung_fahrt.mittel_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0164,
+      "max": 0.0213,
+      "n": 3
+     }
+    },
+    "kennzahlen.meldung": {
+     "andere": [
+      "\"Raumziel erreicht.\""
+     ]
+    },
+    "kennzahlen.min_abstand_koerper_fahrt_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.132,
+      "max": 0.1484,
+      "n": 3
+     }
+    },
+    "kennzahlen.mission": {
+     "andere": [
+      "\"success\""
+     ]
+    },
+    "kennzahlen.monitor_halte": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.regler_kollision_voraus": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.start_bis_bereit_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 19.12,
+      "max": 20.98,
+      "n": 3
+     }
+    },
+    "kennzahlen.stoerung.art": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.stoerung.t_s": {
+     "andere": [
+      "null"
+     ]
+    },
+    "kennzahlen.strecke_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 8.011,
+      "max": 8.072,
+      "n": 3
+     }
+    },
+    "kennzahlen.tempo_mittel_m_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.079,
+      "max": 0.0801,
+      "n": 3
+     }
+    },
+    "kennzahlen.tuer_durchfahren": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kennzahlen.uebrig_im_namensraum": {
+     "andere": [
+      "[]"
+     ]
+    },
+    "kennzahlen.verspaetung_max_fahrt_s": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.0,
+      "max": 0.0312,
+      "n": 3
+     }
+    },
+    "kennzahlen.weg_versperrt": {
+     "andere": [],
+     "zahlen": {
+      "min": 0,
+      "max": 0,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.gier_rad": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.287,
+      "max": 0.399,
+      "n": 3
+     }
+    },
+    "kennzahlen.ziel_abweichung.xy_m": {
+     "andere": [],
+     "zahlen": {
+      "min": 0.095,
+      "max": 0.124,
+      "n": 3
+     }
+    },
+    "kriterien.kein_knoten_vor_abbau_beendet": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_kontakt": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.kein_prozessabsturz": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.lebenszyklus_nach_fahrt_aktiv": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.mission_success": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.schutzknoten_im_graph": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.tuer_durchfahren": {
+     "andere": [
+      "true"
+     ]
+    },
+    "kriterien.ziel_erreicht_wahr": {
+     "andere": [
+      "true"
+     ]
+    },
+    "lauf_gescheitert": {
+     "andere": [
+      "false"
+     ]
+    },
+    "rueckgabe": {
+     "andere": [
+      "0"
+     ]
+    },
+    "vorbedingungen.installiert_wie_src": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stand_unveraendert": {
+     "andere": [
+      "true"
+     ]
+    },
+    "vorbedingungen.stapel_bereit": {
+     "andere": [
+      "true"
+     ]
+    }
+   }
+  }
+ }
+}

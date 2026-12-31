@@ -1,0 +1,83 @@
+<!--
+  Nav2-Baum der Raumfahrt MIT EINPARKEN (KONZEPT 10.32). Nur mit dem
+  Startargument einparken:=true (raumfahrt_kern.launch.py); ohne den
+  Schalter laeuft unveraendert navigate_to_pose_raumfahrt.xml.
+
+  Mit dem Schalter plant der Knoten tuerweg_planer (art einparken) in
+  Etappen: Vor einer engen Tuer endet der Weg am Parkpunkt auf der
+  Tuerachse; der Regler haelt dort und dreht auf der Stelle zur Tuer. Die
+  naechste Etappe geht gerade hindurch und weiter (bis zum naechsten
+  Parkpunkt oder zum Ziel).
+
+  Darum faehrt dieser Baum Etappe um Etappe, bis Amadeus am echten Ziel
+  steht:
+
+  - Der heutige Teilbaum (RecoveryNode "RaumfahrtMitWarten" mit Neuplanung
+    und Warten im Stand) steht Element fuer Element unveraendert als Etappe
+    (ein Vertragstest vergleicht beide Baeume); neu ist nur die
+    Wahl des Reglers fuer angelernte Durchfahrten (ControllerSelector,
+    KONZEPT 10.37; ohne Nachricht FollowPath wie vorher). Eine Etappe beginnt nur,
+    solange Amadeus nicht am Ziel ist (GoalReached, Abstand wie
+    goal_reached_tol des bt_navigator, Vorgabe 0,25 m; groesser als die
+    Zieltoleranz des Reglers, 0,15 m).
+  - Ist eine Etappe zum Parkpunkt beendet, meldet der Knoten den Weg dieser
+    Etappe als ungueltig (Dienst is_path_valid); der Teilbaum plant dann wie
+    bei einem versperrten Weg neu, und der neue Weg geht gerade hindurch.
+  - Scheitert eine Etappe, endet die Fahrt wie heute (keine Etappe mehr).
+  - Erfolg nur am echten Ziel: Nach der letzten Etappe prueft GoalReached
+    noch einmal. Ein Parkpunkt zaehlt nie als "Raumziel erreicht"; auch nach
+    der letzten erlaubten Etappe nicht (dann scheitert die Fahrt).
+
+  num_cycles = 12: hoechstens zwoelf Etappen je Fahrt (je enge Tuer auf dem
+  Weg eine mehr); Schutz gegen eine Schleife. Feste Portwerte: Humble liest
+  die Ports im Konstruktor.
+
+  Rueckfall: einparken:=false (Vorgabe); dann navigate_to_pose_raumfahrt.xml.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <Sequence name="Raumfahrt">
+      <ClearEntireCostmap name="GlobaleLaserebeneLeeren"
+                          service_name="global_costmap/clear_entirely_global_costmap"/>
+      <ForceSuccess>
+        <Repeat num_cycles="12" name="Etappen">
+          <Sequence name="Etappe">
+            <Inverter>
+              <GoalReached goal="{goal}" name="SchonAmZiel"/>
+            </Inverter>
+            <RecoveryNode number_of_retries="4" name="RaumfahrtMitWarten">
+              <PipelineSequence name="FahrenMitNeuplanung">
+                <RateController hz="2.0">
+                  <Fallback>
+                    <ReactiveSequence>
+                      <Inverter>
+                        <GlobalUpdatedGoal/>
+                      </Inverter>
+                      <IsPathValid path="{path}"/>
+                    </ReactiveSequence>
+                    <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"
+                                       server_timeout="2000"/>
+                  </Fallback>
+                </RateController>
+                <!-- Angelernte Durchfahrt (KONZEPT 10.37): Der Knoten tuerweg_planer nennt
+                     den Regler fuer den Weg, den er zurueckgibt (Thema controller_selector);
+                     ohne Nachricht FollowPath, wie im Ausgangsbaum. -->
+                <ControllerSelector selected_controller="{regler}" default_controller="FollowPath"
+                                    topic_name="controller_selector"/>
+                <FollowPath path="{path}" controller_id="{regler}"
+                            server_timeout="2000"/>
+              </PipelineSequence>
+              <Sequence name="NurWennWegVersperrt">
+                <Inverter>
+                  <IsPathValid path="{path}"/>
+                </Inverter>
+                <Wait wait_duration="3" name="WegVersperrtWarten"/>
+              </Sequence>
+            </RecoveryNode>
+          </Sequence>
+        </Repeat>
+      </ForceSuccess>
+      <GoalReached goal="{goal}" name="AmEchtenZiel"/>
+    </Sequence>
+  </BehaviorTree>
+</root>

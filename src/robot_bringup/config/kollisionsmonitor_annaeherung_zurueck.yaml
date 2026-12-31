@@ -1,0 +1,45 @@
+# =====================================================================
+#  kollisionsmonitor_annaeherung_zurueck.yaml  -  Overlay: gerade zurück aus
+#  einer Klemme (KONZEPT 10.44, Schutzbereich)
+#  --------------------------------------------------------------------
+#  Nur mit annaeherung:=true UND freikommen:=true (raumfahrt_kern.launch.py),
+#  nach kollisionsmonitor_annaeherung.yaml geladen; ändert genau diese vier
+#  Werte.
+#
+#  WARUM: Liegen mindestens 3 Laserpunkte in der gepolsterten Kontur, hält die
+#  Annäherung jede Bewegung an, auch das Zurücksetzen vom Hindernis weg. In
+#  einer der Klemmen von K-6w lagen dort 5 (KONZEPT 2.49). Dasselbe Problem
+#  hatte die Hauptlinie im November (SH-8c); ihre Lösung KM-2 lief in W-1 und
+#  SH-9 am Roboter und wird hier wiederverwendet:
+#
+#    * Annaeherung prüft gegen die Kontur des Knotens
+#      robot_navigation/monitor_kontur statt direkt gegen die der lokalen
+#      Kostenkarte. Sie ist dieselbe volle gepolsterte Kontur, außer solange
+#      ein frischer Befehl „gerade rückwärts“ ansteht: Dann zählt nur, was
+#      hinter der Mitte liegt (hinten mit Polster, je Seite 0,22 m). Gerade
+#      zurück kommt Amadeus nichts näher, was vor ihm oder neben ihm liegt.
+#    * StopKontur (fester Bereich, hält alles an) reicht nur noch bis zum
+#      Gehäuse selbst (vorn 0,31, hinten 0,11, je Seite 0,23 m) statt bis zum
+#      Polster, und zwar immer, auch vorwärts (ein fester Bereich lässt sich
+#      nicht umschalten). Sonst hielte er das Zurücksetzen genauso an.
+#
+#  WAS DAFÜR SORGT, DASS VORWÄRTS NICHTS FEHLT: Der Kollisionsmonitor sendet bei
+#  jedem Fahrbefehl die Kontur, gegen die er eben geprüft hat (visualize,
+#  Thema /kollisionsmonitor_sicht; am Roboter gesehen in W-1). Das Fahrtor
+#  lässt vorwärts und drehen nur durch, solange es dort frisch die volle Kontur
+#  sieht (Parameter freikommen_annaeherung). Bekommt der Monitor keine Kontur,
+#  rechnet er noch mit der kleinen oder antwortet er nicht, bleibt Amadeus nach
+#  höchstens 0,5 s stehen. Rückwärts lässt das Tor nur das Freikommen durch:
+#  gerade, langsam, nur wo das Gehäuse eben war.
+#
+#  Rückfall: freikommen:=false; dann gilt kollisionsmonitor_annaeherung.yaml
+#  unverändert.
+# =====================================================================
+collision_monitor:
+  ros__parameters:
+    Annaeherung:
+      footprint_topic: "/kollisionsmonitor_kontur"
+      visualize: True
+      polygon_pub_topic: "/kollisionsmonitor_sicht"
+    StopKontur:
+      points: [0.31, 0.23, 0.31, -0.23, -0.11, -0.23, -0.11, 0.23]

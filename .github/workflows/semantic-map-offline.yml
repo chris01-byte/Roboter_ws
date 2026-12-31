@@ -26,17 +26,30 @@ permissions:
   contents: read
 
 jobs:
+  # Both jobs use pytest on purpose: "unittest discover" imports test files that
+  # are written as plain pytest functions, runs none of them and stays green.
   python-contracts:
     runs-on: ubuntu-22.04
+    # The mission tests import rclpy, launch, nav2_msgs and robot_interfaces.
+    container:
+      image: ros:humble-ros-base-jammy
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.10"
+      - name: Install mission test dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            python3-pytest python3-yaml python3-numpy build-essential \
+            ros-humble-nav2-msgs
+      - name: Build the interfaces and the mission package the tests look up
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          colcon build --base-paths src/robot_interfaces src/mission_manager
       - name: Compile changed Python modules
         run: |
-          python -m compileall -q \
+          python3 -m compileall -q \
             src/semantic_map_manager \
             src/mission_manager \
             src/llm_planner \
@@ -44,36 +57,86 @@ jobs:
             src/semantic_perception \
             ios/Robotersteuerung/Tools/mock_rosbridge.py
       - name: Semantic map manager
+        shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONPATH: src/semantic_map_manager
-        run: python -m unittest discover -s src/semantic_map_manager/test -v
+        run: |
+          source install/setup.bash
+          python3 -m pytest -q -rs src/semantic_map_manager/test
       - name: Mission manager
+        shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONPATH: src/mission_manager
-        run: python -m unittest discover -s src/mission_manager/test -v
+          ROS_LOCALHOST_ONLY: "1"
+          ROS_DOMAIN_ID: "225"
+        run: |
+          source install/setup.bash
+          python3 -m pytest -q -rs src/mission_manager/test
       - name: LLM catalog
+        shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONPATH: src/llm_planner
-        run: python -m unittest discover -s src/llm_planner/test -v
-      - name: Bring-up contract
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: python -m unittest discover -s src/robot_bringup/test -v
+        run: |
+          source install/setup.bash
+          python3 -m pytest -q -rs src/llm_planner/test
       - name: Metric map regression
+        shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-          PYTHONPATH: src/robot_map_manager
-        run: python -m unittest discover -s src/robot_map_manager/test -v
+          PYTHONPATH: src/robot_map_manager:src/amadeus_map_identity
+        run: |
+          source install/setup.bash
+          python3 -m pytest -q -rs src/robot_map_manager/test
       - name: Rosbridge semantic mock contract
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: >-
-          python -m unittest discover
+          python3 -m unittest discover
           -s ios/Robotersteuerung/Tools
           -p 'test_mock_rosbridge.py' -v
+
+  bringup-contracts:
+    runs-on: ubuntu-22.04
+    container:
+      image: ros:humble-ros-base-jammy
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The tests also start historic node files taken from the git history.
+          fetch-depth: 0
+      - name: Install launch and OAK rectifier test dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            python3-pytest python3-yaml python3-numpy python3-scipy python3-opencv \
+            python3-pip python3-dev build-essential \
+            ros-humble-cv-bridge ros-humble-nav2-msgs ros-humble-rosbridge-server
+          python3 -m pip install -r src/explore/requirements-geometry.txt
+      - name: Build the packages whose launch files the tests evaluate
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          colcon build --base-paths src/robot_interfaces src/base_hardware \
+            src/robot_state_estimation src/amadeus_map_identity src/robot_map_manager \
+            src/semantic_map_manager src/robot_navigation src/mission_manager \
+            src/vl53_near_field src/safety_monitor src/amadeus_lidar_bringup src/robot_bringup
+      - name: Bring-up contract
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONPATH: src/robot_bringup
+          ROS_LOCALHOST_ONLY: "1"
+          ROS_DOMAIN_ID: "224"
+        run: |
+          source install/setup.bash
+          git config --global --add safe.directory "$PWD"
+          python3 -m pytest -q -rs src/robot_bringup/test | tee /tmp/bringup.log
+          # Without the built packages or the git history these tests skip themselves.
+          if grep -qE 'ROS-Umgebung mit den Paketen fehlt|flacher Klon' /tmp/bringup.log; then exit 1; fi
 
   swift-contracts:
     runs-on: macos-15

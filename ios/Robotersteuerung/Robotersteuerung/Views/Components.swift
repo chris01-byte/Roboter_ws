@@ -136,6 +136,67 @@ struct PrimaryActionButton: View {
     }
 }
 
+/// Steht statt des NOT-AUS-Knopfs, wenn die NOT-AUS-Anforderung der App
+/// keinen Empfänger hat: kein Sicherheitsknoten hat sich auf der Verbindung
+/// gemeldet (im Reiter „Karte“: auf keiner der beiden Verbindungen), so in
+/// der Handkartierung.
+struct EmergencyStopUnavailableNotice: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "hand.raised.fill")
+                .font(.title2)
+                .foregroundStyle(RobotPalette.danger)
+            Text(
+                "Der NOT-AUS-Knopf der App wirkt hier nicht: Kein Sicherheitsknoten "
+                    + "empfängt ihn (so in der Handkartierung). Anhalten: Steuerkreuz "
+                    + "loslassen. Im Notfall: Not-Halt am Roboter."
+            )
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(RobotPalette.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RobotPalette.dangerDark)
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(RobotPalette.danger, lineWidth: 2)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Steht im Reiter „Karte“ an der Stelle des NOT-AUS-Knopfs, wenn ein
+/// Sicherheitsknoten gesehen wurde, aber gerade keine Verbindung senden
+/// kann. Bewusst kein Knopf: grau, gestrichelt umrandet, ohne Aktion.
+struct EmergencyStopNoConnectionIndicator: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "wifi.slash")
+            Text(MapEmergencyStopPolicy.noConnectionText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .font(.headline.weight(.heavy))
+        .foregroundStyle(RobotPalette.muted)
+        .frame(maxWidth: .infinity, minHeight: 64)
+        .background(RobotPalette.surfaceRaised)
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    RobotPalette.danger,
+                    style: StrokeStyle(lineWidth: 2, dash: [7, 5])
+                )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(MapEmergencyStopPolicy.noConnectionText)
+        .accessibilityHint("Nicht bedienbar. Im Notfall: Not-Halt am Roboter.")
+    }
+}
+
 struct EmergencyStopButton: View {
     let active: Bool?
     let pending: Bool

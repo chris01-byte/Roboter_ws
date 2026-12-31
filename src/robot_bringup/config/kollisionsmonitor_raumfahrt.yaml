@@ -1,0 +1,112 @@
+# =====================================================================
+#  kollisionsmonitor_raumfahrt.yaml  -  Kollisionsmonitor NUR mit Laser
+#  fuer Raumfahrten der Handkartierung (K-6, go_to_room auf der Handkarte)
+#  --------------------------------------------------------------------
+#  Eigene, vollstaendige Datei fuer nav2_collision_monitor unter Humble
+#  (Nav2 1.1.20), nur fuer den eigenen Start der Raumfahrt. Allein laden,
+#  nicht zusammen mit den Dateien aus src/vl53_near_field/config/; die
+#  bleiben unveraendert. Unter Jazzy laedt sie nicht (points dort als Text).
+#
+#  WARUM NUR DER LASER: Entscheidung Projektinhaber 07.12.2026
+#  (docs/handkartierung/KONZEPT.md 10.6, MASTERPLAN Abschnitt 11, Nachtrag
+#  07.12.2026): Raumfahrten ohne Nahbereichssensoren, in der praeparierten
+#  Wohnung, niemand geht mit. Der Laser STL-27L (/scan_normiert) ersetzt
+#  die VL53, soweit es geht. VL53-Quellen gibt es in dieser Datei nicht.
+#
+#  WAS DER LASER SIEHT - UND WAS NICHT:
+#    * Nur eine Ebene etwa 75 cm ueber dem Boden (laser_frame 0,66 m ueber
+#      base_link, base_link 0,09 m ueber dem Boden). Alles Niedrigere
+#      (Kisten, Hocker, Schwellen, Tischbeine, Kabel) sieht er nicht; davor
+#      haelt dieser Monitor nicht an.
+#    * Gehalten wird nur VORNE (StopVorne). Seitlich und hinten gibt es
+#      keinen Schutz. Hinten verdeckt der Mast 146..214 Grad (base_link);
+#      diese Strahlen sind NaN, der Monitor ueberspringt sie.
+#    * Ein Halt sperrt jede Bewegung, auch Drehen und Rueckwaertsfahren,
+#      bis StopVorne wieder frei ist.
+#
+#  WARUM 0,12 m TIEFE (x 0,31..0,43 m, Footprint-Vorderkante 0,31 m):
+#    Hoechstens 0,12 m/s (velocity_smoother max_velocity,
+#    nav2_params_real.yaml). Anhalteweg: 0,13 s Latenz bis zum Antrieb
+#    = 1,6 cm, dazu 400 ms Bremsrampe der Motoren = 2,4 cm, zusammen etwa
+#    4 cm. Der Rest ist Reserve, u. a. fuer 0,1 s zwischen zwei Scans und
+#    den Befehlstakt. Auch 0,162 m/s (nav2_params_self_healing.yaml) passt:
+#    5,3 cm Anhalteweg plus 5 cm Reserve.
+#    -> Geradeaus haelt Amadeus spaetestens 0,43 m (ab base_link) vor
+#       einem Hindernis in Laserhoehe. Beim Drehen auf der Stelle
+#       ueberstreicht StopVorne aber einen Ring bis 0,50 m um base_link
+#       (Ecke x 0,43 / y 0,25), und ein Halt sperrt auch das Drehen. Nav2
+#       (RPP) dreht am Start und am Ziel auf der Stelle, am Ziel bis zu
+#       0,15 m daneben (xy_goal_tolerance).
+#    -> Deshalb brauchen Fahrziel und Startplatz in Laserhoehe rundum
+#       mindestens 0,60 m freien Raum (Regel der App und von
+#       raumfahrt_pruefen.py). Sonst kann Amadeus beim Drehen festsitzen;
+#       die Fahrt endet dann als fehlgeschlagen, ohne Gefahr.
+#
+#  EIGENKOERPER: Erzeugt Amadeus selbst (Arm, Halter, Kabel, Not-Halt-
+#  Taster) in Laserhoehe mehr als 3 Punkte in StopVorne, sperrt der
+#  Monitor jede Bewegung dauerhaft. Vor der ersten Raumfahrt motorlos
+#  messen (raumfahrt_pruefen.py --zustand: Laserpunkte im Haltebereich
+#  bei freier Umgebung). Zuletzt belegt war die Totzone am 11.08.2026,
+#  vor dem Umbau der Kamerahalterung.
+#
+#  LASERAUSFALL (Humble): Ist der letzte Scan aelter als source_timeout,
+#  ignoriert der Monitor die Quelle nur ("Ignoring the source") und reicht
+#  die Fahrbefehle ungebremst durch; ebenso ohne TF base_link ->
+#  laser_frame. Den Halt bei Laserausfall liefern fail-closed andere:
+#    * localization_guard: scan_timeout_s 0,75 s -> /localization/ready
+#      false -> das Fahrtor gibt null aus, mission_manager bricht die
+#      Raumfahrt ab;
+#    * das Fahrtor selbst: Raumfahrt ohne Nahbereichssensoren nur bei
+#      frischem, plausiblem Scan (room_motion_without_near_field: Frame
+#      laser_frame, mindestens 50 gueltige Strahlen, hoechstens 0,8 s alt).
+#
+#  KETTE (wie collision_monitor_params.yaml):
+#    velocity_smoother -> cmd_vel_smoothed -> [collision_monitor]
+#                      -> /cmd_vel -> base_hardware
+#
+#  Rueckfall: diese Datei nicht laden; K-6 wieder nur mit
+#  Nahbereichssensoren und collision_monitor_params.yaml.
+# =====================================================================
+collision_monitor:
+  ros__parameters:
+    # Knotenwerte wie collision_monitor_params.yaml
+    base_frame_id: "base_link"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_smoothed"     # vom velocity_smoother
+    cmd_vel_out_topic: "cmd_vel"             # -> base_hardware hoert hier
+    transform_tolerance: 0.3
+    # Humble: ein aelterer Scan wird nur ignoriert, nicht gehalten. 3,0 s
+    # wie bisher: Bis Fahrtor (0,8 s) und localization_guard (0,75 s)
+    # sperren und Amadeus steht, zaehlt der letzte Scan weiter. Kuerzer
+    # oeffnete eine Luecke.
+    source_timeout: 3.0
+    # Nur base_link -> laser_frame (statisch); odom wird nicht gebraucht.
+    base_shift_correction: False
+    stop_pub_timeout: 2.0
+
+    polygons: ["StopVorne"]
+
+    StopVorne:
+      type: "polygon"
+      # [x1,y1, x2,y2, ...] in base_link [m]: Rechteck direkt vor der
+      # Footprint-Vorderkante, x 0,31..0,43, y -0,25..+0,25 (Footprint
+      # +/-0,23). Humble verlangt mindestens 8 Werte.
+      points: [0.43, 0.25, 0.43, -0.25, 0.31, -0.25, 0.31, 0.25]
+      action_type: "stop"
+      # Humble: Halt, sobald MEHR als max_points Punkte drin liegen, also
+      # ab 4 Laserpunkten. Einzelne Ausreisser halten nicht an; ein 5 cm
+      # breiter Gegenstand trifft schon in 0,4 m Abstand etwa 40 Strahlen,
+      # in StopVorne (hoechstens 0,31 m vom Laser) mehr.
+      max_points: 3
+      visualize: True
+      polygon_pub_topic: "collision_stop_zone"
+      enabled: True
+
+    # Einzige Quelle: der vereinheitlichte Laser (2160 Strahlen,
+    # laser_frame). Der Listenname ist observation_sources, nicht
+    # "sources": einen anderen Namen liest der Monitor nicht.
+    observation_sources: ["laser"]
+    laser:
+      type: "scan"
+      topic: "/scan_normiert"
+      enabled: True
