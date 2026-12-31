@@ -1,5 +1,21 @@
 # Handkartierung in der App – aktueller Status
 
+**31.12.2026: K-7 gefahren: Mit der Rampe fährt Amadeus allein durch die Küchentür. Drei Fahrten,
+drei angekommen, ohne Hilfe. Kein Auftrag, die Software bleibt eingefroren (KONZEPT 2.54, 10.51).**
+- **Christopher:** „Wir können die Fahrt beenden ich bin voll und ganz zufrieden“, zur Hilfe:
+  „Nein, keine Hilfe“. Gefahren sind Labor → Küche → Wohnzimmer → Labor, geplant waren zwölf.
+- **Die Rampe wirkt:** seitlich gerutscht im Median 0,5 cm (ohne Gummi 2,2 cm), die Räder zählten
+  höchstens 5 cm zu viel (vorher 49 cm). Hinein und hinaus je einmal, ohne Anheben.
+- **Sonst:** sechs von sechs engen Türen, keine Klemme, kein Zurücksetzen, keine Berührung
+  gemeldet; nach kurzen Halten fuhr er jedes Mal von selbst weiter. Alle Tests unter Humble
+  bestanden.
+- **Grenze:** Zwei Durchfahrten durch die Küchentür belegen noch keine Zuverlässigkeit.
+- **Stand am Roboter ist jetzt K-7** (`k7.env`), der Weg zurück `k6x.env`.
+- **Als Nächstes, wenn Christopher es sagt:** Pull Request 108 nach `main` (Plan vom 26.12.2026),
+  als Merge-Commit und mit grünen Prüfungen; danach die beiden KI-Zweige.
+- **Offen, nur lesend am Jetson:** Messfehler des Lasers zählen (Bitte der HomeMY-Fahrsimulation,
+  unten) und zwei Stellen aus Fahrt 2 ansehen, an denen der Laser kurz etwas Fremdes sah.
+
 **27.12.2026: Gemessen: Ohne Signal drehen die Motoren weiter. K-7 bleibt startbereit.**
 - Christopher hat für HomeMY einen Motor derselben Baureihe am Tisch gemessen (KONZEPT 10.50): Mit
   Drehzahlbefehlen, wie Amadeus sie sendet, dreht er ohne Signal weiter; ein normaler Stopp wirkt

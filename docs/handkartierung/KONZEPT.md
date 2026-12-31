@@ -2355,6 +2355,46 @@ Simulation ist unverändert, geändert ist nur der Takt.
 **Nicht geprüft:** nichts davon am Roboter; ob K-7.1 dort hilft, zeigt sich nur an Türen von
 0,72 bis 0,80 m, und die gibt es in der Laborwohnung an Labor und Wohnzimmer.
 
+### 2.54 Ergebnis K-7 (Jetson, 31.12.2026, mit Antrieb): mit der Rampe allein durch die Küchentür
+
+[Archiv](archiv/20261231-k7-kuechentuer-rampe/). Neuer Build, alle Tests unter Humble bestanden,
+ein Start, drei Fahrten, alle angekommen: Labor → Küche (203 s), Küche → Wohnzimmer (280 s),
+Wohnzimmer → Labor (199 s, zählt nicht, weil sie nicht durch die Küche führt). Dann beendete
+Christopher die Sitzung: „Wir können die Fahrt beenden ich bin voll und ganz zufrieden“. Hilfe:
+„Nein, keine Hilfe“.
+
+**Die Rampe löst das Problem an der Küchenschwelle.** Zum ersten Mal kam er mit Gummi ohne
+Anheben hinüber, einmal hinein und einmal hinaus, und er rutschte fast nicht mehr:
+
+| Schwelle der Küchentür | ohne Gummi (K-6v, K-6w) | mit Gummi, angehoben (K-6x) | mit Rampe (K-7) |
+|---|---|---|---|
+| seitlich gerutscht, Median (höchstens) | 2,2 cm (11,6 cm) | 4,9 cm (9,2 cm) | **0,5 cm (1,0 cm)** |
+| Räder zählten zu viel, höchstens | 49 cm | 67 cm | **5 cm** |
+
+**Belegt ist außerdem:**
+- Sechs von sechs engen Türen, 32 von 35 geraden Etappen auf der Linie des Lasers, die übrigen
+  drei das letzte Stück geradeaus. Keine Klemme, kein Zurücksetzen, kein „collision ahead“.
+- Er kam flüssiger voran: 4,9 cm/s im Schnitt samt Stehen (K-6x 4,2; K-6w 4,0) und 58° Drehung je
+  Meter (K-6x 86°; K-6w 77°). Die Wege waren andere, ein strenger Vergleich ist es nicht.
+- Nach zwei Halten in Fahrt 2 und drei Aussetzern der Radsensoren fuhr er von selbst weiter.
+
+**Nicht belegt:**
+- **Zuverlässigkeit.** Zwei Durchfahrten sind ein guter Anfang; die Reihe aus 10.45 verlangt 27
+  von 30.
+- **K-7.1** sah an der Wohnzimmertür einmal neu nach, fand aber keinen freien Parkpunkt; er fuhr
+  mit dem normalen Weg in 20 s hindurch. **K-7.2** wirkt nur bei einer Klemme, die gab es nicht.
+- Ob die Rampe danach noch fest lag.
+
+**Beobachtungen, die noch offen sind:**
+1. An der Wohnzimmertür (0,73 m) sah der Laser in Fahrt 2 in 22 von 208 Scans etwas, das nicht
+   zur Karte gehört; er wartete zweimal kurz und fuhr weiter. Rund eine Minute vorher war links
+   dicht an der Kontur etwas (0,8 s, zwei Halte des Kollisionsmonitors). Das kann ein Mensch
+   gewesen sein oder ein Messfehler des Lasers an einer Kante; die Aufzeichnung kann es klären.
+2. **An der Labortür (0,75 m) rutschte er in Fahrt 1 um 16 cm zur Seite**, ähnlich wie früher (bis
+   14 cm in K-6v und K-6w). Er glich es aus und kam in dieser Fahrt nirgends näher als 5 cm an
+   etwas heran. Dort liegt kein Gummi.
+3. Die Radsensoren setzten in 15 Minuten fünfmal kurz aus, wie schon früher unter hoher Last.
+
 ## 3. Was fehlt
 
 1. **Ein Start, der Handfahrt und App verbindet.** Der belegte Handweg hat
@@ -4768,6 +4808,19 @@ nichts.
   Verhalten vor K-7. Selten; am Code wird dafür jetzt nichts geändert.
 - **Danach:** Ist nichts schlechter, gilt K-7 als Stand am Roboter. Sonst zurück auf
   `k6x.env`.
+
+### 10.51 K-7 ist der Stand am Roboter, die Software bleibt eingefroren (31.12.2026)
+
+- **K-7 gilt als Stand am Roboter.** Die Regel aus 10.49 („Ist nichts schlechter, gilt K-7 als
+  Stand am Roboter“) ist erfüllt (2.54). Maßgeblich ist `k7.env`, der Weg zurück `k6x.env`.
+- **Die Reihe ist beendet.** Christopher: „Wir können die Fahrt beenden ich bin voll und ganz
+  zufrieden“. Die restlichen Durchfahrten bis dreißig fährt er nur mit einem neuen Auftrag.
+- **Das Einfrieren (10.47) gilt wieder,** ohne Auftrag und ohne Weiterentwicklung.
+- **Nächster Schritt nach dem Plan vom 26.12.2026:** Pull Request 108 kommt nach `main`, wenn
+  Christopher es sagt, als Merge-Commit und mit grünen Prüfungen; danach die beiden KI-Zweige.
+- **Vorgemerkt, nicht beauftragt:** am Jetson nur lesend die Messfehler des Lasers zählen und die
+  zwei Stellen aus Fahrt 2 ansehen; Gummi mit Rampe auch an der Labortür; gerades Verschieben
+  bemerken (10.50); ein Halt, der ohne Rechner wirkt (10.50).
 
 ## 11. Was auf Eis liegt und erhalten bleibt
 

@@ -107,11 +107,9 @@ darüber kommen (2.52).
 starten, fahren oder am Code ändern, solange `docs/handkartierung/AUFTRAG.md` keinen
 Auftrag nennt; archivierte Aufträge nicht fortsetzen. Einmalige Ausnahme vom selben Tag:
 K-7, vier kleine Verbesserungen, nur in der Cloud gebaut und in der Simulation geprüft
-(KONZEPT 10.48, 2.53). Am Roboter liegt weiter der Stand von K-6x. **Seit 25.12.2026
-gibt es einen Auftrag, K-7 dort zu bauen, zu prüfen und zu fahren** (in `AUFTRAG.md` als
-K-6y, KONZEPT 10.49, 10.50); Antrieb erst nach Freigabe vor Ort. Seit an der
-Küchenschwelle eine Rampe liegt, führt jede Fahrt durch die Küchentür, nicht in Bad oder
-Schlafzimmer.
+(KONZEPT 10.48, 2.53). **Am 31.12.2026 fuhr K-7 am Roboter** (2.54): drei Fahrten, alle
+angekommen, zweimal ohne Hilfe durch die Küchentür, weil dort jetzt eine Rampe aus Gummi
+liegt. K-7 ist seitdem der Stand am Roboter (`k7.env`, 10.51); das Einfrieren gilt wieder.
 **Neu seit 24.12.2026: Linie „OAK – Gegenstände finden und anfahren“** in eigener
 Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Zweig
 `claude/ki-sehen-s2`) und führt ihren Stand dort. Sie ändert die eingefrorene
@@ -338,8 +336,7 @@ Produktziel aus MASTERPLAN §1 nicht und begründet keine WE-Abnahme.
 **Seit 24.12.2026 (Nutzerentscheidung):** Handkartierung und Raumfahrt sind
 eingefroren wie die beiden anderen Linien (KONZEPT 10.47, MASTERPLAN §11). Damit hat
 derzeit keine Linie einen Auftrag zum Weiterentwickeln. K-7 (KONZEPT 10.48) war eine
-einmalige Ausnahme in der Cloud; der Auftrag vom 25.12.2026 (10.49) bringt diesen Stand auf
-den Roboter.
+einmalige Ausnahme; seit dem 31.12.2026 ist es der Stand am Roboter (2.54, 10.51).
 Aktueller Zugang, Grenzen und tatsächliche Nachweise stehen ausschließlich im STATUS;
 fehlender Zugang sperrt nur die davon abhängige Arbeit.
 Der Plan erhält einen schlanken metrischen

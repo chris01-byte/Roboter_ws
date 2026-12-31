@@ -3511,3 +3511,11 @@ Mit der HomeMY-Fahrsimulation abgestimmt: HomeMY fährt weiter mit Drehzahlen wi
 Positionsschritte sind verworfen. Lehre: **Vor einer neuen Messung die vorhandenen Werte
 durchrechnen.** Ob ein Stopp nach einem winzigen Tempowechsel verspätet kommt, stand schon in den
 Tischwerten (nein, rund 0,11 s).
+
+**Nachtrag 31.12.2026 – K-7: mit der Rampe allein durch die Küchentür** (Handkartierung, KONZEPT
+2.54, 10.51). Drei Fahrten, drei angekommen, zweimal ohne Hilfe durch die Küchentür; Christopher:
+„ich bin voll und ganz zufrieden“. K-7 ist der Stand am Roboter, die Software bleibt eingefroren.
+Zwei Lehren: (1) **Ein Stück Gummi mit Rampe brachte an der Schwelle mehr als jede Software davor:**
+seitlich 0,5 statt 2,2 cm, die Räder 5 statt 49 cm zu viel. Rutscht ein Rad, zuerst den Boden
+ansehen, dann den Code. (2) „Versatz“ in den Meldungen des Einparkens ist die Lage der gemessenen
+Türmitte gegen die Karte, nicht der Abstand von Amadeus zur Linie.
