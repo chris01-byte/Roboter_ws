@@ -18,7 +18,10 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `werkzeuge/funde.py` | S-3b: Wo ist die Tasse? Funde auf der Karte zeigen, suchen und von mehreren Standplätzen vergleichen |
 | `werkzeuge/last_messen.py` | S-3a: Rechenlast des Jetson und Pünktlichkeit wichtiger Meldungen, eine Datei zum Kopieren, nur lesend |
 | `kamera/oak_sehen.yaml` | Kameraprofil dieser Linie: Tiefe aus Sicht der Farbkamera, 5 Farb- und 2 Tiefenbilder je Sekunde, vom Treiber selbst verkleinert |
-| `werkzeuge/s3a_fahrsoftware.sh` | S-3a: startet, misst und beendet die Fahrsoftware auf dem Jetson, immer ohne Antrieb |
+| `werkzeuge/s3_suche.sh` | S-3, auf dem Jetson: Fahrsoftware, Kamera und Mitschrift starten, lesen und beenden; schickt keine Raumaufträge |
+| `werkzeuge/kamera_jetson.sh` | S-3: Mastkamera und `bilder_auf_abruf.py` auf dem Jetson in eigener Umgebung starten und beenden |
+| `werkzeuge/bilder_auf_abruf.py` | S-3, auf dem Jetson: schickt dem Sucher auf jede Anfrage genau ein Bildpaar; sonst schweigt die Kamera |
+| `werkzeuge/suche_mitlesen.py` | S-3: je Halt eine Zeile, was der Sucher gesehen hat; eine Datei, läuft auf beiden Rechnern, sendet keine Fahrbefehle |
 | `sehen/` | Bildsatz-Format, Zuordnung, Kennzahlen, Anbindung der Modelle |
 | `beispiel/` | zwölf erfundene Bilder (farbige Rechtecke), um den Ablauf zu zeigen |
 | `umgebung/` | auf Vorrat: KI-Rechner und Jetson von null an einrichten, falls einer neu aufgesetzt werden muss ([EINRICHTEN.md](umgebung/EINRICHTEN.md)). S-2 benutzt die Umgebung aus S-1 |
@@ -30,6 +33,8 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `AUFTRAG_S3A.md` | Auftrag S-3a: Kamera und Fahrsoftware zusammen, ohne Antrieb (ausgeführt am 27.12.2026) |
 | `AUFTRAG_S3A2.md` | S-3a, Teil 2: Kommen die Bilder neben der Fahrsoftware an? (ausgeführt am 27.12.2026, nicht bestanden) |
 | `AUFTRAG_S3A3.md` | S-3a, Teil 3: Findet der Sucher die Tasse fünf Minuten lang ohne Aussetzer? (ausgeführt am 31.12.2026, bestanden) |
+| `AUFTRAG_S3.md` | S-3, erste Suche mit Fahrt: der Teil für den KI-Rechner (noch nicht ausgeführt) |
+| `AUFTRAG_S3_JETSON.md` | S-3, der Teil für den Jetson (K-6z): **Entwurf.** Er gilt erst, wenn er in `docs/handkartierung/AUFTRAG.md` steht und Christopher die Fahrt vor Ort freigibt |
 
 ## Auf dem KI-Rechner
 
@@ -284,7 +289,42 @@ python3 ki_sehen/werkzeuge/funde.py --vergleich              # liegt sie von üb
 ```
 
 Findet er nichts, steht der Grund dabei, etwa „Standort nicht sicher“ oder „Amadeus bewegt
-sich“. Die Regeln stehen in [KONZEPT.md](KONZEPT.md), Abschnitt 17.
+sich“. Die Regeln stehen in [KONZEPT.md](KONZEPT.md), Abschnitt 17. Zu jedem Fund liegt ein
+kleiner Bildausschnitt auf dem KI-Rechner, die Liste nennt die Datei. Ansehen darf ihn nur ein
+Mensch, kein Agent.
+
+## Suchen, während Amadeus fährt (S-3)
+
+Den Ablauf regeln zwei Aufträge, `AUFTRAG_S3.md` und `AUFTRAG_S3_JETSON.md`. Das Kernstück ist
+die Mitschrift, auf beiden Rechnern dieselbe:
+
+```bash
+python3 ki_sehen/werkzeuge/suche_mitlesen.py mitlesen --datei halte.txt --fragen Tasse   # KI-Rechner, hält den Sucher wach
+python3 suche_mitlesen.py mitlesen --datei halte.txt                                      # Jetson, liest nur
+```
+
+```text
+14:02:44 FAHRT ZU ENDE: Küche, angekommen nach 203 s
+14:02:47 steht seit 3 s in Küche, bisher 3 Bilder
+14:02:47 gefunden: Tasse, Raum Küche, 0,8 m hoch (Nr. 1), nach 3 s
+14:02:56 GENUG GESEHEN am Ziel: Küche, 12 s, 12 Bilder, Tasse Nr. 1 12-mal, 7 cm neben dem ersten Halt
+14:05:31 ZU WENIG GESEHEN unterwegs: Flur, 90 s, 2 Bilder, keine Tasse
+```
+
+„Keine Tasse“ gilt erst nach zehn ausgewerteten Bildern. Ohne diese Zahl sähe ein zu langsames
+WLAN genauso aus wie ein leerer Tisch.
+
+**Bilder auf Abruf.** Der Kameratreiber schickt 5 Farb- und 2 Tiefenbilder je Sekunde, gut 4 Mbit/s,
+ob sie durchpassen oder nicht. Mit beiden Parameterdateien holt sich der Sucher die Bilder
+stattdessen einzeln: Er fragt auf `/ki_sehen/bilder/anfordern`, `bilder_auf_abruf.py` auf dem Jetson
+antwortet mit einem frischen Bildpaar, und erst dann fragt er wieder. Nachgestellt bei 1 Mbit/s: 20
+statt 5 Bildpaare in 40 Sekunden. Die Probe im Stand (S-2, nur die erste Parameterdatei) hört weiter
+direkt der Kamera zu.
+
+**Die Zustandszeile der Fahrsoftware** meldet mit Antrieb jeden Knoten, den sie nicht kennt, als
+Grund für „NICHT BEREIT“, also auch Kamera und Sucher. `suche_mitlesen.py zustand` nimmt genau
+deren Namen heraus; jeder andere Grund bleibt stehen. Wer Fahrbefehle oder Ziele sendet, prüft
+die Fahrsoftware weiter selbst.
 
 ## Probe ohne Roboter
 
@@ -329,7 +369,9 @@ Ausfall aus S-3a in jeder Probe unsichtbar.
 
 Dazu gehört ein **langsames WLAN**. Zwei Netzräume (`ip netns`) sind die zwei Rechner, ein
 `veth`-Paar ist die Leitung, `tc qdisc … tbf rate 5.5mbit` bremst sie, und eine Regel in
-`nft` (`numgen random mod 1000 < 5 drop`) verliert Pakete. Die nachgestellte Kamera muss
+`nft` (`numgen random mod 1000 < 5 drop`) verliert Pakete. Beim Nachstellen zuerst die Leitung ohne
+Kamera messen: Mit festen Gegenstellen und `MaxAutoParticipantIndex` 120 suchten sich 34
+Teilnehmer mit 1,4 Mbit/s je Richtung, am echten Jetson sind es 0,1. Die nachgestellte Kamera muss
 dann wie der Treiber je Strom in einem Faden senden, mit bis zu 28 wartenden Bildern.
 `test_zuhoeren.py` spielt dasselbe ohne ROS in Sekunden durch.
 

@@ -212,7 +212,7 @@ Nahsensor ist eine eigene Sicherheitsänderung mit eigenem Test
 | S-2 Sehen im Stand | llmdet base im Knoten `semantic_perception` (zweite Instanz `ki_sehen_sucher`), Tiefe über die Fläche des Rahmens. Kamera auf etwa 19°, an der Bodenebene nachmessen. Berechneten Ort einer Tasse gegen das Maßband prüfen (B3). Der Speicher kennt die Zeit des letzten Sehens; den Raum bekommt er erst in S-3 (braucht Karte und Lokalisierung). 4:3-Bild verschoben. | keine | S-1 |
 | S-3a Last messen | Kamera und Fahrsoftware laufen zusammen auf dem Jetson, ohne Antrieb: Reicht die Rechenzeit, bleiben die Sensoren pünktlich? Auftrag: `AUFTRAG_S3A.md`. | keine | S-2; **bestanden am 31.12.2026** (Teil 3, `AUFTRAG_S3A3.md`) |
 | S-3b Fund auf der Karte | Der Sucher merkt sich Gegenstand, Ort auf der Karte, Raum und Zeit (Abschnitt 17); die App zeigt den Fund. Im Stand. | keine | S-3a; gebaut am 31.12.2026, am Roboter noch nicht, Anzeige in der App fehlt |
-| S-3 Suchen mit Fahrt | Raumfahrt, dann Umsehen an festen Standplätzen. Die App meldet den Fund mit Bildausschnitt. | wie heute | K-6q, OAK im Start der Raumfahrt, Last auf dem Jetson gemessen |
+| S-3 Suchen mit Fahrt | Christopher tippt Räume an, und der Sucher meldet an jedem Halt, was er sieht. Später: Umsehen an festen Standplätzen, und die App meldet den Fund mit Bildausschnitt. | wie in K-7 | S-3a, Fahrsoftware K-7; erster Auftrag vorbereitet am 01.01.2027 (`AUFTRAG_S3.md`, `AUFTRAG_S3_JETSON.md`) |
 | S-4 Heranfahren | Zum Standplatz 0,5 m vor dem Tisch fahren und stillstehen. Ohne Arm. | neu | Standplatz in der App |
 | S-4b Platz selbst wählen | Tischkante und freien Platz selbst finden. | neu | Nahsensor (E-S7), Prüfung der Fläche aus dem Tiefenbild, eigene Sicherheitsänderung |
 | S-5 Greifen im Stand | Arm, Greifer, Gemini 305, MoveIt. Basis gesperrt. Entspricht M8 im Arm-Plan. | keine | Arm gebaut und eingemessen |
@@ -293,6 +293,7 @@ Im Gespräch vom 17.12.2026, spätere mit Datum.
 | E-S10 | Gelten Finden und Anfahren auch für HomeMY? | ja; der gemeinsame Teil wird einmal für beide gebaut (Abschnitt 14) | „Mit der OAK Gegenstände finden und anfahren wird nicht nur das Ziel von dem Roboter Amadeus sein, sondern gleichzeitig auch von dem zweiten Roboterprojekt HomeMY. […] Aber das Gegenstände finden und anfahren bleibt gleich, nur dass halt die Fahrsoftware dann bei Homie anders ist.“ (24.12.2026) |
 | E-S11 | Ist S-2 bestanden? 9 von 12 Tassen lagen in der Grenze; mit der umgerechneten Entfernung (Kamera misst 3,6 % zu weit) alle 12, gerechnet und nicht neu gemessen. | ja | „S-2 ist bestanden“ (27.12.2026) |
 | E-S12 | Darf die Fahrsoftware einmal ohne Antrieb zusammen mit der Kamera laufen (S-3a), und wann? | ja, vor K-7 | „ich will erst s-3a und später k-7“ (27.12.2026) |
+| E-S13 | Wird die erste Suche mit Fahrt vorbereitet? | ja, nur der Auftrag; die Fahrt gibt Christopher erst vor Ort frei | „Und du kannst der anderen Session sagen, dass sie den ersten Auftrag für die Suche nach Gegenständen vorbereiten kann.“ (nach K-7, an die Session der Fahrsoftware) |
 
 Folge von E-S4: `AGENTS.md` sagt heute „Kamerabilder der Wohnung bleiben
 auf Jetson und KI-Rechner“. Der Satz wird mit Stufe S-3 um die Anzeige in
@@ -439,6 +440,9 @@ gelten für den HomeMY. Beschlossen ist davon hier nichts.
 - **Standplatz:** 28 cm vor der Tischkante. Dort sieht die Mastkamera von Amadeus den
   Gegenstand nicht mehr (Abschnitt 5: Tisch im Bild ab 0,60 m). Der Ort muss also vorher
   gemessen und auf dem letzten Stück mit den Rädern mitgenommen werden.
+- **Nachtrag der Arm-Sitzung vom 31.12.2026** (Stand `992cbab`, hier nicht geprüft): Er greift
+  bis 81 mm Breite, braucht vor der Tischkante 1,05 m gerade Anfahrt, und die Kamera an der Hand
+  hat kein eigenes Licht.
 - **Ohne vermessene Tischkante** (Lage, Drehung, Höhe, freier Platz daneben) greift der Arm
   nicht. Am HomeMY misst sie ein eigener Laser. Womit Amadeus sie messen soll, ist offen und
   Christophers Entscheidung (S-4b, E-S7).
@@ -450,21 +454,27 @@ Roboter. Schalter `find_log`, Vorgabe aus.
 
 | Frage | Regel | Grund |
 |---|---|---|
-| Wann zählt ein Bild? | Die Fahrsoftware meldete ihren Standort vor und nach der Aufnahme ohne Unterbrechung als sicher, Räume und Standort gehören zur selben Karte, und Amadeus stand in der Sekunde davor (2 cm, 1°). | Ein falscher Standort ergibt einen falschen Raum. In der Fahrt verwischt das Bild. |
-| Wann hört er der Kamera zu? | Nur wenn jemand sucht und ein Bild zählen würde. | In der Fahrt bleibt die Kamera still, wie in S-3a gemessen. |
+| Wann zählt ein Bild? | Die Fahrsoftware meldete ihren Standort vor und nach der Aufnahme als sicher (Lücken bis 3 s erlaubt, die macht das WLAN), Räume und Standort gehören zur selben Karte, und Amadeus stand in der Sekunde davor (2 cm, 1°). | Ein falscher Standort ergibt einen falschen Raum. In der Fahrt verwischt das Bild. |
+| Wann hört er der Kamera zu? | Nur wenn jemand sucht und ein Bild zählen würde, und dann ein Bildpaar nach dem anderen auf Abruf (`bilder_auf_abruf.py`, seit 01.01.2027). | In der Fahrt bleibt die Kamera still, wie in S-3a gemessen. Auch im langsamen WLAN staut sich nichts, das die Fahrsoftware oder die App aufhält. |
 | Wann ist es ein Fund? | Nach drei Bildern. Was in zehn Minuten nicht dazu wird, fällt weg. | Ein einzelner Fehltreffer soll nichts melden. |
 | Wann ist es derselbe Gegenstand? | Gleiche Klasse, höchstens 25 cm daneben und 30 cm höher oder tiefer. | Standort (etwa 5 cm und 2°) und Kamera zusammen; Tassen im Abstand von 30 cm bleiben getrennt. |
 | Wo liegt er? | Median der letzten 15 Bilder. Von der Vorderseite eine halbe Breite weiter, höchstens 10 cm. | Sonst läge dieselbe Tasse von zwei Seiten aus an zwei Orten. |
-| In welchem Raum? | In den Grenzen aus der App, bis 50 cm daneben der nächste. An Türen, wo sie überlappen, der, in dem er tiefer liegt. | Die Grenzen sind von Hand gezeichnet und lassen Möbel an der Wand oft aus. |
+| In welchem Raum? | In den Grenzen aus der App. Liegt er bis 50 cm daneben, der Raum, in dem Amadeus steht, sonst der nächste. An Türen, wo sie überlappen, der, in dem er tiefer liegt. | Die Grenzen sind von Hand gezeichnet und lassen Möbel an der Wand oft aus. Hinten auf der Arbeitsplatte wäre der nächste Raum manchmal der hinter der Wand. |
 | Wo liegt es ab? | Eine Datei je Karte unter `~/.local/share/amadeus/funde` auf dem KI-Rechner. | Orte der Wohnung verlassen das Haus nicht. |
 
 Der Dienst `/ki_sehen/get_object_pose` antwortet dann mit dem jüngsten Fund, das Thema
 `/ki_sehen/funde_json` nennt alle, mit Raum, Zeit und dem Grund, falls gerade keiner möglich
-ist. Fahrbefehle sendet der Knoten nicht.
+ist. Dazu, wie viele Bilder er ausgewertet und auf wie vielen er den Gegenstand erkannt hat, auch
+ohne brauchbaren Ort. Fahrbefehle sendet der Knoten nicht.
 
 **Was HomeMY dafür liefern muss:** TF von der Karte bis zur Kamera, eine Standortmeldung
 (`ready`, `map_fingerprint`, `time`) und die Räume als Vielecke. Die Namen der Themen sind
 Parameter.
 
-Noch nicht drin: Fund mit Bild (E-S4, kommt mit S-3), Anzeige in der App, und dass er einen
-weggeräumten Gegenstand von selbst streicht.
+**Bild zum Fund** (seit 01.01.2027, für E-S4): Sobald ein Fund bestätigt ist, legt der Sucher einen
+Ausschnitt mit etwas Umgebung daneben ab, und einen neuen nur, wenn er deutlich sicherer ist. Das
+Bild bleibt auf dem KI-Rechner und verschwindet mit dem Fund. So kann ein Mensch nachsehen, ob es
+wirklich die Tasse war.
+
+Noch nicht drin: die Anzeige in der App, und dass er einen weggeräumten Gegenstand von selbst
+streicht.

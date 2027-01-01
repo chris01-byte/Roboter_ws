@@ -6,20 +6,71 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**Am Roboter ist K-7 an der Reihe** (Christophers Reihenfolge vom 27.12.2026). Diese
-Linie hat dort gerade keinen Auftrag.
+**Die erste Suche mit Fahrt (S-3).** K-7 ist gefahren, der Auftrag ist vorbereitet, gefahren
+ist noch nichts:
 
-**Danach die erste Suche auf der Karte.** Die Software dafür (S-3b) ist gebaut und in der
-Nachstellung geprüft. Vorschlag, noch nicht entschieden: gleich mit Fahrt. Christopher tippt
-in der App Räume an wie in K-7, und der Sucher meldet an jedem Halt, was er sieht. So prüfen
-wir den Ort auf der Karte und die Suche in einem, und Amadeus darf sich mit Antrieb umsehen,
-wenn er seinen Standort nicht gleich findet. Den Auftrag schreibe ich nach K-7, denn er
-startet dessen Stand. Er braucht eine eigene Freigabe.
+1. Die Session der Fahrsoftware trägt [AUFTRAG_S3_JETSON.md](AUFTRAG_S3_JETSON.md) mit
+   geschlossener Sperre in `docs/handkartierung/AUFTRAG.md` ein (K-6z). Erst dann gilt er.
+2. Christopher gibt zuerst dem Agenten am KI-Rechner [AUFTRAG_S3.md](AUFTRAG_S3.md), dann dem am
+   Jetson seinen Auftrag.
+3. Die Fahrt gibt er vor Ort frei.
 
-Mit Christophers Ja, spätestens vor der ersten Suche: Neigung und Rollwinkel als
-eigener Sensor-Schritt in `oak.launch.py`, die Zeile `i_board_socket_id` in den beiden
-Kameraprofilen der Fahrsoftware, und der Dienst `amadeus-ki` auf llmdet samt
-Netzwerkprofil. Bis dahin startet die Kamera für diese Linie mit eigenem Profil.
+Später, mit Christophers Ja: Neigung und Rollwinkel als eigener Sensor-Schritt in
+`oak.launch.py`, die Zeile `i_board_socket_id` in den beiden Kameraprofilen der Fahrsoftware,
+und der Dienst `amadeus-ki` auf llmdet samt Netzwerkprofil. Für die erste Suche ist nichts davon
+nötig, die Kamera startet mit eigenem Profil.
+
+## 01.01.2027: Erste Suche mit Fahrt vorbereitet
+
+Christopher hat den Auftrag dafür freigegeben zum Vorbereiten (E-S13). Plan: zweimal die Runde
+Küche, Wohnzimmer, Labor wie in K-7. In Küche und Wohnzimmer steht je eine Tasse, im Labor keine.
+Gemessen wird, ob er sie im richtigen Raum findet, ob er nichts erfindet, ob dieselbe Tasse beim
+zweiten Besuch an derselben Stelle liegt (Grenze 25 cm), und ob er mit der Kamera so fährt wie
+ohne. Vorher prüft er im Stand ohne Antrieb, ob die ganze Kette geht.
+
+- **An der Fahrsoftware ändert sich nichts.** Ihre Prüfung meldet mit Antrieb jeden unbekannten
+  Knoten als Grund für „NICHT BEREIT“, also auch Kamera und Sucher. Ein eigenes Werkzeug nimmt
+  genau deren Namen heraus; jeder andere Grund bleibt stehen.
+- **Bilder auf Abruf** (`bilder_auf_abruf.py`, neu auf dem Jetson): Der Sucher holt sich ein
+  Bildpaar nach dem anderen, statt dass die Kamera dauernd sendet. Das WLAN zu Hause schaffte an
+  einem Abend nur 1,2 Mbit/s, die Kamera schickt gut 4.
+- **Neu am Sucher:** Er meldet, in welchem Raum Amadeus steht, wie viele Bilder er ausgewertet hat
+  und ob er etwas erkannt hat, ohne den Ort zu kennen. Zu jedem Fund legt er einen Bildausschnitt auf
+  dem KI-Rechner ab; ansehen darf ihn nur Christopher.
+- **Zwei Skripte für den Jetson** (`s3_suche.sh`, `kamera_jetson.sh`) ersetzen die langen Blöcke
+  aus K-7. Ohne datierte Freigabe startet mit Antrieb nichts.
+
+**Geprüft, alles in der Cloud, am Roboter noch nichts:**
+
+| Probe | Ergebnis |
+|---|---|
+| Echter Fahrkern (Schalter wie K-7) in der Simulation mit dem echten Sucher, nur Kamera und Modell nachgestellt; fünf Läufe | 12 von 12 Fahrten angekommen; an jedem Ziel die Tasse gefunden, richtiger Raum, 0 bis 11 cm neben der Wahrheit; an 5 von 5 Plätzen ohne Tasse keine |
+| Davon ein Lauf mit dem endgültigen Stand, mit einer Person, die vor ihm hergeht | 2 von 2, 4 und 6 cm daneben, 5 s nach der Ankunft |
+| Zweiter Besuch von einem anderen Platz, Standort absichtlich falsch | derselbe Fund, 5 cm daneben |
+| WLAN mit 1 Mbit/s | erster Fund nach 6 s, 20 Bildpaare in 40 s; mit dem bisherigen Strom 9 s und 5 |
+| Ab 2 Mbit/s | beide Wege gleich gut |
+| Abläufe des Auftrags mit Absturz, hängendem Start, fehlender Kamera | das Skript meldet sie und räumt auf |
+
+Die Simulation läuft unter Jazzy, am Roboter ist es Humble. Ihre eigene Wertung war „nicht
+bestanden“, weil Vorbedingungen des Simulators fehlten (`kette_wie_soll`; im letzten Lauf auch ein
+Versetzen von Hand, das er nicht ausführen konnte). Gewertet sind hier nur Ankunft und Fund. Ob er
+die Tasse nach einem Versetzen wiederfindet, ist damit nicht geprüft.
+
+**Zwei Prüfer haben Auftrag und Software unabhängig gegengelesen,** zusammen 37 Punkte, fast alle
+eingearbeitet. Die wichtigsten:
+
+- **Steht beim Start etwas Neues vor Amadeus, erkennt er seinen Platz nicht.** Alle vier Starts mit
+  der Tasse auf Stuhl oder Karton vor ihm (S-3a) waren „nicht eindeutig“, ohne Aufbau klappte es
+  (K-7). Jetzt startet er zuerst, und die Tasse kommt danach.
+- Der Stuhl, auf dem die Tasse stand, wäre im Fahrweg geblieben. Der Laser sieht ihn nicht.
+- Stürzt die Fahrsoftware ab, drehen die Räder weiter. Das Skript meldet es jetzt sofort, und der
+  Agent verlangt den Funk-Not-Halt, nicht den NOT-AUS der App.
+- Eine erkannte Tasse ohne gültige Tiefe verschwand spurlos; jetzt steht es dabei.
+- Eine Tasse hinten auf der Arbeitsplatte landete im Raum hinter der Wand. Jetzt zählt zuerst der
+  Raum, in dem Amadeus steht.
+
+**Offen:** Wie lange die echte Kamera nach dem Anhalten bis zum ersten Bild braucht (in S-3a 4,4 s),
+wie genau der Ort auf der echten Karte ist, und ob die Kamera in der Fahrt die Radsensoren stört.
 
 ## 31.12.2026 (nachts): S-3b gebaut – der Sucher merkt sich, in welchem Raum die Tasse steht
 

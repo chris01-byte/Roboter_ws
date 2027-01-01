@@ -3604,3 +3604,18 @@ Türmitte gegen die Karte, nicht der Abstand von Amadeus zur Linie.
 Am selben Tag kommt die Fahrsoftware mit Pull Request 108 auf `main` (Christopher: „ja auf main“),
 als Merge-Commit; am Roboter ändert das nichts. **Diese Geschichte nie zusammenfassen oder
 umschreiben:** Tests und Unterlagen verweisen auf einzelne Commits.
+
+**Nachtrag 01.01.2027 – Erste Suche mit Fahrt vorbereitet; Bilder kommen jetzt einzeln auf Abruf**
+(`ki_sehen/STATUS.md`). Die Fahrsoftware bleibt unverändert im Stand K-7. Ihre Prüfung meldet mit Antrieb
+jeden unbekannten Knoten als Grund für „NICHT BEREIT“, also auch Kamera und Sucher; ein Werkzeug der
+OAK-Linie nimmt genau deren Namen heraus, alles andere bleibt ein Grund. Im langsamen WLAN schickte die
+Kamera mehr, als durchpasst. Jetzt reicht ein kleines Programm auf dem Jetson dem Sucher ein Bildpaar nach
+dem anderen, und nur auf Anfrage. So bleibt auch Platz für die App, über die der NOT-AUS läuft. Lehren:
+(1) **Eine Nachstellung zuerst leer messen.** Meine schickte ohne jedes Bild 2 Mbit/s über die Leitung, der
+echte Jetson 0,1; ein halber Befund war damit erfunden. (2) **„Nichts gefunden“ und „nichts gesehen“
+getrennt melden:** Erst die Zahl der ausgewerteten Bilder zeigt, ob wirklich keine Tasse da stand. (3) **Einen
+Fahrauftrag immer fremd gegenlesen lassen.** Der Prüfer fand, was der Verfasser übersah: Der Stuhl, auf dem
+die Tasse stand, wäre im Fahrweg geblieben, und ein Absturz der Fahrsoftware wäre erst nach einer halben
+Minute aufgefallen, während die Räder weiterdrehen. (4) **Vor Amadeus darf beim Start nichts stehen, was
+nicht in der Karte ist.** Alle vier Starts mit der Tasse auf einem Stuhl oder Karton vor ihm (S-3a) fanden
+den Standort nicht eindeutig, ohne Aufbau klappte es (K-7). Erst starten, dann hinstellen.
