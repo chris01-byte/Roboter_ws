@@ -442,8 +442,14 @@ gelten für den HomeMY. Beschlossen ist davon hier nichts.
   gemessen und auf dem letzten Stück mit den Rädern mitgenommen werden.
 - **Nachtrag der Arm-Sitzung vom 31.12.2026** (Stand `992cbab`, hier nicht geprüft): Er greift
   bis 81 mm Breite, braucht vor der Tischkante 1,05 m gerade Anfahrt, und die Kamera an der Hand
-  hat kein eigenes Licht. Seit dem 01.01.2027 gilt Stand `640f7e35`; an der Schnittstelle (`holen`,
-  `abstellen`, `haltung`) ist laut Arm-Sitzung nichts anders.
+  hat kein eigenes Licht.
+- **Nachtrag vom 01.01.2027** (Stand `a187039`, hier nicht geprüft), neu ist ein Akku-Schutz:
+  - Der Arm gibt sich erst frei, wenn man ihm zwei Spannungen nennt: ab wann er warnt und ab wann er
+    ablegt (`akku_warnung_v`, `akku_ablegen_v`). Für Amadeus hängen sie von seinem Akku ab und müssen
+    deutlich über dessen Abschaltspannung liegen. Noch nicht festgelegt.
+  - `holen`, `abstellen` und `haltung` können mit `akku_leer` enden; dann braucht es einen Menschen.
+  - **Solange der Arm „senkt“ meldet, darf Amadeus nicht fahren.** Das muss die Fahrsoftware später
+    beachten (S-5, S-6).
 - **Ohne vermessene Tischkante** (Lage, Drehung, Höhe, freier Platz daneben) greift der Arm
   nicht. Am HomeMY misst sie ein eigener Laser. Womit Amadeus sie messen soll, ist offen und
   Christophers Entscheidung (S-4b, E-S7).
