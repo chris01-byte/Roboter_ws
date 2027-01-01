@@ -183,8 +183,29 @@ class Funde(unittest.TestCase):
             self.assertIn('beiseitegelegt', neu.hinweis)
             self.assertEqual(datei.with_suffix('.defekt').read_text(encoding='utf-8'), inhalt)
 
+    def test_zu_jedem_fund_die_sichtung_und_ein_bild(self):
+        zwei = [('Tasse', 1.0, 1.0, 0.8, 0.5), ('Flasche', 2.0, 1.0, 0.8, 0.9), ('Tasse', 1.05, 1.0, 0.8, 0.7)]
+        for i in range(3):
+            stellen = self.b.bild(zwei, 1000.0 + i)
+            self.assertEqual(sorted(stellen.values()), [1, 2], 'die schwaechere Sichtung derselben Tasse faellt weg')
+            self.assertEqual([self.b.bild_noetig(nr, 0.7) for nr in stellen], [i == 2, i == 2], 'erst beim dritten Bild')
+        self.assertFalse(self.b.bild_noetig(1, 0.72))
+        self.assertTrue(self.b.bild_noetig(1, 0.75), 'deutlich besser')
+        for nr in (1, 2):
+            self.b.bilddatei(nr).parent.mkdir(parents=True, exist_ok=True)
+            self.b.bilddatei(nr).write_bytes(b'x')
+        self.b.vergessen(1)
+        self.assertEqual([self.b.bilddatei(nr).exists() for nr in (1, 2)], [False, True], 'das Bild geht mit')
+        self.assertFalse(Fundbuch().bild_noetig(1, 0.9))
+
+    def test_raum_des_roboters_nicht_sein_ort(self):
+        m = self.b.meldung(1.0, '', roboter=(6.123, 1.0), bilder=7)
+        self.assertEqual((m['roboter_raum'], m['bilder']), ('Flur', 7))
+        self.assertNotIn('6.1', json.dumps({**m, 'zeit': 0}))
+        self.assertIsNone(self.b.meldung(1.0)['roboter_raum'])
+
     def test_unsinnige_zahlen_und_ohne_karte(self):
-        self.assertEqual(self.b.bild([('Tasse', math.nan, 1.0, 0.8, 0.7)], 1000.0), 0)
+        self.assertEqual(self.b.bild([('Tasse', math.nan, 1.0, 0.8, 0.7)], 1000.0), {})
         with self.assertRaises(ValueError):
             Fundbuch().bild([], 1000.0)
 

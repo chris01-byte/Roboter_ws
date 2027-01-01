@@ -19,7 +19,8 @@ sieht, während Amadeus seinen Standort sicher kennt.
     python3 ki_sehen/werkzeuge/funde.py --vergessen 3
 
 Ausgegeben werden Raum, Höhe, Alter und Abstände, nie Orte auf der Karte. So
-darf die Ausgabe in einen Bericht.
+darf die Ausgabe in einen Bericht. Zu jedem Fund liegt ein kleines Bild in der
+Ablage; die Liste nennt die Datei. Ansehen darf es nur ein Mensch, hier am Rechner.
 """
 from __future__ import annotations
 
@@ -95,7 +96,8 @@ def liste(ordner: Path, jetzt: float) -> int:
         funde = a['buch'].funde()
         print(f'Karte „{a["name"]}“: {len(funde)} {"Fund" if len(funde) == 1 else "Funde"}')
         for fund in funde:
-            print('  ' + in_worten(fund, jetzt))
+            bild = a['buch'].bilddatei(fund['nr'])
+            print('  ' + in_worten(fund, jetzt) + (f'\n      Bild: {bild}' if bild and bild.exists() else ''))
     return 0
 
 

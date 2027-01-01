@@ -13,11 +13,13 @@ on:
       - ".github/workflows/ki-sehen.yml"
       - "ki_sehen/**"
       - "src/semantic_perception/**"
+      - "tools/kartierung/raumfahrt_pruefen.py"     # ihre Zustandszeile liest suche_mitlesen.py
   pull_request:
     paths:
       - ".github/workflows/ki-sehen.yml"
       - "ki_sehen/**"
       - "src/semantic_perception/**"
+      - "tools/kartierung/raumfahrt_pruefen.py"     # ihre Zustandszeile liest suche_mitlesen.py
 
 permissions:
   contents: read
@@ -48,6 +50,10 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python -m unittest discover -s ki_sehen/tests -p test_neigung.py -v
+      - name: Zustandszeile gegen die echte Pruefung der Fahrsoftware (S-3)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m unittest discover -s ki_sehen/tests -p test_mitlesen.py -v
       - name: Knoten semantic_perception, S-2-Teile (ROS nachgebaut)
         env:
           PYTHONDONTWRITEBYTECODE: "1"

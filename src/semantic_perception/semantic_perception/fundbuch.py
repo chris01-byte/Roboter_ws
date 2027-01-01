@@ -203,12 +203,16 @@ class Fundbuch:
 
     # ------------------------------------------------------------ Eintragen
 
-    def bild(self, sichtungen: Iterable[Sichtung], zeit: float) -> int:
-        """Alles eintragen, was auf einem Bild zu sehen war. Je Bild und Fund zaehlt nur die sicherste Sichtung."""
+    def bild(self, sichtungen: Iterable[Sichtung], zeit: float) -> Dict[int, int]:
+        """Alles eintragen, was auf einem Bild zu sehen war.
+
+        Je Bild und Fund zaehlt nur die sicherste Sichtung. Zurueck kommt zu
+        jeder Fundnummer, welche Sichtung es war (Stelle in der Liste).
+        """
         if self.karte is None:
             raise ValueError('ohne Karte kein Fund')
-        schon = set()
-        for gegenstand, x, y, z, sicherheit in sorted(sichtungen, key=lambda s: -s[4]):
+        schon: Dict[int, int] = {}
+        for i, (gegenstand, x, y, z, sicherheit) in sorted(enumerate(sichtungen), key=lambda e: -e[1][4]):
             if not all(map(math.isfinite, (x, y, z))):
                 continue
             fund = self._derselbe(gegenstand, x, y, z)
@@ -218,14 +222,34 @@ class Fundbuch:
                 self._funde.append(fund)
             if fund['nr'] in schon:
                 continue
-            schon.add(fund['nr'])
+            schon[fund['nr']] = i
             fund['orte'] = (fund['orte'] + [[round(x, 3), round(y, 3), round(z, 3)]])[-self.LETZTE:]
             fund['x'], fund['y'], fund['z'] = (median(o[i] for o in fund['orte']) for i in range(3))
             fund.update(zuletzt=zeit, gesehen=fund['gesehen'] + 1, sicherheit=round(sicherheit, 3))
-        self._funde = [f for f in self._funde if f['gesehen'] >= self.NOETIG or zeit - f['zuletzt'] <= self.VERDACHT_S]
-        if len(self._funde) > self.HOECHSTENS:
-            self._funde = sorted(self._funde, key=lambda f: f['zuletzt'])[-self.HOECHSTENS:]
-        return len(schon)
+        bleibt = [f for f in self._funde if f['gesehen'] >= self.NOETIG or zeit - f['zuletzt'] <= self.VERDACHT_S]
+        self._behalten(sorted(bleibt, key=lambda f: f['zuletzt'])[-self.HOECHSTENS:])
+        return schon
+
+    def _behalten(self, funde: List[dict]) -> None:
+        nummern = {f['nr'] for f in funde}
+        for fund in self._funde:
+            if fund['nr'] not in nummern and fund.get('bild_wert') and self.bilddatei(fund['nr']):
+                self.bilddatei(fund['nr']).unlink(missing_ok=True)
+        self._funde = funde
+
+    def bilddatei(self, nr: int) -> Optional[Path]:
+        """Hier liegt das Bild zu einem Fund. Es verlaesst diesen Rechner nicht."""
+        datei = self._datei()
+        return None if datei is None else datei.parent / 'bilder' / f'{datei.stem}_{nr}.jpg'
+
+    def bild_noetig(self, nr: int, sicherheit: float) -> bool:
+        """Lohnt sich ein neues Bild? Erst fuer bestaetigte Funde, dann nur, wenn es deutlich besser ist."""
+        fund = next((f for f in self._funde if f['nr'] == nr), None)
+        if self.ordner is None or fund is None or fund['gesehen'] < self.NOETIG \
+                or sicherheit < fund.get('bild_wert', 0.0) + 0.03:
+            return False
+        fund['bild_wert'] = round(sicherheit, 3)
+        return True
 
     def _derselbe(self, gegenstand: str, x: float, y: float, z: float) -> Optional[dict]:
         nah = [(math.hypot(x - f['x'], y - f['y']), f) for f in self._funde
@@ -236,7 +260,7 @@ class Fundbuch:
     def vergessen(self, nr: Optional[int] = None) -> int:
         """Einen Fund streichen, ohne Nummer alle dieser Karte."""
         vorher = len(self._funde)
-        self._funde = [] if nr is None else [f for f in self._funde if f['nr'] != nr]
+        self._behalten([] if nr is None else [f for f in self._funde if f['nr'] != nr])
         return vorher - len(self._funde)
 
     # ------------------------------------------------------------ Lesen
@@ -254,8 +278,16 @@ class Fundbuch:
                             'raum_id': raum['id'] if raum else None})
         return ausgabe
 
-    def meldung(self, zeit: float, standort: str = '') -> Dict[str, object]:
-        """Inhalt von ``/ki_sehen/funde_json``. ``standort`` leer: Der Roboter weiss, wo er ist."""
+    def meldung(self, zeit: float, standort: str = '', roboter: Optional[Punkt] = None,
+                bilder: int = 0) -> Dict[str, object]:
+        """Inhalt von ``/ki_sehen/funde_json``.
+
+        ``standort`` leer: Der Roboter steht und weiss, wo er ist. ``roboter``:
+        sein Ort auf der Karte, gemeldet wird nur der Raum. ``bilder``: so viele
+        hat der Sucher bisher ausgewertet.
+        """
+        raum = None if roboter is None else raum_bei(*roboter, self.raeume)
         return {'fassung': 1, 'zeit': zeit, 'standort_sicher': not standort, 'standort_grund': standort,
+                'roboter_raum': raum['name'] if raum else None, 'bilder': bilder,
                 'karte': None if self.karte is None else {'fingerabdruck': self.karte, 'name': self.karte_name},
                 'funde': self.funde()}

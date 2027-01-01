@@ -9,6 +9,7 @@ from collections import deque
 import json
 from pathlib import Path
 import sys
+import tempfile
 import types
 import unittest
 from types import SimpleNamespace
@@ -358,6 +359,9 @@ class FundeAufDerKarte(unittest.TestCase):
             flicken.start()
             self.addCleanup(flicken.stop)
         self.jetzt, self.lage, self.gesendet, self.abos, logger = 5000.0, lambda t: (1.0, 0.0), [], [], _Logger()
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.ordner = Path(ordner.name)
 
         def tf(ziel, quelle, zeit):
             if zeit.ns > self.stempel.sec * 10**9 + 7:
@@ -367,7 +371,8 @@ class FundeAufDerKarte(unittest.TestCase):
                 translation=SimpleNamespace(x=x, y=2.0), rotation=SimpleNamespace(x=0.0, y=0.0, z=w, w=(1 - w * w) ** 0.5)))
         self.stempel = SimpleNamespace(sec=1798673100, nanosec=0)      # echte Groesse: Als Kommazahl fehlen die Nanosekunden
         self.n = n = SimpleNamespace(
-            _fundbuch=Fundbuch(), _standort=Standort(), _fund_meldung=None, _fund_neu=True, _fund_gewarnt=-60.0,
+            _fundbuch=Fundbuch(self.ordner), _standort=Standort(), _fund_meldung=None, _fund_neu=True, _fund_gewarnt=-60.0,
+            _fund_bilder=0, _fund_lage=None, _rgb_array=lambda: np.zeros((360, 640, 3), np.uint8),
             _zuhoeren=Zuhoeren(), _bild_abos=[], _image_frames=deque(), _depth_frames=deque(),
             _global_frame='map', _robot_frame='base_link', _backend='grounding', _live_fallback=True,
             _tf_buffer=SimpleNamespace(lookup_transform=tf, get_latest_common_time=lambda *_: SimpleNamespace(
@@ -381,7 +386,7 @@ class FundeAufDerKarte(unittest.TestCase):
             _pixel_to_3d=lambda u, v, rect: SimpleNamespace(header=knoten.PointStamped().header, point=SimpleNamespace(x=u / 100, y=v / 100, z=1.0)),
             _to_global=lambda p: SimpleNamespace(pose=SimpleNamespace(position=SimpleNamespace(x=p.point.x, y=p.point.y, z=0.8))))
         for name in ('_on_standort', '_on_raeume', '_hindernis_jetzt', '_bewegung', '_fund_hindernis', '_ort_auf_karte',
-                     '_funde_eintragen', '_funde_melden', '_fund_als_pose', '_zuhoer_takt', '_canonical_class', '_recall',
+                     '_funde_eintragen', '_fund_bild', '_funde_melden', '_fund_als_pose', '_zuhoer_takt', '_canonical_class', '_recall',
                      '_on_get_object_pose'):
             setattr(n, name, types.MethodType(getattr(SemanticPerception, name), n))
         n._detect = lambda query: self.fail('ungepruefter Treffer als Fund')
@@ -422,6 +427,11 @@ class FundeAufDerKarte(unittest.TestCase):
         antwort = self.frage()
         self.assertTrue(antwort.found)
         self.assertEqual((antwort.pose.header.frame_id, antwort.pose.header.stamp), ('map', 5003 * 10**9))
+        self.assertEqual((self.gesendet[-1]['roboter_raum'], self.gesendet[-1]['bilder']), ('Kueche', 3))
+        import cv2
+        bilder = sorted((self.ordner / 'bilder').glob('*.jpg'))
+        self.assertEqual(len(bilder), 3, 'je Fund ein Ausschnitt')
+        self.assertLess(cv2.imread(str(bilder[0])).shape[1], 320, 'nicht das ganze Bild')
         texte = ' '.join(t for _, t in self.n.logger.meldungen)
         self.assertIn('Fund 1: ', texte)
         self.assertNotRegex(texte, r'\(-?\d+\.\d+, ', 'keine Orte der Wohnung im Protokoll')

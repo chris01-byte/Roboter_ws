@@ -181,6 +181,8 @@ class SemanticPerception(Node):
             self._fund_meldung = None       # zuletzt gemeldeter Inhalt
             self._fund_neu = True           # die Raeume haben sich geaendert
             self._fund_gewarnt = -60.0
+            self._fund_bilder = 0           # so viele Bilder hat er ausgewertet
+            self._fund_lage = None          # Ort des Roboters, solange er steht
         # --- Objekt-Gedaechtnis / semantische Karte (Befund K2) ---
         # Ein Hintergrund-Scan erkennt laufend und merkt sich Objekte im map-Frame.
         # So findet get_object_pose ein Objekt auch, wenn es GERADE nicht im Bild
@@ -442,6 +444,7 @@ class SemanticPerception(Node):
         try:
             neueste = self._tf_buffer.get_latest_common_time(self._global_frame, self._robot_frame).nanoseconds
         except Exception:
+            self._fund_lage = None
             return 'Lage des Roboters auf der Karte fehlt'
         return self._bewegung(neueste)
 
@@ -465,7 +468,9 @@ class SemanticPerception(Node):
                 self._global_frame, self._robot_frame, Time(nanoseconds=ns)).transform
                 for ns in (zeit_ns, zeit_ns - 10**9)]
         except Exception:
+            self._fund_lage = None
             return 'Lage des Roboters auf der Karte fehlt'
+        self._fund_lage = (lagen[0].translation.x, lagen[0].translation.y)
         (a, b), (p, q) = [(t.translation, t.rotation) for t in lagen]
         weg = ((a.x - p.x) ** 2 + (a.y - p.y) ** 2) ** 0.5
         gleich = abs(b.x * q.x + b.y * q.y + b.z * q.z + b.w * q.w)     # cos(Drehwinkel / 2)
@@ -474,7 +479,8 @@ class SemanticPerception(Node):
     def _funde_eintragen(self, results):
         grund = self._fund_hindernis(self._last_depth.header.stamp)
         if not grund:
-            sichtungen = []
+            self._fund_bilder += 1
+            sichtungen, ausschnitte = [], []
             for klasse in self._class_queries:
                 gruppe = self._model_prompt_for_class(klasse)
                 if self._backend == 'grounding':
@@ -486,9 +492,27 @@ class SemanticPerception(Node):
                     ort = self._ort_auf_karte(rect)
                     if ort is not None:
                         sichtungen.append((klasse, *ort, conf))
-            if self._fundbuch.bild(sichtungen, time.time()):
+                        ausschnitte.append(rect)
+            gesehen = self._fundbuch.bild(sichtungen, time.time())
+            for nr, i in gesehen.items():
+                if self._fundbuch.bild_noetig(nr, sichtungen[i][4]):
+                    self._fund_bild(self._fundbuch.bilddatei(nr), ausschnitte[i])
+            if gesehen:
                 self._fundbuch.speichern()
         self._funde_melden(grund)
+
+    def _fund_bild(self, datei, rect):
+        """Den Gegenstand mit etwas Umgebung ablegen, damit ein Mensch nachsehen kann. Bleibt hier."""
+        try:
+            import cv2
+            bild = self._rgb_array().copy()
+            x1, y1, x2, y2 = (int(round(v)) for v in rect)
+            cv2.rectangle(bild, (x1, y1), (x2, y2), (0, 200, 0), 1)
+            rand = max(80, x2 - x1, y2 - y1)
+            datei.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            cv2.imwrite(str(datei), bild[max(0, y1 - rand):y2 + rand, max(0, x1 - rand):x2 + rand])
+        except Exception as exc:
+            self.get_logger().warn(f'Bild zum Fund nicht abgelegt ({exc}).')
 
     def _ort_auf_karte(self, rect) -> Optional[Tuple[float, float, float]]:
         """Mitte des Gegenstands im Rahmen ``rect``, in Metern auf der Karte."""
@@ -507,7 +531,7 @@ class SemanticPerception(Node):
 
     def _funde_melden(self, grund: str):
         self._fund_neu = False
-        meldung = self._fundbuch.meldung(time.time(), grund)
+        meldung = self._fundbuch.meldung(time.time(), grund, self._fund_lage, self._fund_bilder)
         inhalt = {k: w for k, w in meldung.items() if k != 'zeit'}
         if inhalt == self._fund_meldung:
             return
