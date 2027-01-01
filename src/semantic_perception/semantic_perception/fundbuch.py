@@ -33,9 +33,12 @@ class Standort:
     (``/localization/status_json``: ready, map_fingerprint, reasons, time).
     """
 
-    LUECKE_S = 1.5          # der Waechter meldet 5-mal je s; nach einer Luecke neu anfangen
-    FRISCH_S = 3.0          # so lange nach der letzten Meldung gilt die Fahrsoftware noch als da
-    NACHLAUF_S = 0.5        # so viel juenger als die letzte Meldung darf ein Bild sein
+    # Der Waechter meldet 5-mal je s. Nachgestellt mit 1 Mbit/s kamen seine Meldungen zwischen den
+    # Bildern bis 3 s zu spaet und einmal mit einer Luecke von 2,2 s an. Das macht das Netz, nicht
+    # der Standort; springt der in einer Luecke, faellt es als Bewegung auf.
+    LUECKE_S = 3.0          # erst nach einer so langen Luecke neu anfangen
+    FRISCH_S = 5.0          # so lange nach der letzten Meldung gilt die Fahrsoftware noch als da
+    NACHLAUF_S = 1.0        # so viel juenger als die letzte Meldung darf ein Bild sein
 
     def __init__(self) -> None:
         self.karte: Optional[str] = None
@@ -64,9 +67,11 @@ class Standort:
 
     def hindernis(self, jetzt: float) -> str:
         """Warum der Standort gerade nicht sicher ist; leer: Er ist es. ``jetzt`` wie in ``meldung``."""
-        if self._ab is not None and jetzt - self._ankunft > self.FRISCH_S:
-            return 'keine frische Meldung zum Standort'
-        return self.grund
+        return self.grund if self.frisch(jetzt) or not math.isfinite(self._ankunft) else 'keine frische Meldung zum Standort'
+
+    def frisch(self, jetzt: float) -> bool:
+        """Meldet sich die Fahrsoftware ueberhaupt noch?"""
+        return jetzt - self._ankunft <= self.FRISCH_S
 
     def gilt(self, aufnahme: float) -> bool:
         """War der Standort sicher, als dieses Bild aufgenommen wurde?"""
@@ -108,12 +113,15 @@ def abstand_zum_rand(x: float, y: float, ecken: Sequence[Punkt]) -> float:
     return kleinster
 
 
-def raum_bei(x: float, y: float, raeume: Iterable[dict], rand_m: float = 0.5) -> Optional[dict]:
+def raum_bei(x: float, y: float, raeume: Iterable[dict], rand_m: float = 0.5,
+             steht_in: Optional[str] = None) -> Optional[dict]:
     """Der Raum, in dem der Punkt liegt.
 
     Die Grenzen sind von Hand in der App gezeichnet: Sie ueberlappen an Tueren
     (dann zaehlt der Raum, in dem der Punkt tiefer liegt) und lassen Moebel an
-    der Wand gern aus (dann der naechste Raum bis ``rand_m``).
+    der Wand gern aus (dann ein Raum bis ``rand_m`` daneben). Dort zuerst
+    ``steht_in``, der Raum des Roboters: Der naechste waere hinten auf der
+    Arbeitsplatte manchmal der hinter der Wand.
     """
     drin, nah = [], []
     for raum in raeume:
@@ -122,7 +130,7 @@ def raum_bei(x: float, y: float, raeume: Iterable[dict], rand_m: float = 0.5) ->
             drin.append((-rand, raum))
         elif rand <= rand_m:
             nah.append((rand, raum))
-    wahl = drin or nah
+    wahl = drin or [e for e in nah if e[1]['id'] == steht_in] or nah
     return min(wahl, key=lambda e: e[0])[1] if wahl else None
 
 
@@ -203,14 +211,15 @@ class Fundbuch:
 
     # ------------------------------------------------------------ Eintragen
 
-    def bild(self, sichtungen: Iterable[Sichtung], zeit: float) -> Dict[int, int]:
-        """Alles eintragen, was auf einem Bild zu sehen war.
+    def bild(self, sichtungen: Iterable[Sichtung], zeit: float, roboter: Optional[Punkt] = None) -> Dict[int, int]:
+        """Alles eintragen, was auf einem Bild zu sehen war. ``roboter``: wo er dabei stand.
 
         Je Bild und Fund zaehlt nur die sicherste Sichtung. Zurueck kommt zu
         jeder Fundnummer, welche Sichtung es war (Stelle in der Liste).
         """
         if self.karte is None:
             raise ValueError('ohne Karte kein Fund')
+        steht = raum_bei(*roboter, self.raeume) if roboter is not None else None
         schon: Dict[int, int] = {}
         for i, (gegenstand, x, y, z, sicherheit) in sorted(enumerate(sichtungen), key=lambda e: -e[1][4]):
             if not all(map(math.isfinite, (x, y, z))):
@@ -225,7 +234,8 @@ class Fundbuch:
             schon[fund['nr']] = i
             fund['orte'] = (fund['orte'] + [[round(x, 3), round(y, 3), round(z, 3)]])[-self.LETZTE:]
             fund['x'], fund['y'], fund['z'] = (median(o[i] for o in fund['orte']) for i in range(3))
-            fund.update(zuletzt=zeit, gesehen=fund['gesehen'] + 1, sicherheit=round(sicherheit, 3))
+            fund.update(zuletzt=zeit, gesehen=fund['gesehen'] + 1, sicherheit=round(sicherheit, 3),
+                        steht_in=steht['id'] if steht else None)
         bleibt = [f for f in self._funde if f['gesehen'] >= self.NOETIG or zeit - f['zuletzt'] <= self.VERDACHT_S]
         self._behalten(sorted(bleibt, key=lambda f: f['zuletzt'])[-self.HOECHSTENS:])
         return schon
@@ -270,7 +280,7 @@ class Fundbuch:
         gut = [f for f in self._funde if f['gesehen'] >= self.NOETIG and gegenstand in (None, f['gegenstand'])]
         ausgabe = []
         for f in sorted(gut, key=lambda f: -f['zuletzt']):
-            raum = raum_bei(f['x'], f['y'], self.raeume)
+            raum = raum_bei(f['x'], f['y'], self.raeume, steht_in=f.get('steht_in'))
             ausgabe.append({**{k: f[k] for k in ('nr', 'gegenstand', 'x', 'y', 'z', 'zuerst', 'zuletzt', 'gesehen',
                                                  'sicherheit')},
                             'hoehe': round(f['z'] - self.boden_z, 3), 'letzter_ort': f['orte'][-1],
@@ -279,15 +289,17 @@ class Fundbuch:
         return ausgabe
 
     def meldung(self, zeit: float, standort: str = '', roboter: Optional[Punkt] = None,
-                bilder: int = 0) -> Dict[str, object]:
+                bilder: int = 0, erkannt: Optional[Dict[str, int]] = None, gesucht: bool = True) -> Dict[str, object]:
         """Inhalt von ``/ki_sehen/funde_json``.
 
         ``standort`` leer: Der Roboter steht und weiss, wo er ist. ``roboter``:
         sein Ort auf der Karte, gemeldet wird nur der Raum. ``bilder``: so viele
-        hat der Sucher bisher ausgewertet.
+        hat der Sucher bisher ausgewertet, ``erkannt``: auf so vielen davon war
+        der Gegenstand, auch wenn kein Fund daraus wurde. ``gesucht``: Jemand fragt.
         """
         raum = None if roboter is None else raum_bei(*roboter, self.raeume)
         return {'fassung': 1, 'zeit': zeit, 'standort_sicher': not standort, 'standort_grund': standort,
-                'roboter_raum': raum['name'] if raum else None, 'bilder': bilder,
+                'roboter_raum': raum['name'] if raum else None, 'bilder': bilder, 'erkannt': dict(erkannt or {}),
+                'gesucht': gesucht,
                 'karte': None if self.karte is None else {'fingerabdruck': self.karte, 'name': self.karte_name},
                 'funde': self.funde()}

@@ -14,6 +14,8 @@ dieselbe Datei wie ``kamera.py``, dort steht, wo Amadeus wirklich steht::
 
 ``standort_fehler`` ist, wie weit sich die Fahrsoftware irrt (vorwärts, links in
 m, Grad), ``bereit`` false heißt: Sie findet ihren Standort nicht eindeutig.
+``"fahrt": "Labor"`` meldet eine laufende Raumfahrt dorthin
+(``/mission_manager/status_json``); fällt es weg, ist sie angekommen.
 Der Tisch steht im „Labor“, daneben liegt der „Flur“.
 """
 import json
@@ -55,6 +57,7 @@ def raeume_status():
 def main():
     import rclpy
     from geometry_msgs.msg import TransformStamped
+    from rclpy.duration import Duration
     from rclpy.executors import ExternalShutdownException
     from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
     from std_msgs.msg import String
@@ -65,12 +68,14 @@ def main():
     rclpy.init()
     knoten, datei = rclpy.create_node('welt_probe'), Path(sys.argv[1])
     fest = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL)
-    standort, raeume = (knoten.create_publisher(String, t, fest) for t in ('/localization/status_json', '/semantic_map/status_json'))
+    standort, raeume, mission = (knoten.create_publisher(String, t, fest) for t in (
+        '/localization/status_json', '/semantic_map/status_json', '/mission_manager/status_json'))
     tf, tf_fest = TransformBroadcaster(knoten), StaticTransformBroadcaster(knoten)
 
-    def lage(von, nach, x=0.0, y=0.0, z=0.0, roll=0.0, nick=0.0, gier=0.0):
+    def lage(von, nach, x=0.0, y=0.0, z=0.0, roll=0.0, nick=0.0, gier=0.0, voraus_s=0.0):
         m = TransformStamped()
-        m.header.frame_id, m.child_frame_id, m.header.stamp = von, nach, knoten.get_clock().now().to_msg()
+        m.header.frame_id, m.child_frame_id = von, nach
+        m.header.stamp = (knoten.get_clock().now() + Duration(seconds=voraus_s)).to_msg()
         m.transform.translation.x, m.transform.translation.y, m.transform.translation.z = float(x), float(y), float(z)
         (cr, sr), (cn, sn), (cg, sg) = ((math.cos(w / 2), math.sin(w / 2)) for w in (roll, nick, gier))
         q = m.transform.rotation
@@ -89,15 +94,19 @@ def main():
         wahr = verketten(TISCH_AUF_KARTE, roboter_am_tisch(s, FRONT_X))
         dx, dy, grad = s.get('standort_fehler', (0.0, 0.0, 0.0))
         x, y, w = verketten(wahr, (dx, dy, math.radians(grad)))
-        tf.sendTransform([lage('map', 'odom', 0.3, -0.2), lage('odom', 'base_link', x - 0.3, y + 0.2, gier=w)])
+        # AMCL datiert seine Lage eine Sekunde voraus (gemessen mit dem echten Fahrkern in der Simulation).
+        tf.sendTransform([lage('map', 'odom', 0.3, -0.2, voraus_s=1.0), lage('odom', 'base_link', x - 0.3, y + 0.2, gier=w)])
         takt.nr += 1
         if takt.nr % 4 == 0:
             bereit = s.get('bereit', True)
             standort.publish(String(data=json.dumps({'time': time.time(), 'ready': bereit, 'map_fingerprint': KARTE if bereit else None,
                                                      'reasons': [] if bereit else ['Stelle nicht eindeutig']})))
+            takt.raum, zustand = s.get('fahrt') or takt.raum, 'running' if s.get('fahrt') else 'success' if takt.raum else 'idle'
+            mission.publish(String(data=json.dumps({'state': zustand, 'message': 'Raumziel erreicht.' if zustand == 'success' else '', 'active_command':
+                                                    {'type': 'go_to_room', 'room': takt.raum} if takt.raum else {}})))
         if takt.nr % 40 == 0:
             raeume.publish(String(data=raeume_status()))
-    takt.nr = 0
+    takt.nr, takt.raum = 0, None
     raeume.publish(String(data=raeume_status()))
     knoten.create_timer(0.05, takt)
     try:

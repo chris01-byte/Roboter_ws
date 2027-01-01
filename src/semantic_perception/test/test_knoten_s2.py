@@ -54,7 +54,7 @@ def _ros_nachbauen():
     modul('geometry_msgs')
     modul('geometry_msgs.msg', PoseStamped=_Leer, PointStamped=PointStamped)
     modul('std_msgs')
-    modul('std_msgs.msg', String=_Leer)
+    modul('std_msgs.msg', Empty=_Leer, String=_Leer)
     modul('robot_interfaces')
     modul('robot_interfaces.srv', GetObjectPose=_Leer)
     modul('tf2_ros', Buffer=_Leer, TransformListener=_Leer)
@@ -72,7 +72,7 @@ import yaml  # noqa: E402
 from semantic_perception import semantic_perception_node as knoten  # noqa: E402
 from semantic_perception.semantic_perception_node import SemanticPerception  # noqa: E402
 from semantic_perception.fundbuch import Fundbuch, Standort  # noqa: E402
-from semantic_perception.zuhoeren import Zuhoeren  # noqa: E402
+from semantic_perception.zuhoeren import Abruf, Zuhoeren  # noqa: E402
 
 PAKET = Path(__file__).resolve().parents[1]
 S1_WOERTER = ['cup', 'mug', 'bottle', 'drinking glass', 'bowl', 'remote control', 'apple',
@@ -330,6 +330,25 @@ class NurZuhoerenBeiSuche(unittest.TestCase):
         self.n._zuhoer_takt()
         self.assertIsNone(self.n._predict_current_image(), 'die Bilder sind aus der vorigen Suche')
 
+    def test_auf_abruf_immer_nur_ein_bildpaar(self):
+        self.n._zuhoeren, gefragt = Abruf(), []
+        self.n._abruf_pub = SimpleNamespace(publish=gefragt.append)
+        self.n._bilder_abonnieren()
+        self.n._zuhoer_takt()
+        self.assertEqual(gefragt, [], 'niemand sucht')
+        self.frage()
+        for _ in range(3):
+            self.n._zuhoer_takt()
+        self.assertEqual(len(gefragt), 1)
+        self.bild('farbe', 50)
+        self.bild('tiefe', 50)
+        self.assertEqual(self.n._predict_current_image(), ['farbe 50'])
+        self.n._zuhoer_takt()
+        self.assertEqual(len(gefragt), 2, 'erst nach dem Auswerten das naechste')
+        self.jetzt += 60.0
+        self.n._zuhoer_takt()
+        self.assertEqual((len(gefragt), len(self.abos)), (2, 3), 'die Abos bleiben, es kommt ja nichts von selbst')
+
     def test_ohne_schalter_wie_bisher(self):
         self.n._zuhoeren = None
         self.frage()
@@ -372,7 +391,7 @@ class FundeAufDerKarte(unittest.TestCase):
         self.stempel = SimpleNamespace(sec=1798673100, nanosec=0)      # echte Groesse: Als Kommazahl fehlen die Nanosekunden
         self.n = n = SimpleNamespace(
             _fundbuch=Fundbuch(self.ordner), _standort=Standort(), _fund_meldung=None, _fund_neu=True, _fund_gewarnt=-60.0,
-            _fund_bilder=0, _fund_lage=None, _rgb_array=lambda: np.zeros((360, 640, 3), np.uint8),
+            _fund_bilder=0, _fund_erkannt={}, _fund_lage=None, _rgb_array=lambda: np.zeros((360, 640, 3), np.uint8),
             _zuhoeren=Zuhoeren(), _bild_abos=[], _image_frames=deque(), _depth_frames=deque(),
             _global_frame='map', _robot_frame='base_link', _backend='grounding', _live_fallback=True,
             _tf_buffer=SimpleNamespace(lookup_transform=tf, get_latest_common_time=lambda *_: SimpleNamespace(
@@ -464,12 +483,44 @@ class FundeAufDerKarte(unittest.TestCase):
         self.weiter()
         self.stempel.sec -= 1
         self.n._funde_eintragen([self.TASSE])
-        self.assertEqual(self.grund(), 'das Bild ist aelter als der sichere Standort')
+        self.assertEqual(self.grund(), 'Bild und sicherer Standort passen zeitlich nicht zusammen')
         self.stempel.sec += 1
         self.assertEqual(self.n._fundbuch._funde, [], 'nichts davon ist eingetragen')
         self.assertFalse(self.frage().found)
         self.bild(self.TASSE)
         self.assertEqual((self.grund(), self.n._fundbuch._funde[0]['gesehen']), ('', 1))
+
+    def test_erkannt_aber_ohne_ort_geht_nicht_still_verloren(self):
+        self.raeume()
+        self.n._pixel_to_3d = lambda *_: None           # etwa keine gueltige Tiefe
+        for _ in range(4):
+            self.bild(self.TASSE, self.TASSE)
+        letzte = self.gesendet[-1]
+        self.assertEqual((letzte['bilder'], letzte['erkannt'], letzte['funde']), (4, {'Tasse': 4}, []))
+
+    def test_dreht_er_sich_zur_standortsuche_bewegt_er_sich(self):
+        self.raeume()
+        self.weiter()
+        self.lage = lambda t: (1.0, 0.05 * (t % 2))
+        self.stempel.sec += 1
+        self.jetzt += 1.0
+        self.standort(float(self.stempel.sec), bereit=False)
+        self.n._zuhoer_takt()
+        self.assertEqual(self.grund(), 'Amadeus bewegt sich', 'nicht: Standort nicht sicher')
+        self.jetzt += 60.0
+        self.n._zuhoer_takt()
+        self.assertEqual(self.grund(), 'keine frische Meldung zum Standort', 'die alte Lage sagt dann nichts')
+
+    def test_meldet_ob_jemand_fragt(self):
+        self.raeume()
+        self.weiter()
+        self.assertFalse(self.gesendet[-1]['gesucht'])
+        self.frage()
+        self.weiter()
+        self.assertTrue(self.gesendet[-1]['gesucht'])
+        for _ in range(11):
+            self.weiter()
+        self.assertFalse(self.gesendet[-1]['gesucht'])
 
     def test_kamera_nur_im_stand_und_bei_sicherem_standort(self):
         self.raeume()
@@ -484,7 +535,7 @@ class FundeAufDerKarte(unittest.TestCase):
         self.lage = lambda t: (1.0, 0.0)
         self.weiter()
         self.assertEqual(self.abos, [1], 'nach dem Anhalten weiter')
-        self.jetzt += 4.0
+        self.jetzt += 6.0
         self.n._zuhoer_takt()
         self.assertEqual((self.abos, self.grund()), ([], 'keine frische Meldung zum Standort'))
 
@@ -507,7 +558,8 @@ class FundeAufDerKarte(unittest.TestCase):
         daten = yaml.safe_load((PAKET / 'config' / 'semantic_perception_karte_params.yaml').read_text(encoding='utf-8'))
         self.assertEqual(daten['/**']['ros__parameters'], {
             'global_frame': 'map', 'find_log': True, 'find_log_directory': '~/.local/share/amadeus/funde',
-            'robot_frame_height_m': 0.09})
+            'robot_frame_height_m': 0.09, 'image_request_topic': '/ki_sehen/bilder/anfordern',
+            'rgb_topic': '/ki_sehen/bilder/farbe', 'depth_topic': '/ki_sehen/bilder/tiefe'})
 
 
 class ParameterS2(unittest.TestCase):

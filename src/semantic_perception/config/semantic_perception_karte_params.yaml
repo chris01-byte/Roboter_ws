@@ -22,3 +22,10 @@
     find_log_directory: "~/.local/share/amadeus/funde"
     # base_link ueber dem Fussboden, ein Mass von Amadeus (oak.launch.py)
     robot_frame_height_m: 0.09
+
+    # Bilder einzeln auf Abruf statt als Strom (ki_sehen/werkzeuge/bilder_auf_abruf.py
+    # laeuft auf dem Jetson neben der Kamera). Im langsamen WLAN bliebe sonst alles
+    # stecken, auch Standort und TF der Fahrsoftware.
+    image_request_topic: "/ki_sehen/bilder/anfordern"
+    rgb_topic: "/ki_sehen/bilder/farbe"
+    depth_topic: "/ki_sehen/bilder/tiefe"

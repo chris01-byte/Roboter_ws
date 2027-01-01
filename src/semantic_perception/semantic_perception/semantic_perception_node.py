@@ -59,7 +59,7 @@ from rclpy.qos import (
 
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 from geometry_msgs.msg import PoseStamped, PointStamped
-from std_msgs.msg import String
+from std_msgs.msg import Empty, String
 from robot_interfaces.srv import GetObjectPose
 
 import tf2_ros
@@ -80,7 +80,7 @@ from .stream_codec import (
     select_freshest_pair,
     stamp_seconds,
 )
-from .zuhoeren import Zuhoeren
+from .zuhoeren import Abruf, Zuhoeren
 
 
 DEFAULT_CLASS_QUERIES = [
@@ -88,6 +88,7 @@ DEFAULT_CLASS_QUERIES = [
 DEFAULT_MODEL_CLASS_PROMPTS = [
     'cup', 'bottle', 'remote control', 'tool', 'key']
 MODELL_BACKENDS = ('yoloworld', 'grounding')
+BEWEGT = 'Amadeus bewegt sich'
 TIEFEN_ARTEN = ('mitte', 'flaeche')
 
 
@@ -160,9 +161,14 @@ class SemanticPerception(Node):
         # an den Dienst schaltet den Bildstrom ein.
         self._zuhoeren: Optional[Zuhoeren] = None
         if bool(self.declare_parameter('listen_on_demand', False).value):
+            halten_s = float(self.declare_parameter('listen_hold_s', 10.0).value)
             self._zuhoeren = Zuhoeren(
-                halten_s=float(self.declare_parameter('listen_hold_s', 10.0).value),
-                verzug_s=float(self.declare_parameter('listen_max_lag_s', 2.0).value))
+                halten_s=halten_s, verzug_s=float(self.declare_parameter('listen_max_lag_s', 2.0).value))
+            # Nicht leer: Bilder nicht vom Treiber, sondern einzeln auf Abruf
+            # (bilder_auf_abruf.py auf dem Rechner der Kamera, seit S-3).
+            self._abruf_thema = str(self.declare_parameter('image_request_topic', '').value)
+            if self._abruf_thema:
+                self._zuhoeren = Abruf(halten_s=halten_s)
         # --- Fundbuch auf der Karte (fundbuch.py, seit S-3b) ---
         # False: Gedaechtnis wie bisher. True: Nur was im Stand und bei sicherem
         # Standort gesehen wurde, wird mit Raum und Zeit gemerkt und abgelegt.
@@ -182,6 +188,7 @@ class SemanticPerception(Node):
             self._fund_neu = True           # die Raeume haben sich geaendert
             self._fund_gewarnt = -60.0
             self._fund_bilder = 0           # so viele Bilder hat er ausgewertet
+            self._fund_erkannt = {}         # auf so vielen davon war der Gegenstand, auch ohne brauchbaren Ort
             self._fund_lage = None          # Ort des Roboters, solange er steht
         # --- Objekt-Gedaechtnis / semantische Karte (Befund K2) ---
         # Ein Hintergrund-Scan erkennt laufend und merkt sich Objekte im map-Frame.
@@ -232,6 +239,10 @@ class SemanticPerception(Node):
         if self._zuhoeren is None:
             self._bilder_abonnieren()
         else:
+            if self._abruf_thema:
+                self._abruf_pub = self.create_publisher(Empty, self._abruf_thema, QoSProfile(
+                    depth=1, reliability=QoSReliabilityPolicy.RELIABLE, durability=QoSDurabilityPolicy.VOLATILE))
+                self._bilder_abonnieren()       # dauerhaft; es kommt nur, was er anfordert
             self.create_timer(0.2, self._zuhoer_takt)
             # Das Modell gleich laden, nicht erst bei der ersten Suche.
             self._vorladen = self.create_timer(0.1, self._modell_vorladen)
@@ -292,10 +303,14 @@ class SemanticPerception(Node):
             soll = self._zuhoeren.takt(jetzt)
         else:                   # auf der Karte nur im Stand und bei sicherem Standort
             grund = self._hindernis_jetzt(jetzt)
-            if self._fund_neu or grund != self._fund_meldung['standort_grund']:
+            if (self._fund_neu or grund != self._fund_meldung['standort_grund']
+                    or self._zuhoeren.gesucht(jetzt) != self._fund_meldung['gesucht']):
                 self._funde_melden(grund)
             soll = self._zuhoeren.takt(jetzt, darf=not grund)
-        if soll and not self._bild_abos:
+        if isinstance(self._zuhoeren, Abruf):
+            if soll:
+                self._abruf_pub.publish(Empty())
+        elif soll and not self._bild_abos:
             self._image_frames.clear()
             self._depth_frames.clear()
             self._bilder_abonnieren()
@@ -435,18 +450,22 @@ class SemanticPerception(Node):
     def _hindernis_jetzt(self, jetzt: float) -> str:
         """Warum ein Bild gerade keinen Fund ergaebe; leer: Es lohnt sich hinzusehen."""
         grund = self._standort.hindernis(jetzt)
+        if grund and not self._standort.frisch(jetzt):
+            return grund                # die Fahrsoftware ist nicht da, ihre letzte Lage sagt nichts
+        try:
+            neueste = self._tf_buffer.get_latest_common_time(self._global_frame, self._robot_frame).nanoseconds
+            bewegung = self._bewegung(neueste)
+        except Exception:
+            self._fund_lage, bewegung = None, 'Lage des Roboters auf der Karte fehlt'
+        if bewegung == BEWEGT:          # auch wenn er sich nur zur Standortsuche dreht
+            return bewegung
         if grund:
             return grund
         if self._fundbuch.karte is None:
             return 'noch keine Karte mit Raeumen empfangen'
         if self._fundbuch.karte != self._standort.karte:
             return 'Raeume und Standort gehoeren nicht zur selben Karte'
-        try:
-            neueste = self._tf_buffer.get_latest_common_time(self._global_frame, self._robot_frame).nanoseconds
-        except Exception:
-            self._fund_lage = None
-            return 'Lage des Roboters auf der Karte fehlt'
-        return self._bewegung(neueste)
+        return bewegung
 
     def _fund_hindernis(self, stempel) -> str:
         """Warum dieses Bild keinen Fund auf der Karte ergibt; leer: Es darf zaehlen."""
@@ -454,7 +473,7 @@ class SemanticPerception(Node):
         if grund:
             return grund
         if not self._standort.gilt(stamp_seconds(stempel)):
-            return 'das Bild ist aelter als der sichere Standort'
+            return 'Bild und sicherer Standort passen zeitlich nicht zusammen'
         return self._bewegung(stempel.sec * 10**9 + stempel.nanosec)
 
     def _bewegung(self, zeit_ns: int) -> str:
@@ -474,7 +493,7 @@ class SemanticPerception(Node):
         (a, b), (p, q) = [(t.translation, t.rotation) for t in lagen]
         weg = ((a.x - p.x) ** 2 + (a.y - p.y) ** 2) ** 0.5
         gleich = abs(b.x * q.x + b.y * q.y + b.z * q.z + b.w * q.w)     # cos(Drehwinkel / 2)
-        return 'Amadeus bewegt sich' if weg > 0.02 or gleich < 0.99996 else ''      # 2 cm, 1 Grad in 1 s
+        return BEWEGT if weg > 0.02 or gleich < 0.99996 else ''         # 2 cm, 1 Grad in 1 s
 
     def _funde_eintragen(self, results):
         grund = self._fund_hindernis(self._last_depth.header.stamp)
@@ -488,12 +507,14 @@ class SemanticPerception(Node):
                 else:
                     bester = self._best_rect(results, gruppe)
                     rahmen = [] if bester is None else [(bester[:4], bester[4])]
+                if rahmen:
+                    self._fund_erkannt[klasse] = self._fund_erkannt.get(klasse, 0) + 1
                 for rect, conf in rahmen:
                     ort = self._ort_auf_karte(rect)
                     if ort is not None:
                         sichtungen.append((klasse, *ort, conf))
                         ausschnitte.append(rect)
-            gesehen = self._fundbuch.bild(sichtungen, time.time())
+            gesehen = self._fundbuch.bild(sichtungen, time.time(), self._fund_lage)
             for nr, i in gesehen.items():
                 if self._fundbuch.bild_noetig(nr, sichtungen[i][4]):
                     self._fund_bild(self._fundbuch.bilddatei(nr), ausschnitte[i])
@@ -531,7 +552,8 @@ class SemanticPerception(Node):
 
     def _funde_melden(self, grund: str):
         self._fund_neu = False
-        meldung = self._fundbuch.meldung(time.time(), grund, self._fund_lage, self._fund_bilder)
+        meldung = self._fundbuch.meldung(time.time(), grund, self._fund_lage, self._fund_bilder, self._fund_erkannt,
+                                         self._zuhoeren.gesucht(time.monotonic()))
         inhalt = {k: w for k, w in meldung.items() if k != 'zeit'}
         if inhalt == self._fund_meldung:
             return

@@ -28,9 +28,11 @@ class StandortTest(unittest.TestCase):
         self.assertEqual(s.hindernis(1.0), '')
         self.assertFalse(s.gilt(10.9), 'das Bild ist aelter als der sichere Standort')
         self.assertTrue(s.gilt(11.0))
-        self.assertTrue(s.gilt(12.4), 'die naechste Meldung ist noch unterwegs')
-        self.assertFalse(s.gilt(12.6))
-        s.meldung(standort(12.2, False))
+        self.assertTrue(s.gilt(12.9), 'die naechste Meldung ist noch unterwegs')
+        self.assertFalse(s.gilt(13.1))
+        s.meldung(standort(14.9))
+        self.assertTrue(s.gilt(11.5), 'eine kurze Luecke macht das langsame WLAN')
+        s.meldung(standort(15.1, False))
         self.assertFalse(s.gilt(11.5), 'nachtraeglich gilt nichts mehr')
 
     def test_nach_luecke_oder_kartenwechsel_von_vorn(self):
@@ -54,10 +56,12 @@ class StandortTest(unittest.TestCase):
         s = Standort()
         self.assertIn('keine Meldung', s.hindernis(50.0))
         s.meldung(standort(1.0), jetzt=50.0)
-        self.assertEqual(s.hindernis(52.9), '')
-        self.assertEqual(s.hindernis(53.1), 'keine frische Meldung zum Standort')
-        s.meldung(standort(2.0, False, gruende=['x']), jetzt=54.0)
-        self.assertIn('nicht sicher (x)', s.hindernis(90.0))
+        self.assertEqual(s.hindernis(54.9), '')
+        self.assertEqual(s.hindernis(55.1), 'keine frische Meldung zum Standort')
+        s.meldung(standort(2.0, False, gruende=['x']), jetzt=56.0)
+        self.assertIn('nicht sicher (x)', s.hindernis(60.0))
+        self.assertEqual((s.frisch(60.0), s.frisch(62.0)), (True, False))
+        self.assertEqual(s.hindernis(62.0), 'keine frische Meldung zum Standort')
 
 
 class Raeume(unittest.TestCase):
@@ -77,6 +81,20 @@ class Raeume(unittest.TestCase):
             with self.subTest(x=x, y=y):
                 r = raum_bei(x, y, RAEUME)
                 self.assertEqual(r and r['id'], raum)
+
+    def test_hinten_auf_der_arbeitsplatte_zaehlt_der_raum_des_roboters(self):
+        kueche = {'id': 'k', 'name': 'Küche', 'ecken': [(0, 0), (4, 0), (4, 3), (0, 3)]}     # bis zur Vorderkante der Platte
+        labor = {'id': 'l', 'name': 'Labor', 'ecken': [(0, 3.7), (4, 3.7), (4, 7), (0, 7)]}  # hinter der Wand
+        tasse = ('Tasse', 2.0, 3.45, 0.9, 0.7)
+        self.assertEqual(raum_bei(2.0, 3.45, [kueche, labor])['id'], 'l', 'der naechste waere der falsche')
+        for steht, raum in (((2.0, 1.5), 'Küche'), ((2.0, 5.0), 'Labor'), (None, 'Labor')):
+            with self.subTest(steht=steht):
+                b = Fundbuch()
+                b.karte_setzen(KARTE, 'wohnung', [kueche, labor])
+                for i in range(3):
+                    b.bild([tasse], 1000.0 + i, steht)
+                self.assertEqual(b.funde()[0]['raum'], raum)
+        self.assertEqual(raum_bei(2.0, 3.8, [kueche, labor], steht_in='k')['id'], 'l', 'drin ist drin')
 
 
 class Mitte(unittest.TestCase):

@@ -1,6 +1,7 @@
 """Mitschreiben je Halt, die Zustandszeile neben der Kamera, und der Start der Kamera (S-3). Kein ROS."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -86,12 +87,12 @@ class HalteTest(unittest.TestCase):
     def setUp(self):
         self.zeilen, self.t = [], 0.0
         self.h = m.Halte('Tasse', self.zeilen.append)
-        self.funde, self.bilder = {}, 0
+        self.funde, self.bilder, self.erkannt, self.gesucht = {}, 0, {}, True
 
     def melden(self, grund='', raum='Küche', dt=1.0):
         self.t += dt
-        self.h.meldung(json.dumps({'standort_grund': grund, 'roboter_raum': raum, 'bilder': self.bilder,
-                                   'funde': list(self.funde.values())}), self.t)
+        self.h.meldung(json.dumps({'standort_grund': grund, 'roboter_raum': raum, 'bilder': self.bilder, 'erkannt': self.erkannt,
+                                   'gesucht': self.gesucht, 'funde': list(self.funde.values())}), self.t)
 
     def sehen(self, nr, x, y, raum='Küche', was='Tasse', mal=1):
         """Wie der Sucher: Ein neuer Fund steht erst mit dem dritten Bild in der Meldung."""
@@ -124,8 +125,8 @@ class HalteTest(unittest.TestCase):
             'steht seit 3 s in Küche, bisher 3 Bilder', 'gefunden: Tasse, Raum Küche, 0,8 m hoch (Nr. 1), nach 3 s',
             'GENUG GESEHEN: Küche, 12 s, 12 Bilder, Tasse Nr. 1 12-mal',
             'Halt zu Ende: Küche, 31 s, 30 Bilder, Tasse Nr. 1 30-mal',
-            'steht seit 12 s in Flur, bisher 12 Bilder', 'GENUG GESEHEN: Flur, 12 s, 12 Bilder, keine Tasse',
-            'Halt zu Ende: Flur, 20 s, 19 Bilder, keine Tasse',
+            'steht seit 12 s in Flur, bisher 13 Bilder', 'GENUG GESEHEN: Flur, 12 s, 13 Bilder, keine Tasse',
+            'Halt zu Ende: Flur, 20 s, 20 Bilder, keine Tasse',
             'steht seit 1 s in Küche, bisher 1 Bilder', 'gefunden: Tasse, Raum Küche, 0,8 m hoch (Nr. 1), nach 1 s',
             'GENUG GESEHEN: Küche, 12 s, 12 Bilder, Tasse Nr. 1 12-mal, 7 cm neben dem ersten Halt',
             'Halt zu Ende: Küche, 15 s, 14 Bilder, Tasse Nr. 1 14-mal, 7 cm neben dem ersten Halt'])
@@ -138,6 +139,108 @@ class HalteTest(unittest.TestCase):
         self.sehen(2, 2.3, 3.0, mal=5)
         self.h.ende(self.t)
         self.assertIn('Tasse Nr. 2 5-mal, neu, 0,3 m neben Nr. 1', self.zeilen[-1])
+
+    def test_erkannt_aber_kein_fund(self):
+        self.erkannt = {'Tasse': 5, 'Glas': 3}              # von einem früheren Halt
+        self.melden()
+        for i in range(14):
+            self.bilder += 1
+            self.erkannt['Tasse'] += i < 12
+            self.melden()
+        self.assertEqual(self.zeilen[-1], 'GENUG GESEHEN: Küche, 12 s, 12 Bilder, keine Tasse, aber auf 12 Bildern erkannt, '
+                                          'ohne sicheren Ort')
+
+    def test_niemand_fragt(self):
+        self.gesucht = False
+        for _ in range(95):
+            self.melden()
+        self.assertEqual(self.zeilen, [f'gerade kein Fund möglich: {m.NIEMAND}', 'steht seit 12 s in Küche, NOCH KEIN BILD',
+                                       f'ZU WENIG GESEHEN: Küche, 90 s, 0 Bilder, keine Tasse; zuletzt: {m.NIEMAND}'])
+
+    def test_ohne_fahrsoftware_kein_halt(self):
+        """Zwischen zwei Starts steht er zwar, aber es sind zwei Halte."""
+        self.melden()
+        self.sehen(1, 2.0, 3.0, mal=14)
+        for _ in range(300):
+            self.melden('keine frische Meldung zum Standort', raum=None)
+        self.melden(raum='Küche')
+        for _ in range(13):
+            self.bilder += 1
+            self.melden()
+        self.assertEqual([z for z in self.zeilen if 'Halt' in z or 'GESEHEN' in z or 'kein Fund' in z], [
+            'GENUG GESEHEN: Küche, 12 s, 12 Bilder, Tasse Nr. 1 12-mal', 'Halt zu Ende: Küche, 15 s, 14 Bilder, Tasse Nr. 1 14-mal',
+            'gerade kein Fund möglich: keine frische Meldung zum Standort', 'GENUG GESEHEN: Küche, 12 s, 12 Bilder, keine Tasse'])
+
+    def mission(self, zustand, raum='Küche', meldung='x'):
+        self.h.mission(json.dumps({'state': zustand, 'message': meldung,
+                                   'active_command': {'type': 'go_to_room', 'room': raum}}), self.t)
+
+    def test_fahrt_und_halt_am_ziel(self):
+        self.mission('idle')
+        self.mission('running')
+        self.melden(m.BEWEGT)
+        for _ in range(15):                         # wartet unterwegs vor einer Tür
+            self.bilder += 1
+            self.melden(raum='Flur')
+            self.mission('running')
+        self.fahren()
+        self.melden()
+        self.sehen(1, 2.0, 3.0, mal=3)
+        self.mission('success', meldung='Raumziel erreicht.')
+        self.mission('success')
+        self.sehen(1, 2.0, 3.0, mal=10)
+        self.assertEqual([z for z in self.zeilen if 'FAHRT' in z or 'GESEHEN' in z], [
+            'FAHRT BEGINNT: Küche', 'GENUG GESEHEN unterwegs: Flur, 12 s, 13 Bilder, keine Tasse',
+            'FAHRT ZU ENDE: Küche, angekommen nach 121 s',
+            'GENUG GESEHEN am Ziel: Küche, 12 s, 12 Bilder, Tasse Nr. 1 12-mal'])
+
+    def test_stand_er_schon_lange_kommt_das_ergebnis_am_ziel_noch_einmal(self):
+        self.mission('running')
+        self.melden()
+        self.sehen(1, 2.0, 3.0, mal=14)
+        self.mission('success')
+        self.sehen(1, 2.0, 3.0)
+        self.assertEqual(['am Ziel' in z for z in self.zeilen if 'GESEHEN' in z], [False, True])
+
+    def test_kurzer_halt_am_ziel_hinterlaesst_immer_eine_zeile(self):
+        self.mission('running', 'Labor')
+        self.melden(m.BEWEGT)
+        self.melden(raum='Labor')
+        self.mission('success', 'Labor')
+        for _ in range(8):
+            self.bilder += 1
+            self.melden(raum='Labor')
+        self.mission('running')                     # er tippt schon weiter, bevor Amadeus losfährt
+        self.fahren()
+        self.assertIn('Halt am Ziel zu Ende: Labor, 9 s, 8 Bilder, keine Tasse', self.zeilen)
+
+    def test_zeit_ab_der_ankunft(self):
+        self.mission('running')
+        self.melden(m.BEWEGT)
+        self.t += 50.0
+        self.mission('success')
+        self.t += 2.0                               # so lange braucht der Sucher, bis er den Stillstand sieht
+        self.melden()
+        self.sehen(1, 2.0, 3.0, mal=3)
+        self.assertIn('gefunden: Tasse, Raum Küche, 0,8 m hoch (Nr. 1), 6 s nach der Ankunft', self.zeilen)
+
+    def test_fahrt_endet_anders(self):
+        for zustand, wort in (('failed', 'NICHT ANGEKOMMEN'), ('canceled', 'ABGEBROCHEN')):
+            self.mission('running')
+            self.t += 95.0
+            self.mission(zustand, meldung='Amadeus kommt\nnicht weiter')
+            self.assertEqual(self.zeilen[-1], f'FAHRT ZU ENDE: Küche, {wort} nach 95 s (Amadeus kommt nicht weiter)')
+        self.h.mission(json.dumps({'state': 'running', 'active_command': {'type': 'explore'}}), self.t)
+        self.assertIn('FAHRT ZU ENDE', self.zeilen[-1], 'nur Raumfahrten')
+
+    def test_sucher_startet_neu(self):
+        self.melden()
+        self.sehen(1, 2.0, 3.0, mal=8)
+        self.bilder = 0
+        self.melden('Lage des Roboters auf der Karte fehlt')
+        self.sehen(1, 2.0, 3.0, mal=7)
+        self.h.ende(self.t)
+        self.assertEqual(self.zeilen[-1], 'Halt zu Ende: Küche, 16 s, 15 Bilder, Tasse Nr. 1 15-mal')
 
     def test_ohne_bilder_faellt_es_auf(self):
         self.melden()
@@ -209,11 +312,15 @@ class Kamera(hilfe.MitOrdner):
         (release / 'local_setup.bash').write_text('export RELEASE_GELADEN=ja\n', encoding='utf-8')
         (self.ordner / 'ros.bash').write_text('true\n', encoding='utf-8')
         (self.ordner / 'oak_sehen.yaml').write_text('', encoding='utf-8')
+        shutil.copy(hilfe.ORDNER / 'werkzeuge' / 'kamera_jetson.sh', self.ordner)
+        (self.ordner / 'bilder_auf_abruf.py').write_text(
+            'import os, sys, time\nprint(os.environ.get("RELEASE_GELADEN"), flush=True)\n'
+            'time.sleep(0 if "BOTE_TOT" in os.environ else 60)\n', encoding='utf-8')
         self.addCleanup(lambda: self.lauf('ende'))
 
     def lauf(self, was, **mehr):
         o = str(self.ordner)
-        r = subprocess.run(['bash', str(hilfe.ORDNER / 'werkzeuge' / 'kamera_jetson.sh'), was], text=True, timeout=60,
+        r = subprocess.run(['bash', o + '/kamera_jetson.sh', was], text=True, timeout=60,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            env={'PATH': f'{o}/bin:' + os.environ['PATH'], 'HOME': o, 'PROBE': o, 'KAMERA_ORDNER': o + '/k',
                                 'KAMERA_RELEASE': o + '/release', 'KAMERA_ROS': o + '/ros.bash', 'KAMERA_FRIST': '3',
@@ -231,6 +338,7 @@ class Kamera(hilfe.MitOrdner):
             self.assertIn(teil, aufruf)
         self.assertEqual((self.ordner / 'umgebung').read_text().strip(), 'ja|leer', 'nicht die Umgebung der Fahrsoftware')
         self.assertEqual(self.lauf('start')[0], 3, 'keine zweite Kamera')
+        self.assertEqual((self.ordner / 'k' / 'abruf.log').read_text().strip(), 'ja', 'der Bote läuft in der Umgebung der Kamera')
         self.assertEqual(self.lauf('ende'), (0, 'Die Kamera ist beendet.\n'))
         self.assertEqual(self.lauf('ende')[0], 0)
 
@@ -238,7 +346,14 @@ class Kamera(hilfe.MitOrdner):
         code, aus = self.lauf('start', CYCLONEDDS_URI='')
         self.assertEqual(code, 3)
         self.assertIn('CYCLONEDDS_URI ist nicht gesetzt', aus)
+        (self.ordner / '.bashrc').write_text('export CYCLONEDDS_URI="file:///profil.xml"\n', encoding='utf-8')
+        self.assertEqual(self.lauf('start', CYCLONEDDS_URI='')[0], 0, 'über SSH nimmt es die .bashrc')
+        self.assertEqual(self.lauf('ende')[0], 0)
         self.assertEqual(self.lauf('start', KAMERA_PROFIL='/gibt/es/nicht')[0], 3)
+        code, aus = self.lauf('start', BOTE_TOT='ja')
+        self.assertEqual(code, 1)
+        self.assertIn('ohne bilder_auf_abruf.py', aus)
+        self.assertEqual(self.lauf('ende')[0], 0)
         code, aus = self.lauf('start', ANTWORT='[ERROR] No available devices')
         self.assertEqual(code, 1)
         self.assertIn('nicht bereit', aus)

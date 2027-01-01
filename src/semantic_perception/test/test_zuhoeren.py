@@ -8,7 +8,7 @@ from collections import deque
 from pathlib import Path
 import unittest
 
-from semantic_perception.zuhoeren import Zuhoeren
+from semantic_perception.zuhoeren import Abruf, Zuhoeren
 
 PAKET = Path(__file__).resolve().parents[1]
 GROESSE = {'farbe': 41e3, 'tiefe': 159e3}       # Bytes je Bild, wie am 27.12.2026 gemessen
@@ -170,6 +170,41 @@ class Regel(unittest.TestCase):
     def test_falsche_zeiten(self):
         with self.assertRaises(ValueError):
             Zuhoeren(pause_s=0.0)
+        with self.assertRaises(ValueError):
+            Abruf(frist_s=0.0)
+
+
+class AufAbruf(unittest.TestCase):
+    def test_das_naechste_erst_wenn_eins_da_ist(self):
+        a = Abruf()
+        self.assertFalse(a.takt(0.0), 'niemand sucht')
+        a.anfrage(1.0)
+        self.assertEqual([a.takt(1.0), a.takt(1.2), a.takt(4.0)], [True, False, False])
+        self.assertTrue(a.paar(3.5, 4.1))
+        self.assertFalse(a.paar(3.5, 4.3))
+        self.assertEqual([a.takt(4.4), a.takt(4.6)], [True, False])
+        self.assertFalse(a.takt(11.0), 'seit 10 s fragt niemand')
+        self.assertEqual(a.fertig(11.0), '10 s zugehoert, 1 Bildpaare ausgewertet (erstes nach 3.1 s), laengste Luecke 3.1 s, '
+                                         '0-mal nachgefragt')
+
+    def test_verloren_gegangen(self):
+        a = Abruf(halten_s=100.0, frist_s=8.0)
+        a.anfrage(0.0)
+        self.assertTrue(a.takt(0.0))
+        self.assertFalse(a.takt(7.9))
+        self.assertTrue(a.takt(8.1))
+        self.assertFalse(a.takt(8.3))
+        self.assertEqual(a.pausen, 1)
+
+    def test_in_der_fahrt_keins_und_danach_sofort(self):
+        a = Abruf(halten_s=100.0)
+        a.anfrage(0.0)
+        self.assertTrue(a.takt(0.0))
+        self.assertFalse(a.takt(1.0, darf=False))
+        self.assertFalse(a.takt(60.0, darf=False))
+        self.assertTrue(a.takt(60.2))
+        a.paar(61.0, 61.4)
+        self.assertLess(a.luecke, 1.5, 'die Fahrt zaehlt nicht als Luecke')
 
 
 if __name__ == '__main__':

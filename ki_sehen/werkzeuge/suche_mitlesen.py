@@ -2,8 +2,8 @@
 """Mitschreiben, was der Sucher an jedem Halt sieht (erste Suche mit Fahrt, S-3).
 
 Eine einzelne Datei ohne eigene Module, damit sie sich zum Jetson kopieren
-lässt. Sie sendet keine Fahrbefehle und keine Ziele; gelesen wird nur
-``/ki_sehen/funde_json``.
+lässt. Sie sendet keine Fahrbefehle und keine Ziele; gelesen werden nur
+``/ki_sehen/funde_json`` und auf dem Jetson ``/mission_manager/status_json``.
 
     # ist der Sucher da? (Rückgabe 0: ja)
     python3 suche_mitlesen.py warten 60
@@ -46,14 +46,17 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 THEMA = '/ki_sehen/funde_json'
 DIENST = '/ki_sehen/get_object_pose'
+MISSION = '/mission_manager/status_json'
 BEWEGT = 'Amadeus bewegt sich'
+WEG = ('keine Meldung zum Standort', 'keine frische Meldung zum Standort')      # die Fahrsoftware läuft nicht
+NIEMAND = 'niemand fragt den Sucher (läuft die Mitschrift am KI-Rechner?)'
 KURZ_S = 12.0               # kürzere Pausen in der Fahrt ohne Fund nicht nennen
 GENUG = 10                  # so viele Bilder ohne Fund heißen: Im Blick steht keine
 SPAETESTENS_S = 90.0        # dann gibt es ein Ergebnis, auch wenn zu wenig Bilder kamen
 # Diese Knoten laufen bei der Suche neben der Fahrsoftware: die drei der Kamera, der Sucher
 # und die Werkzeuge dieser Linie. Keiner sendet Fahrbefehle, Ziele oder eine Startlage.
-DANEBEN = ('oak', 'oak_container', 'oak_state_publisher', 'ki_sehen_sucher', 'ki_sehen_mitlesen',
-           'ki_sehen_fragen', 'ki_sehen_funde')
+DANEBEN = ('oak', 'oak_container', 'oak_state_publisher', 'ki_sehen_bilder', 'ki_sehen_sucher',
+           'ki_sehen_mitlesen', 'ki_sehen_fragen', 'ki_sehen_funde')
 STARTHILFE = re.compile(r'launch_ros_[0-9]+')
 UNBEKANNT = re.compile(r'unbekannte Knoten im Netz: (?P<namen>.*?) – mit Antrieb nur Knoten der Raumfahrt und '
                        r'mitlesende Werkzeuge \(ein fremder Knoten könnte Ziele oder Fahrbefehle senden\)')
@@ -101,27 +104,56 @@ class Halte:
     Ein Halt dauert, bis sich Amadeus wieder bewegt. Zu jedem Halt, der länger
     dauert, kommt genau eine Zeile mit dem Ergebnis: „GENUG GESEHEN“ oder nach
     90 Sekunden „ZU WENIG GESEHEN“ (später noch „GENUG“, falls es doch reicht).
+    Mit den Meldungen des mission_manager steht dabei, ob der Halt am Ziel der
+    Fahrt war oder unterwegs, und wann jede Fahrt begann und endete.
     """
 
     def __init__(self, gegenstand: str, sagen: Callable[[str], None]):
         self.gegenstand, self.sagen = gegenstand, sagen
         self._erste_orte: Dict[int, Tuple[float, float]] = {}       # Fundnummer -> Ort beim ersten Halt
         self._halt: Optional[dict] = None
+        self._zaehler: Optional[Tuple[int, int]] = None     # letzter Stand: Bilder, davon mit erkanntem Gegenstand
         self._art = ''              # Art des letzten Hindernisses, ohne seine wechselnden Zahlen
+        self._fahrt: Optional[Tuple[str, float]] = None     # Raum und Beginn der laufenden Fahrt
+        self._wo = ''               # Zusatz zum Ergebnis: „ unterwegs“ oder „ am Ziel“
+        self._an = 0.0              # wann er zuletzt ankam
+
+    def mission(self, text: str, jetzt: float) -> None:
+        """Status des mission_manager. Er meldet mehrmals je Sekunde, kein Ende geht verloren."""
+        m = json.loads(text)
+        befehl, zustand = m.get('active_command') or {}, m.get('state')
+        if zustand == 'running':
+            if self._fahrt is None and befehl.get('type') == 'go_to_room':
+                self._fahrt, self._wo = (str(befehl.get('room') or '?')[:40], jetzt), ' unterwegs'
+                self.sagen(f'FAHRT BEGINNT: {self._fahrt[0]}')
+        elif self._fahrt is not None:
+            (raum, ab), self._fahrt = self._fahrt, None
+            gut = zustand == 'success'
+            self._wo, self._an = ' am Ziel' if gut else '', jetzt
+            wie = {'success': 'angekommen', 'canceled': 'ABGEBROCHEN'}.get(zustand, 'NICHT ANGEKOMMEN')
+            self.sagen(f'FAHRT ZU ENDE: {raum}, {wie} nach {de(jetzt - ab)} s'
+                       + ('' if gut else f' ({" ".join(str(m.get("message") or "ohne Grund").split())[:120]})'))
+            if gut and self._halt is not None:
+                self._halt['urteil'], self._halt['wo'] = '', self._wo   # stand er schon, kommt das Ergebnis noch einmal
 
     def meldung(self, text: str, jetzt: float) -> None:
         m = json.loads(text)
-        grund, bilder = m['standort_grund'], m.get('bilder', 0)
+        grund = m['standort_grund'] or ('' if m.get('gesucht', True) else NIEMAND)
+        stand = m.get('bilder', 0), sum(n for g, n in m.get('erkannt', {}).items() if g.casefold() == self.gegenstand.casefold())
+        vorher, self._zaehler = self._zaehler or stand, stand
+        if stand[0] < vorher[0]:
+            vorher = 0, 0                       # der Sucher hat neu angefangen zu zählen
         funde = {f['nr']: f for f in m['funde'] if f['gegenstand'].casefold() == self.gegenstand.casefold()}
-        if grund == BEWEGT:
+        if grund == BEWEGT or grund in WEG:
             self.ende(jetzt)
-            self._art = BEWEGT
+            self._warum(grund)
             return
         if self._halt is None:
-            self._halt = {'ab': jetzt, 'raum': None, 'davor': bilder, 'bilder': 0, 'grund': grund, 'orte': {},
+            self._halt = {'ab': jetzt, 'raum': None, 'bilder': 0, 'erkannt': 0, 'grund': grund, 'orte': {}, 'wo': self._wo,
                           'vorher': {nr: f['gesehen'] for nr, f in funde.items()}, 'zuletzt': {}, 'urteil': '', 'gesagt': False}
         h = self._halt
-        h['raum'], h['bilder'], h['grund'] = m.get('roboter_raum') or h['raum'], bilder - h['davor'], grund
+        h['raum'], h['grund'] = m.get('roboter_raum') or h['raum'], grund
+        h['bilder'], h['erkannt'] = h['bilder'] + stand[0] - vorher[0], h['erkannt'] + stand[1] - vorher[1]
         for nr, f in funde.items():
             if f['gesehen'] > h['zuletzt'].get(nr, h['vorher'].get(nr, 0)):
                 neu = nr not in h['orte']
@@ -129,13 +161,17 @@ class Halte:
                 h['orte'].setdefault(nr, []).append(f['letzter_ort'])
                 if neu:
                     self._ansagen(h, jetzt)
+                    wann = (f'{de(jetzt - self._an)} s nach der Ankunft' if h['wo'] == ' am Ziel' else f'nach {de(jetzt - h["ab"])} s')
                     self.sagen(f'gefunden: {f["gegenstand"]}, Raum {f["raum"] or "unbekannt"}, {de(f["hoehe"], 1)} m hoch '
-                               f'(Nr. {nr}), nach {de(jetzt - h["ab"])} s')
+                               f'(Nr. {nr}), {wann}')
+        self._warum(grund)
+        self.warten(jetzt)
+
+    def _warum(self, grund: str) -> None:
         art = grund.split(' (')[0]
-        if grund and art != self._art:
+        if grund and grund != BEWEGT and art != self._art:
             self.sagen(f'gerade kein Fund möglich: {grund[:160]}')
         self._art = art
-        self.warten(jetzt)
 
     def warten(self, jetzt: float) -> None:
         """Auch ohne neue Meldung aufrufen: Bleiben die Bilder aus, kommt keine."""
@@ -146,7 +182,8 @@ class Halte:
         urteil = 'GENUG' if h['bilder'] >= GENUG else 'ZU WENIG' if jetzt - h['ab'] >= SPAETESTENS_S else ''
         if urteil and h['urteil'] not in (urteil, 'GENUG'):
             h['urteil'] = urteil
-            self.sagen(f'{urteil} GESEHEN: {self._ergebnis(h, jetzt)}' + (f'; zuletzt: {h["grund"][:160]}' if h['grund'] else ''))
+            self.sagen(f'{urteil} GESEHEN{h["wo"]}: {self._ergebnis(h, jetzt)}'
+                       + (f'; zuletzt: {h["grund"][:160]}' if h['grund'] else ''))
 
     def _ansagen(self, h: dict, jetzt: float) -> None:
         if not h['gesagt']:
@@ -167,6 +204,8 @@ class Halte:
             teile.append(teil)
         if not h['orte']:
             teile.append(f'keine {self.gegenstand}' if self.gegenstand.endswith('e') else f'{self.gegenstand} nicht gesehen')
+            if h['erkannt']:                    # zu selten für einen Fund, oder die Tiefe fehlte
+                teile.append(f'aber auf {h["erkannt"]} Bildern erkannt, ohne sicheren Ort')
         return ', '.join(teile)
 
     @staticmethod
@@ -176,9 +215,9 @@ class Halte:
     def ende(self, jetzt: float) -> None:
         """Amadeus fährt weiter, oder das Mitschreiben hört auf."""
         h, self._halt = self._halt, None
-        if h is None or not h['gesagt']:
+        if h is None or not (h['gesagt'] or h['wo'] == ' am Ziel' and h['bilder']):
             return
-        self.sagen(f'Halt zu Ende: {self._ergebnis(h, jetzt)}')
+        self.sagen(f'Halt{h["wo"]} zu Ende: {self._ergebnis(h, jetzt)}')
         for nr, orte in h['orte'].items():
             self._erste_orte.setdefault(nr, self._mitte(orte))
 
@@ -205,10 +244,10 @@ def _knoten(name: str):
     return knoten, faden.start, beenden
 
 
-def _hoeren(knoten, rueckruf) -> None:
+def _hoeren(knoten, rueckruf, thema: str = THEMA) -> None:
     from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
     from std_msgs.msg import String
-    knoten.create_subscription(String, THEMA, lambda m: rueckruf(m.data), QoSProfile(
+    knoten.create_subscription(String, thema, lambda m: rueckruf(m.data), QoSProfile(
         depth=10, reliability=QoSReliabilityPolicy.RELIABLE, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL))
 
 
@@ -239,8 +278,14 @@ def mitlesen(datei: Path, gegenstand: str, fragen: bool) -> int:
     def merken(text: str) -> None:
         with sperre:
             halte.meldung(text, time.monotonic())
+
+    def fahrt_merken(text: str) -> None:
+        with sperre:
+            halte.mission(text, time.monotonic())
     knoten, los, beenden = _knoten('ki_sehen_fragen' if fragen else 'ki_sehen_mitlesen')
     _hoeren(knoten, merken)
+    if not fragen:                  # nur auf dem Jetson; übers WLAN wäre das unnötige Last
+        _hoeren(knoten, fahrt_merken, MISSION)
     klient = None
     if fragen:
         from robot_interfaces.srv import GetObjectPose

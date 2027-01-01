@@ -20,6 +20,8 @@ EWIG = float('inf')
 
 
 class Zuhoeren:
+    PAUSE = 'weggehoert'
+
     def __init__(self, halten_s: float = 10.0, verzug_s: float = 2.0,
                  pause_s: float = 2.0, stille_s: float = 10.0):
         if min(halten_s, verzug_s, pause_s, stille_s) <= 0.0:
@@ -44,6 +46,9 @@ class Zuhoeren:
     def anfrage(self, jetzt: float) -> None:
         """Jemand sucht. Ab jetzt noch ``halten_s`` lang zuhoeren."""
         self._bis = jetzt + self.halten_s
+
+    def gesucht(self, jetzt: float) -> bool:
+        return jetzt < self._bis
 
     def bild(self, strom: str, aufnahme: float, jetzt: float) -> None:
         """Ein Bild ist angekommen.
@@ -97,6 +102,49 @@ class Zuhoeren:
             return None
         erstes = 'keins' if self.erstes is None else f'nach {self.erstes:.1f} s'
         text = (f'{self._bis - self._seit:.0f} s zugehoert, {self.paare} Bildpaare ausgewertet (erstes {erstes}), '
-                f'laengste Luecke {self.luecke:.1f} s, {self.pausen}-mal weggehoert')
+                f'laengste Luecke {self.luecke:.1f} s, {self.pausen}-mal {self.PAUSE}')
         self._neue_suche()
         return text
+
+
+class Abruf(Zuhoeren):
+    """Bildpaare einzeln abholen, statt einem Strom zuzuhoeren (seit S-3).
+
+    Neben der Kamera laeuft dafuer ``ki_sehen/werkzeuge/bilder_auf_abruf.py``. So
+    ist hoechstens ein Bildpaar unterwegs, wie langsam das WLAN auch ist, und die
+    Meldungen der Fahrsoftware bleiben nicht hinter den Bildern stecken.
+    """
+
+    PAUSE = 'nachgefragt'
+
+    def __init__(self, halten_s: float = 10.0, frist_s: float = 8.0):
+        super().__init__(halten_s=halten_s)
+        if frist_s <= 0.0:
+            raise ValueError('Zeiten fuer das Zuhoeren muessen groesser als 0 sein')
+        self.frist_s = frist_s
+        self._offen: Optional[float] = None     # seit wann ein Bildpaar unterwegs ist
+
+    def bild(self, strom: str, aufnahme: float, jetzt: float) -> None:
+        """Wie spaet ein Bild kommt, spielt hier keine Rolle."""
+
+    def paar(self, aufnahme: float, jetzt: float) -> bool:
+        neu = super().paar(aufnahme, jetzt)
+        if neu:
+            self._offen = None
+        return neu
+
+    def takt(self, jetzt: float, darf: bool = True) -> bool:
+        """Regelmaessig aufrufen: Soll der Sucher jetzt ein Bildpaar anfordern?"""
+        if not darf or jetzt >= self._bis:
+            self._offen = None
+            if not darf:
+                self._zuletzt = jetzt
+            return False
+        if self._seit is None:
+            self._seit = self._zuletzt = jetzt
+        if self._offen is not None:
+            if jetzt - self._offen < self.frist_s:
+                return False
+            self.pausen += 1                    # verloren gegangen, noch einmal
+        self._offen = jetzt
+        return True
