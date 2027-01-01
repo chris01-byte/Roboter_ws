@@ -4821,8 +4821,10 @@ nichts.
 - **Auf `main`** (31.12.2026, Christopher: „ja auf main“): Pull Request 108 als Merge-Commit, nicht
   als Squash. Sechs Tests der Startdateien und viele Verweise in den Unterlagen brauchen die
   einzelnen Commits. Danach folgen die beiden KI-Zweige, jeder mit eigenem Ja.
-- **Vorgemerkt, nicht beauftragt:** am Jetson nur lesend die Messfehler des Lasers zählen; Gummi
-  mit Rampe auch an der Labortür; gerades Verschieben
+- **Der nächste Auftrag am Roboter** kommt von der OAK-Linie (01.01.2027): K-6z, erste Suche nach
+  einer Tasse. Er fährt mit genau diesem Stand und ändert nichts an der Fahrsoftware; das
+  Einfrieren bleibt. Die Messfehler des Lasers zählt er am Ende mit, nur lesend.
+- **Vorgemerkt, nicht beauftragt:** Gummi mit Rampe auch an der Labortür; gerades Verschieben
   bemerken (10.50); ein Halt, der ohne Rechner wirkt (10.50).
 
 ## 11. Was auf Eis liegt und erhalten bleibt

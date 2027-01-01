@@ -1,5 +1,21 @@
 # Handkartierung in der App – aktueller Status
 
+**01.01.2027: Der nächste Auftrag am Roboter ist eingetragen: die erste Suche nach einer Tasse
+(K-6z, „S-3“). Der Antrieb ist gesperrt, bis Christopher die Fahrt vor Ort freigibt.**
+- **Christopher:** „du kannst der anderen Session sagen, dass sie den ersten Auftrag für die Suche
+  nach Gegenständen vorbereiten kann.“ Geschrieben hat ihn die OAK-Session (Zweig
+  `claude/oak-gegenstaende`, Commit `790574d3`); in [AUFTRAG.md](AUFTRAG.md) steht er unverändert.
+- **An der Fahrsoftware ändert sich nichts:** Stand K-7 (`k7.env`), kein Build. Neu ist, dass die
+  Mastkamera mitläuft und der KI-Rechner an jedem Halt nach einer Tasse sucht. Erst eine Prüfung
+  ohne Antrieb, dann sechs Fahrten (Küche, Wohnzimmer, Labor, zweimal); Räume tippt nur
+  Christopher.
+- **Vor dem Eintragen geprüft:** Die Sperre ist zu, geht nur mit dem Datum der Freigabe auf und
+  danach wieder zu (an einer Kopie geprobt). Der Code gleicht K-7, der Start mit Antrieb ist
+  derselbe wie am 31.12. Neben der Fahrsoftware gelten nur acht Namen von Kamera und Sucher als
+  erlaubt; ein fremder Knoten, eine gestörte Fahrbefehlskette oder ein ausgefallener
+  Kollisionsmonitor bleiben ein ernster Grund. Am Roboter lief davon noch nichts.
+- **Nach der Sitzung:** Auftrag archivieren und hier wieder „keiner“ eintragen.
+
 **31.12.2026: K-7 gefahren: Mit der Rampe fährt Amadeus allein durch die Küchentür. Drei Fahrten,
 drei angekommen, ohne Hilfe. Kein Auftrag, die Software bleibt eingefroren (KONZEPT 2.54, 10.51).**
 - **Christopher:** „Wir können die Fahrt beenden ich bin voll und ganz zufrieden“, zur Hilfe:
@@ -14,11 +30,8 @@ drei angekommen, ohne Hilfe. Kein Auftrag, die Software bleibt eingefroren (KONZ
 - **Die Fahrsoftware ist auf `main`** (31.12.2026, Christopher: „ja auf main“; Pull Request 108 als
   Merge-Commit `3f7b51e1`, vorher alle Prüfungen grün). Am Roboter ändert das nichts. Der Zweig
   `claude/blissful-pasteur-s1eivj` bleibt bestehen; der Jetson holt weiter von dort.
-- **Als Nächstes am Roboter:** die erste Suche nach Gegenständen. Christopher (01.01.2027): „du
-  kannst der anderen Session sagen, dass sie den ersten Auftrag für die Suche nach Gegenständen
-  vorbereiten kann.“ Das macht die OAK-Session auf ihrem Zweig; die Fahrt braucht eine eigene
-  Freigabe. Nach `main` kommen `claude/ki-auftraege` und `claude/oak-gegenstaende` erst nach ihren
-  Tests und je einem eigenen Ja (Plan vom 26.12.2026).
+- **Nach `main`** kommen `claude/ki-auftraege` und `claude/oak-gegenstaende` erst nach ihren Tests
+  und je einem eigenen Ja von Christopher (Plan vom 26.12.2026).
 - **Geklärt:** An der Wohnzimmertür hielt er in Fahrt 2 zu Recht. Christopher stand dort kurz in
   der Tür; danach fuhr er von selbst weiter.
 - **Offen, nur lesend am Jetson:** Messfehler des Lasers zählen (Bitte der HomeMY-Fahrsimulation,

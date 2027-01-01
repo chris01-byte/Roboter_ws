@@ -113,8 +113,10 @@ liegt. K-7 ist seitdem der Stand am Roboter (`k7.env`, 10.51); das Einfrieren gi
 **Neu seit 24.12.2026: Linie „OAK – Gegenstände finden und anfahren“** in eigener
 Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Zweig
 `claude/ki-sehen-s2`) und führt ihren Stand dort. Sie ändert die eingefrorene
-Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers und hat noch keinen Auftrag
-für den Roboter.
+Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers. Ihr erster Auftrag mit Fahrt
+steht seit dem 01.01.2027 in `docs/handkartierung/AUFTRAG.md` (K-6z, „S-3“: erste Suche nach
+einer Tasse, mit dem Stand K-7 ohne Änderung). Der Antrieb ist gesperrt, bis Christopher die
+Fahrt vor Ort freigibt.
 **Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von
 selbst bis zu 24 cm zurück; nach hinten sieht er nichts.** Wer das startet,
 sagt es vorher jedem im Raum und lässt niemanden hinter ihm stehen.
