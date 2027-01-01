@@ -116,8 +116,9 @@ Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Z
 Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers. S-2 „Sehen im Stand“ ist
 seit dem 27.12.2026 bestanden, S-3a (Fahrsoftware im Stand K-6x **ohne Antrieb**
 zusammen mit der Kamera) seit dem 31.12.2026. Als Nächstes kommt die erste Suche mit Fahrt
-(S-3). Ihr Auftrag wird vorbereitet; er gilt erst, wenn er in `docs/handkartierung/AUFTRAG.md`
-steht und Christopher die Fahrt vor Ort freigibt. Der Teil, der
+(S-3). Ihr Auftrag K-6z steht seit dem 01.01.2027 in `docs/handkartierung/AUFTRAG.md` auf dem
+Zweig `claude/blissful-pasteur-s1eivj`, mit dem Stand K-7 ohne Änderung. Der Antrieb ist
+gesperrt, bis Christopher die Fahrt vor Ort freigibt. Der Teil, der
 Gegenstände findet, soll auch für HomeMY gelten (`ki_sehen/KONZEPT.md` 14); wer in
 `ki_sehen/` und `ki_auftraege/` was macht, steht dort in 15.
 **Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von

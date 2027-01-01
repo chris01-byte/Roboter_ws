@@ -34,7 +34,7 @@ Roboter ändert sich. Warum und wie es weitergeht: [KONZEPT.md](KONZEPT.md). Sta
 | `AUFTRAG_S3A2.md` | S-3a, Teil 2: Kommen die Bilder neben der Fahrsoftware an? (ausgeführt am 27.12.2026, nicht bestanden) |
 | `AUFTRAG_S3A3.md` | S-3a, Teil 3: Findet der Sucher die Tasse fünf Minuten lang ohne Aussetzer? (ausgeführt am 31.12.2026, bestanden) |
 | `AUFTRAG_S3.md` | S-3, erste Suche mit Fahrt: der Teil für den KI-Rechner (noch nicht ausgeführt) |
-| `AUFTRAG_S3_JETSON.md` | S-3, der Teil für den Jetson (K-6z): **Entwurf.** Er gilt erst, wenn er in `docs/handkartierung/AUFTRAG.md` steht und Christopher die Fahrt vor Ort freigibt |
+| `AUFTRAG_S3_JETSON.md` | S-3, der Teil für den Jetson (K-6z), hier nur die Abschrift. Maßgeblich ist `docs/handkartierung/AUFTRAG.md` auf dem Zweig der Fahrsoftware; die Fahrt gibt Christopher vor Ort frei |
 
 ## Auf dem KI-Rechner
 

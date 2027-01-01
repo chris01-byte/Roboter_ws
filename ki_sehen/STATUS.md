@@ -6,13 +6,13 @@ auf `claude/oak-gegenstaende`; `claude/ki-sehen-s2` ist abgelöst.
 
 ## Nächster Schritt
 
-**Die erste Suche mit Fahrt (S-3).** K-7 ist gefahren, der Auftrag ist vorbereitet, gefahren
-ist noch nichts:
+**Die erste Suche mit Fahrt (S-3) ist startbereit,** gefahren ist noch nichts:
 
-1. Die Session der Fahrsoftware trägt [AUFTRAG_S3_JETSON.md](AUFTRAG_S3_JETSON.md) mit
-   geschlossener Sperre in `docs/handkartierung/AUFTRAG.md` ein (K-6z). Erst dann gilt er.
-2. Christopher gibt zuerst dem Agenten am KI-Rechner [AUFTRAG_S3.md](AUFTRAG_S3.md), dann dem am
-   Jetson seinen Auftrag.
+1. Christopher gibt zuerst dem Agenten am KI-Rechner [AUFTRAG_S3.md](AUFTRAG_S3.md).
+2. Danach gibt er dem Agenten am Jetson den Auftrag K-6z. Maßgeblich ist die Fassung in
+   `docs/handkartierung/AUFTRAG.md` auf `claude/blissful-pasteur-s1eivj` (eingetragen am
+   01.01.2027, `da52d932`, gleich wie [AUFTRAG_S3_JETSON.md](AUFTRAG_S3_JETSON.md)). Die Sperre ist
+   zu. Wer den Text oder die Werkzeuge darin ändert, muss es dort nachtragen lassen.
 3. Die Fahrt gibt er vor Ort frei.
 
 Später, mit Christophers Ja: Neigung und Rollwinkel als eigener Sensor-Schritt in
