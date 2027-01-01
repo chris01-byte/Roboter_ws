@@ -2385,11 +2385,13 @@ Anheben hinüber, einmal hinein und einmal hinaus, und er rutschte fast nicht me
   mit dem normalen Weg in 20 s hindurch. **K-7.2** wirkt nur bei einer Klemme, die gab es nicht.
 - Ob die Rampe danach noch fest lag.
 
-**Beobachtungen, die noch offen sind:**
-1. An der Wohnzimmertür (0,73 m) sah der Laser in Fahrt 2 in 22 von 208 Scans etwas, das nicht
-   zur Karte gehört; er wartete zweimal kurz und fuhr weiter. Rund eine Minute vorher war links
-   dicht an der Kontur etwas (0,8 s, zwei Halte des Kollisionsmonitors). Das kann ein Mensch
-   gewesen sein oder ein Messfehler des Lasers an einer Kante; die Aufzeichnung kann es klären.
+**Beobachtungen:**
+1. **Geklärt: Er wartete vor einem Menschen in der Tür und fuhr von selbst weiter.** An der
+   Wohnzimmertür (0,73 m) sah der Laser in Fahrt 2 in 22 von 208 Scans etwas, das nicht zur Karte
+   gehört; er wartete zweimal kurz. Christopher (01.01.2027): „Ja, ich stand kurz in der Tür im
+   Wohnzimmer, weswegen der Roboter richtig erkannt hat, dass der Weg dort kurz gesperrt war.“
+   Rund eine Minute vorher war links dicht an der Kontur etwas (0,8 s, zwei Halte des
+   Kollisionsmonitors); was das war, ist nicht bekannt.
 2. **An der Labortür (0,75 m) rutschte er in Fahrt 1 um 16 cm zur Seite**, ähnlich wie früher (bis
    14 cm in K-6v und K-6w). Er glich es aus und kam in dieser Fahrt nirgends näher als 5 cm an
    etwas heran. Dort liegt kein Gummi.
@@ -4819,8 +4821,8 @@ nichts.
 - **Auf `main`** (31.12.2026, Christopher: „ja auf main“): Pull Request 108 als Merge-Commit, nicht
   als Squash. Sechs Tests der Startdateien und viele Verweise in den Unterlagen brauchen die
   einzelnen Commits. Danach folgen die beiden KI-Zweige, jeder mit eigenem Ja.
-- **Vorgemerkt, nicht beauftragt:** am Jetson nur lesend die Messfehler des Lasers zählen und die
-  zwei Stellen aus Fahrt 2 ansehen; Gummi mit Rampe auch an der Labortür; gerades Verschieben
+- **Vorgemerkt, nicht beauftragt:** am Jetson nur lesend die Messfehler des Lasers zählen; Gummi
+  mit Rampe auch an der Labortür; gerades Verschieben
   bemerken (10.50); ein Halt, der ohne Rechner wirkt (10.50).
 
 ## 11. Was auf Eis liegt und erhalten bleibt

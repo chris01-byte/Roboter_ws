@@ -49,6 +49,6 @@ Ob die Rampe danach noch fest lag, ist nicht beantwortet.
 
 ## Nachlese (nur lesend, noch nicht ausgeführt)
 
-`laser_nachlese.py` zählt aus der Aufzeichnung dieses Laufs die Messfehler des Lasers und zeigt,
-was in Fahrt 2 an der Wohnzimmertür und links neben Amadeus war (Mensch oder Messfehler). Es
-startet nichts und gibt nur Zahlen aus.
+`laser_nachlese.py` zählt aus der Aufzeichnung dieses Laufs die Messfehler des Lasers. Es startet
+nichts und gibt nur Zahlen aus. In der Wohnzimmertür stand in Fahrt 2 ein Mensch (Christopher,
+01.01.2027); Teil 2 der Ausgabe zeigt damit zugleich, wie ein Mensch in den Zahlen aussieht.

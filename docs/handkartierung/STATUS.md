@@ -14,11 +14,16 @@ drei angekommen, ohne Hilfe. Kein Auftrag, die Software bleibt eingefroren (KONZ
 - **Die Fahrsoftware ist auf `main`** (31.12.2026, Christopher: „ja auf main“; Pull Request 108 als
   Merge-Commit `3f7b51e1`, vorher alle Prüfungen grün). Am Roboter ändert das nichts. Der Zweig
   `claude/blissful-pasteur-s1eivj` bleibt bestehen; der Jetson holt weiter von dort.
-- **Als Nächstes** (Plan vom 26.12.2026): `claude/ki-auftraege` und `claude/oak-gegenstaende` nach
-  `main`, jeder erst nach eigenem Ja von Christopher.
+- **Als Nächstes am Roboter:** die erste Suche nach Gegenständen. Christopher (01.01.2027): „du
+  kannst der anderen Session sagen, dass sie den ersten Auftrag für die Suche nach Gegenständen
+  vorbereiten kann.“ Das macht die OAK-Session auf ihrem Zweig; die Fahrt braucht eine eigene
+  Freigabe. Nach `main` kommen `claude/ki-auftraege` und `claude/oak-gegenstaende` erst nach ihren
+  Tests und je einem eigenen Ja (Plan vom 26.12.2026).
+- **Geklärt:** An der Wohnzimmertür hielt er in Fahrt 2 zu Recht. Christopher stand dort kurz in
+  der Tür; danach fuhr er von selbst weiter.
 - **Offen, nur lesend am Jetson:** Messfehler des Lasers zählen (Bitte der HomeMY-Fahrsimulation,
-  unten) und zwei Stellen aus Fahrt 2 ansehen, an denen der Laser kurz etwas Fremdes sah. Das
-  Programm dafür liegt fertig im [Archiv](archiv/20261231-k7-kuechentuer-rampe/laser_nachlese.py);
+  unten). Das Programm dafür liegt fertig im
+  [Archiv](archiv/20261231-k7-kuechentuer-rampe/laser_nachlese.py);
   es braucht nur die Aufzeichnung von K-7, keinen Start. **Für HomeMY wichtig:** Seine Zählregel
   hält auch Türlaibungen und Stufen für Messfehler. Im erfundenen Raum ganz ohne Messfehler
   zählte sie 5 %, in unserer Simulation 41 %; das Programm nennt darum beide Zahlen.
