@@ -1,5 +1,24 @@
 # Handkartierung in der App – aktueller Status
 
+**31.12.2026: K-7 gefahren: Mit der Rampe fährt Amadeus allein durch die Küchentür. Drei Fahrten,
+drei angekommen, ohne Hilfe. Kein Auftrag, die Software bleibt eingefroren (KONZEPT 2.54, 10.51).**
+- **Christopher:** „Wir können die Fahrt beenden ich bin voll und ganz zufrieden“, zur Hilfe:
+  „Nein, keine Hilfe“. Gefahren sind Labor → Küche → Wohnzimmer → Labor, geplant waren zwölf.
+- **Die Rampe wirkt:** seitlich gerutscht im Median 0,5 cm (ohne Gummi 2,2 cm), die Räder zählten
+  höchstens 5 cm zu viel (vorher 49 cm). Hinein und hinaus je einmal, ohne Anheben.
+- **Sonst:** sechs von sechs engen Türen, keine Klemme, kein Zurücksetzen, keine Berührung
+  gemeldet; nach kurzen Halten fuhr er jedes Mal von selbst weiter. Alle Tests unter Humble
+  bestanden.
+- **Grenze:** Zwei Durchfahrten durch die Küchentür belegen noch keine Zuverlässigkeit.
+- **Stand am Roboter ist jetzt K-7** (`k7.env`), der Weg zurück `k6x.env`.
+- **Die Fahrsoftware kommt damit auf `main`** (31.12.2026, Christopher: „ja auf main“; Pull Request
+  108, als Merge-Commit und mit grünen Prüfungen). Am Roboter ändert das nichts. Der Zweig
+  `claude/blissful-pasteur-s1eivj` bleibt bestehen; der Jetson holt weiter von dort.
+- **Als Nächstes** (Plan vom 26.12.2026): `claude/ki-auftraege` und `claude/oak-gegenstaende` nach
+  `main`, jeder erst nach eigenem Ja von Christopher.
+- **Offen, nur lesend am Jetson:** Messfehler des Lasers zählen (Bitte der HomeMY-Fahrsimulation,
+  unten) und zwei Stellen aus Fahrt 2 ansehen, an denen der Laser kurz etwas Fremdes sah.
+
 **27.12.2026: Gemessen: Ohne Signal drehen die Motoren weiter. K-7 bleibt startbereit.**
 - Christopher hat für HomeMY einen Motor derselben Baureihe am Tisch gemessen (KONZEPT 10.50): Mit
   Drehzahlbefehlen, wie Amadeus sie sendet, dreht er ohne Signal weiter; ein normaler Stopp wirkt
@@ -7,6 +26,13 @@
 - **Für K-7 wichtig:** Fällt der Jetson oder das Kabel mitten in der Fahrt aus, hält Amadeus nur noch
   der Funk-Not-Halt oder der Not-Halt am Gerät an. Der Funk-Not-Halt gehört bei jeder Fahrt in
   die Hand; so steht es im Auftrag (Nachricht N).
+- **Nach K-7 mit erledigen, nur lesend** (Bitte der HomeMY-Fahrsimulation, 28.12.2026): am Jetson aus
+  den Standphasen einer Fahraufzeichnung zählen, wie oft der Laser einen Strahl verliert und wie
+  oft neben einer Kante ein Punkt in der Luft liegt. `/scan_normiert` genügt; die Rechnung ist
+  `measuring_faults` in HomeMy, `src/homemy_lidar_bringup/homemy_lidar_bringup/lidar_check_core.py`.
+  Weitergegeben werden nur die Zahlen. Für Amadeus wichtig: In der HomeMY-Simulation schloss ein
+  einziger solcher Punkt eine enge Tür in der Kostenkarte. Zeigt K-7 ungeklärte Wartezeiten an
+  Türen, zuerst hier nachsehen. Ein Filter dagegen ist vorgemerkt, nicht beauftragt.
 
 **26.12.2026: K-7 kann starten. Am Jetson ist alles unverändert.**
 - **Klargestellt** (Christopher): „Ich meinte mit leer sein nicht, dass die kompletten Ordner und

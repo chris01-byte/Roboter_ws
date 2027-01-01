@@ -107,18 +107,17 @@ darüber kommen (2.52).
 starten, fahren oder am Code ändern, solange `docs/handkartierung/AUFTRAG.md` keinen
 Auftrag nennt; archivierte Aufträge nicht fortsetzen. Einmalige Ausnahme vom selben Tag:
 K-7, vier kleine Verbesserungen, nur in der Cloud gebaut und in der Simulation geprüft
-(KONZEPT 10.48, 2.53). Am Roboter liegt weiter der Stand von K-6x. **Seit 25.12.2026
-gibt es einen Auftrag, K-7 dort zu bauen, zu prüfen und zu fahren** (in `AUFTRAG.md` als
-K-6y, KONZEPT 10.49, 10.50); Antrieb erst nach Freigabe vor Ort. Seit an der
-Küchenschwelle eine Rampe liegt, führt jede Fahrt durch die Küchentür, nicht in Bad oder
-Schlafzimmer.
+(KONZEPT 10.48, 2.53). **Am 31.12.2026 fuhr K-7 am Roboter** (2.54): drei Fahrten, alle
+angekommen, zweimal ohne Hilfe durch die Küchentür, weil dort jetzt eine Rampe aus Gummi
+liegt. K-7 ist seitdem der Stand am Roboter (`k7.env`, 10.51); das Einfrieren gilt wieder.
 **Neu seit 24.12.2026: Linie „OAK – Gegenstände finden und anfahren“** in eigener
 Session auf dem Zweig `claude/oak-gegenstaende`. Sie baut auf `ki_sehen/` auf (Zweig
 `claude/ki-sehen-s2`) und führt ihren Stand dort. Sie ändert die eingefrorene
 Fahrsoftware nur nach ausdrücklichem Ja des Projektinhabers. S-2 „Sehen im Stand“ ist
 seit dem 27.12.2026 bestanden, S-3a (Fahrsoftware im Stand K-6x **ohne Antrieb**
-zusammen mit der Kamera) seit dem 31.12.2026. Am Roboter hat diese Linie seitdem keinen
-offenen Auftrag, ihre Aufträge dort sind alle ausgeführt; an der Reihe ist K-7. Der Teil, der
+zusammen mit der Kamera) seit dem 31.12.2026. Als Nächstes kommt die erste Suche mit Fahrt
+(S-3). Ihr Auftrag wird vorbereitet; er gilt erst, wenn er in `docs/handkartierung/AUFTRAG.md`
+steht und Christopher die Fahrt vor Ort freigibt. Der Teil, der
 Gegenstände findet, soll auch für HomeMY gelten (`ki_sehen/KONZEPT.md` 14); wer in
 `ki_sehen/` und `ki_auftraege/` was macht, steht dort in 15.
 **Mit `--annaeherung --freikommen` zusammen setzt Amadeus an engen Türen von
@@ -344,9 +343,8 @@ Produktziel aus MASTERPLAN §1 nicht und begründet keine WE-Abnahme.
 **Seit 24.12.2026 (Nutzerentscheidung):** Handkartierung und Raumfahrt sind
 eingefroren wie die beiden anderen Linien (KONZEPT 10.47, MASTERPLAN §11). Damit hat
 derzeit keine Linie einen Auftrag zum Weiterentwickeln. K-7 (KONZEPT 10.48) war eine
-einmalige Ausnahme in der Cloud; der Auftrag vom 25.12.2026 (10.49) bringt diesen Stand auf
-den Roboter. S-2 und S-3a der OAK-Linie sind abgeschlossen (31.12.2026), damit ist K-7 am
-Roboter an der Reihe.
+einmalige Ausnahme; seit dem 31.12.2026 ist es der Stand am Roboter (2.54, 10.51).
+S-2 und S-3a der OAK-Linie sind abgeschlossen (31.12.2026).
 Aktueller Zugang, Grenzen und tatsächliche Nachweise stehen ausschließlich im STATUS;
 fehlender Zugang sperrt nur die davon abhängige Arbeit.
 Der Plan erhält einen schlanken metrischen

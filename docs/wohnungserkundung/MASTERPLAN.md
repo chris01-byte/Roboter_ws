@@ -664,3 +664,6 @@ können wir auf diesem guten Stand erst einmal einfrieren.“
 - **25.12.2026:** Für den einen Auftrag, K-7 am Roboter zu bauen, zu prüfen und zu fahren,
   aufgehoben (KONZEPT 10.49). An der Küchenschwelle liegt jetzt eine Rampe des
   Projektinhabers; ob sie genügt, zeigt dieser Auftrag (10.50).
+- **31.12.2026:** ausgeführt, drei von drei Fahrten angekommen, mit der Rampe zweimal ohne Hilfe
+  durch die Küchentür (KONZEPT 2.54). K-7 ist der Stand am Roboter, das Einfrieren gilt wieder
+  (10.51). Zwei Durchfahrten belegen keine Zuverlässigkeit und keine WE-Abnahme.

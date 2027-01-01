@@ -3593,3 +3593,14 @@ alle Fristen eingehalten, 56 °C. Das WLAN zu Hause schwankt stark: 1,2 bis 5,5 
 später 18 bis 23; die Suche braucht etwa 4,6. Ohne Kamera schickt die Fahrsoftware nur 0,1 Mbit/s. Lehre:
 **Eine Zustandszeile nie abschneiden.** Der Grund „Radsensoren schweigen“ (Not-Halt gedrückt) stand
 hinter der Stelle, an der unser Skript die Zeile abschnitt.
+
+**Nachtrag 31.12.2026 – K-7: mit der Rampe allein durch die Küchentür** (Handkartierung, KONZEPT
+2.54, 10.51). Drei Fahrten, drei angekommen, zweimal ohne Hilfe durch die Küchentür; Christopher:
+„ich bin voll und ganz zufrieden“. K-7 ist der Stand am Roboter, die Software bleibt eingefroren.
+Zwei Lehren: (1) **Ein Stück Gummi mit Rampe brachte an der Schwelle mehr als jede Software davor:**
+seitlich 0,5 statt 2,2 cm, die Räder 5 statt 49 cm zu viel. Rutscht ein Rad, zuerst den Boden
+ansehen, dann den Code. (2) „Versatz“ in den Meldungen des Einparkens ist die Lage der gemessenen
+Türmitte gegen die Karte, nicht der Abstand von Amadeus zur Linie.
+Am selben Tag kommt die Fahrsoftware mit Pull Request 108 auf `main` (Christopher: „ja auf main“),
+als Merge-Commit; am Roboter ändert das nichts. **Diese Geschichte nie zusammenfassen oder
+umschreiben:** Tests und Unterlagen verweisen auf einzelne Commits.

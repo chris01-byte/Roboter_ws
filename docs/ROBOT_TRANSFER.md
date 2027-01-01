@@ -543,6 +543,18 @@ Beim ersten Build zu prüfen: Start ohne Antrieb mit beiden Schaltern und
 `/kollisionsmonitor_sicht` zum Fahrtor, StopKontur am Gehäuse). Rückfall: ohne
 `--freikommen` und `--annaeherung` starten oder `k6w.env` verwenden.
 
+Nachtrag 31.12.2026, Handkartierung **K-7** (im Auftrag K-6y; Build ab 13:19, ein Start mit
+Antrieb bis etwa 14:08): Arbeitskopie per `git pull --ff-only` von `45d8e82` auf `abcb649e`; neues
+Release `~/.local/share/amadeus/releases/k7-20261231_1319` mit `~/roboter_worktrees/k7.env` (Build
+rc=0, 191 s; Tests 821, 512 und 1054 bestanden). Gegenüber K-6x neu ist nur `robot_navigation`:
+vor mittelbreiten Türen neu nachsehen (K-7.1) und Zurücksetzen erst bei ruhigen Rädern (K-7.2),
+wirksam nur mit den Schaltern. Ein Start ohne Antrieb, einer mit; drei Raumfahrten, alle
+angekommen, ohne Hilfe, keine Berührung gemeldet (KONZEPT 2.54). Neu am Jetson: das Release (darin
+`pruefung/k7/` mit einer Aufzeichnung, 543 MB), `k7.env`, der Bericht
+`~/handkartierung_bericht_k7.md`. Die Überschrift des Auftrags ist wieder gesperrt. **Stand am
+Roboter ist seitdem K-7** (10.51); am Jetson ist nichts zu tun. Rückfall: mit `k6x.env` und dem
+Stand `45d8e82` starten, oder diese Dateien löschen.
+
 Nachtrag 24.12.2026, Handkartierung **K-6x, Sitzung 1** (ab 11:11, letzte
 Fahrt gegen 12:25, **mit Build, mit Antrieb**): Arbeitskopie per `git pull --ff-only` von `23f4cd8`
 auf `45d8e82`; neues Release `~/.local/share/amadeus/releases/k6x-20261224_1111`
